@@ -3,10 +3,16 @@
 // Licensed under MIT License
 
 import { Client, EmbedBuilder, TextChannel } from 'discord.js';
-import type { TwitchDropsAPIResponse, TwitchDropsCampaign, TwitchDropsConfig } from './types.js';
+import type {
+  TwitchDropsAPIResponse,
+  TwitchDropsCampaign,
+  TwitchDropsConfig,
+  TwitchDropsFetchResult,
+} from './types.js';
 import { fetchAllDrops, fetchDropsForGameDetailed } from './twitchDropsApi.js';
 import { initTwitchDropsTable, isCampaignPosted, markCampaignPosted } from './twitchDropsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { getGlobalTwitchDropsConfig } from '../database/repositories/botSettingsRepo.js';
 import {
   DEFAULT_TWITCH_DROPS_GAME,
   getEffectiveGuildTwitchDropsGames,
@@ -16,7 +22,15 @@ import {
 
 let initialized = false;
 let tickInFlight = false;
-const lastGuildCheckMap = new Map<string, number>();
+let lastGlobalCheckAt = 0;
+
+/**
+ * Reset internal scheduler timer state (intended for tests).
+ */
+export function resetTwitchDropsSchedulerState(): void {
+  lastGlobalCheckAt = 0;
+  tickInFlight = false;
+}
 
 /**
  * Initialize the Twitch Drops module
@@ -29,7 +43,8 @@ export function initTwitchDrops(): void {
 }
 
 /**
- * Scheduler tick entrypoint respecting each guild's twitchDropsCheckInterval.
+ * Single global scheduler tick respecting the global checkIntervalMinutes.
+ * Deduplicates API requests across all enabled guilds within the same tick.
  */
 export async function processTwitchDropsTick(client: Client): Promise<void> {
   initTwitchDrops();
@@ -38,19 +53,28 @@ export async function processTwitchDropsTick(client: Client): Promise<void> {
   const now = Date.now();
 
   try {
+    const globalCfg = getGlobalTwitchDropsConfig();
+    if (!globalCfg.apiUrl || !globalCfg.apiKey) {
+      return;
+    }
+
+    const intervalMs = Math.max(5, globalCfg.checkIntervalMinutes || 60) * 60_000;
+    if (now - lastGlobalCheckAt < intervalMs) {
+      return;
+    }
+
+    lastGlobalCheckAt = now;
+    const fetchCache: TickFetchCache = {
+      perGame: new Map(),
+      allDrops: undefined,
+    };
+
     for (const guild of client.guilds.cache.values()) {
       const settings = getGuildSettings(guild.id);
-      if (!settings.enableTwitchDrops || !settings.twitchDropsApiUrl || !settings.twitchDropsApiKey) {
+      if (!settings.enableTwitchDrops) {
         continue;
       }
 
-      const intervalMs = Math.max(5, settings.twitchDropsCheckInterval || 60) * 60_000;
-      const lastCheck = lastGuildCheckMap.get(guild.id) ?? 0;
-      if (now - lastCheck < intervalMs) {
-        continue;
-      }
-
-      lastGuildCheckMap.set(guild.id, now);
       const games = getEffectiveGuildTwitchDropsGames(guild.id);
       if (games.length === 0) {
         continue;
@@ -62,12 +86,8 @@ export async function processTwitchDropsTick(client: Client): Promise<void> {
           defaultChannelId: settings.twitchDropsChannelId,
           customized: settings.twitchDropsCustomized || getGuildTwitchDropsGames(guild.id).length > 0,
           games,
-          config: {
-            apiUrl: settings.twitchDropsApiUrl,
-            apiKey: settings.twitchDropsApiKey,
-            checkIntervalMinutes: settings.twitchDropsCheckInterval,
-          },
-        });
+          config: globalCfg,
+        }, fetchCache);
       } catch (error) {
         console.error(`[TWITCH DROPS] Error processing guild ${guild.id}:`, error);
       }
@@ -79,20 +99,31 @@ export async function processTwitchDropsTick(client: Client): Promise<void> {
 
 /**
  * Main processing function for Twitch Drops
- * Checks all guilds with the module enabled immediately and posts new campaigns.
+ * Checks all guilds with the module enabled immediately using the global notifier and posts new campaigns.
  */
 export async function processTwitchDrops(client: Client): Promise<void> {
   initTwitchDrops();
 
-  const guildsWithDrops = getGuildsWithTwitchDrops(client);
+  const globalCfg = getGlobalTwitchDropsConfig();
+  if (!globalCfg.apiUrl || !globalCfg.apiKey) {
+    console.log('[TWITCH DROPS] Global notifier URL or API key not configured');
+    return;
+  }
+
+  const guildsWithDrops = getGuildsWithTwitchDrops(client, globalCfg);
   if (guildsWithDrops.length === 0) {
     console.log('[TWITCH DROPS] No configured guilds found');
     return;
   }
 
+  const fetchCache: TickFetchCache = {
+    perGame: new Map(),
+    allDrops: undefined,
+  };
+
   for (const guild of guildsWithDrops) {
     try {
-      await processDropsForGuild(client, guild);
+      await processDropsForGuild(client, guild, fetchCache);
     } catch (error) {
       console.error(`[TWITCH DROPS] Error processing guild ${guild.guildId}:`, error);
     }
@@ -107,12 +138,17 @@ interface GuildDropsConfig {
   config: TwitchDropsConfig;
 }
 
-function getGuildsWithTwitchDrops(client: Client): GuildDropsConfig[] {
+interface TickFetchCache {
+  perGame: Map<string, TwitchDropsFetchResult>;
+  allDrops: TwitchDropsAPIResponse | null | undefined;
+}
+
+function getGuildsWithTwitchDrops(client: Client, globalCfg: TwitchDropsConfig): GuildDropsConfig[] {
   const result: GuildDropsConfig[] = [];
 
   for (const guild of client.guilds.cache.values()) {
     const settings = getGuildSettings(guild.id);
-    if (!settings.enableTwitchDrops || !settings.twitchDropsApiUrl || !settings.twitchDropsApiKey) {
+    if (!settings.enableTwitchDrops) {
       continue;
     }
 
@@ -126,11 +162,7 @@ function getGuildsWithTwitchDrops(client: Client): GuildDropsConfig[] {
       defaultChannelId: settings.twitchDropsChannelId,
       customized: settings.twitchDropsCustomized || getGuildTwitchDropsGames(guild.id).length > 0,
       games,
-      config: {
-        apiUrl: settings.twitchDropsApiUrl,
-        apiKey: settings.twitchDropsApiKey,
-        checkIntervalMinutes: settings.twitchDropsCheckInterval,
-      },
+      config: globalCfg,
     });
   }
 
@@ -227,18 +259,26 @@ async function postCampaignGroups(
 }
 
 /**
- * Process drops for a single guild
+ * Process drops for a single guild using the shared global notifier cache for this tick.
  */
 async function processDropsForGuild(
   client: Client,
-  guildConfig: GuildDropsConfig
+  guildConfig: GuildDropsConfig,
+  fetchCache: TickFetchCache
 ): Promise<void> {
   const { guildId, defaultChannelId, customized, games, config } = guildConfig;
   const channelCache = new Map<string, TextChannel | null>();
 
+  const getCachedAllDrops = async (): Promise<TwitchDropsAPIResponse | null> => {
+    if (fetchCache.allDrops === undefined) {
+      fetchCache.allDrops = await fetchAllDrops(config);
+    }
+    return fetchCache.allDrops;
+  };
+
   // Legacy uncustomized path: keep GET /api/drops/all wire behavior intact
   if (!customized && defaultChannelId) {
-    const apiResponse = await fetchAllDrops(config);
+    const apiResponse = await getCachedAllDrops();
     if (!apiResponse || !apiResponse.success) {
       console.log(`[TWITCH DROPS] No valid response for guild ${guildId}`);
       return;
@@ -254,23 +294,25 @@ async function processDropsForGuild(
     return;
   }
 
-  // Multi-game path: query POST /api/drops per configured active game
-  let allDropsFallback: TwitchDropsAPIResponse | null | undefined;
-
+  // Multi-game path: query POST /api/drops per configured active game (deduplicated per tick)
   for (const game of games) {
     try {
-      const res = await fetchDropsForGameDetailed(config, game.gameName);
+      const cacheKey = game.gameName.trim().toLowerCase();
+      let res = fetchCache.perGame.get(cacheKey);
+      if (!res) {
+        res = await fetchDropsForGameDetailed(config, game.gameName);
+        fetchCache.perGame.set(cacheKey, res);
+      }
+
       let campaigns: TwitchDropsCampaign[] = [];
 
       if (res.ok) {
         campaigns = filterCampaignsForGame(res.data.campaigns, game.gameName);
       } else if (res.status === 404) {
         // Fallback for servers that only expose GET /api/drops/all
-        if (allDropsFallback === undefined) {
-          allDropsFallback = await fetchAllDrops(config);
-        }
-        if (allDropsFallback?.success) {
-          const allCampaigns = allDropsFallback.games.flatMap(g => g.campaigns);
+        const allDrops = await getCachedAllDrops();
+        if (allDrops?.success) {
+          const allCampaigns = allDrops.games.flatMap(g => g.campaigns);
           campaigns = filterCampaignsForGame(allCampaigns, game.gameName);
         }
       } else {
@@ -312,6 +354,52 @@ export interface TwitchDropsTestGameResult {
 }
 
 /**
+ * Tests global Twitch Drops notifier connection from Bot Admin Console.
+ */
+export async function testGlobalTwitchDropsNotifier(
+  gameName = DEFAULT_TWITCH_DROPS_GAME
+): Promise<{ ok: boolean; latencyMs: number; message: string; campaignsCount?: number }> {
+  const globalCfg = getGlobalTwitchDropsConfig();
+  if (!globalCfg.apiUrl || !globalCfg.apiKey) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      message: 'Global Twitch Drops Notifier URL or API key is not configured.',
+    };
+  }
+
+  const start = Date.now();
+  const res = await fetchDropsForGameDetailed(globalCfg, gameName);
+  if (res.ok) {
+    return {
+      ok: true,
+      latencyMs: Date.now() - start,
+      campaignsCount: res.data.campaigns.length,
+      message: `Connected to ${globalCfg.apiUrl} (${res.data.campaigns.length} active campaign(s) for ${res.data.gameName}).`,
+    };
+  }
+
+  if (res.status === 404) {
+    const fallback = await fetchAllDrops(globalCfg);
+    if (fallback?.success) {
+      const count = fallback.games.reduce((sum, g) => sum + g.campaigns.length, 0);
+      return {
+        ok: true,
+        latencyMs: Date.now() - start,
+        campaignsCount: count,
+        message: `Connected to ${globalCfg.apiUrl} (${count} active campaign(s) across ${fallback.games.length} game(s)).`,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    latencyMs: Date.now() - start,
+    message: res.message || 'Failed to reach Twitch Drops Notifier API.',
+  };
+}
+
+/**
  * Tests Twitch Drops API connection (and optionally a specific game or preview embed) for a guild.
  */
 export async function testTwitchDropsForGuild(
@@ -320,19 +408,14 @@ export async function testTwitchDropsForGuild(
   options: { gameName?: string; sendPreview?: boolean } = {}
 ): Promise<{ ok: boolean; message: string; results: TwitchDropsTestGameResult[] }> {
   const settings = getGuildSettings(guildId);
-  if (!settings.twitchDropsApiUrl || !settings.twitchDropsApiKey) {
+  const config = getGlobalTwitchDropsConfig();
+  if (!config.apiUrl || !config.apiKey) {
     return {
       ok: false,
-      message: 'Twitch Drops API URL or API key is not configured.',
+      message: 'Global Twitch Drops API URL or API key is not configured in Bot Admin Console.',
       results: [],
     };
   }
-
-  const config: TwitchDropsConfig = {
-    apiUrl: settings.twitchDropsApiUrl,
-    apiKey: settings.twitchDropsApiKey,
-    checkIntervalMinutes: settings.twitchDropsCheckInterval,
-  };
 
   const allConfiguredGames = getGuildTwitchDropsGames(guildId);
   const configuredGames = getEffectiveGuildTwitchDropsGames(guildId);

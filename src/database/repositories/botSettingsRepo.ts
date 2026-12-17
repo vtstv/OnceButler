@@ -76,3 +76,45 @@ export function setGlobalTwitchConfig(updates: { clientId?: string | null; clien
     setGlobalSetting('twitch_client_secret', (updates.clientSecret ?? '').trim());
   }
 }
+
+export const DEFAULT_TWITCH_DROPS_API_URL = 'http://twitch-drops-notifier:7080';
+export const DEFAULT_TWITCH_DROPS_CHECK_INTERVAL = 60;
+
+export interface GlobalTwitchDropsConfig {
+  apiUrl: string;
+  apiKey: string;
+  checkIntervalMinutes: number;
+}
+
+export function getGlobalTwitchDropsConfig(): GlobalTwitchDropsConfig {
+  const apiUrl = getGlobalSetting('twitch_drops_api_url', DEFAULT_TWITCH_DROPS_API_URL).trim() || DEFAULT_TWITCH_DROPS_API_URL;
+  const apiKey = getGlobalSetting('twitch_drops_api_key', '').trim();
+  const rawInterval = Number.parseInt(getGlobalSetting('twitch_drops_check_interval', String(DEFAULT_TWITCH_DROPS_CHECK_INTERVAL)), 10);
+  const checkIntervalMinutes = Number.isFinite(rawInterval)
+    ? Math.min(1440, Math.max(5, rawInterval))
+    : DEFAULT_TWITCH_DROPS_CHECK_INTERVAL;
+
+  return {
+    apiUrl,
+    apiKey,
+    checkIntervalMinutes,
+  };
+}
+
+export function setGlobalTwitchDropsConfig(updates: {
+  apiUrl?: string | null;
+  apiKey?: string | null;
+  checkIntervalMinutes?: number;
+}): void {
+  if (updates.apiUrl !== undefined) {
+    const clean = (updates.apiUrl ?? '').trim() || DEFAULT_TWITCH_DROPS_API_URL;
+    setGlobalSetting('twitch_drops_api_url', clean);
+  }
+  if (updates.apiKey !== undefined) {
+    setGlobalSetting('twitch_drops_api_key', (updates.apiKey ?? '').trim());
+  }
+  if (updates.checkIntervalMinutes !== undefined) {
+    const clamped = Math.min(1440, Math.max(5, Math.round(updates.checkIntervalMinutes)));
+    setGlobalSetting('twitch_drops_check_interval', String(clamped));
+  }
+}

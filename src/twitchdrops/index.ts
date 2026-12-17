@@ -27,6 +27,8 @@ export {
   buildGameEmbed,
   buildGameEmbeds,
   buildCampaignEmbed,
+  resetTwitchDropsSchedulerState,
+  testGlobalTwitchDropsNotifier,
   testTwitchDropsForGuild,
   type TwitchDropsTestGameResult,
 } from './twitchDropsService.js';

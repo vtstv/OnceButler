@@ -666,6 +666,7 @@ export const commands = [
         .addIntegerOption(opt => opt.setName('day').setDescription('Day (1-31)').setRequired(true).setMinValue(1).setMaxValue(31))
         .addIntegerOption(opt => opt.setName('month').setDescription('Month (1-12)').setRequired(true).setMinValue(1).setMaxValue(12))
         .addIntegerOption(opt => opt.setName('year').setDescription('Optional birth year').setMinValue(1920).setMaxValue(2026))
+        .addStringOption(opt => opt.setName('name').setDescription('Optional display name (e.g. first name)').setMaxLength(80))
         .addBooleanOption(opt => opt.setName('private').setDescription('Hide your name in the server calendar list')))
     .addSubcommand(sub => sub.setName('remove').setDescription('Remove your saved birthday'))
     .addSubcommand(sub =>
@@ -680,7 +681,21 @@ export const commands = [
               { name: 'Hidden (count only)', value: 'private' }
             )))
     .addSubcommand(sub => sub.setName('list').setDescription('View server birthdays list'))
-    .addSubcommand(sub => sub.setName('panel').setDescription('Publish or refresh the zodiac birthday panel & calendar (Admin/Manager)')),
+    .addSubcommand(sub => sub.setName('panel').setDescription('Publish or refresh the zodiac birthday panel & calendar (Admin/Manager)'))
+    .addSubcommand(sub =>
+      sub.setName('add')
+        .setDescription('Manually add or update a member or non-Discord birthday (Admin/Manager)')
+        .addIntegerOption(opt => opt.setName('day').setDescription('Day (1-31)').setRequired(true).setMinValue(1).setMaxValue(31))
+        .addIntegerOption(opt => opt.setName('month').setDescription('Month (1-12)').setRequired(true).setMinValue(1).setMaxValue(12))
+        .addUserOption(opt => opt.setName('user').setDescription('Discord member (leave empty for non-Discord person)'))
+        .addStringOption(opt => opt.setName('name').setDescription('Name (required for non-Discord person, optional label for Discord member)').setMaxLength(80))
+        .addIntegerOption(opt => opt.setName('year').setDescription('Optional birth year').setMinValue(1920).setMaxValue(2026))
+        .addBooleanOption(opt => opt.setName('private').setDescription('Hide identity in user_choice calendar mode')))
+    .addSubcommand(sub =>
+      sub.setName('admin-remove')
+        .setDescription('Remove any birthday entry by Discord user or manual name (Admin/Manager)')
+        .addUserOption(opt => opt.setName('user').setDescription('Discord member to remove'))
+        .addStringOption(opt => opt.setName('target').setDescription('Manual entry name or record ID (e.g. non-Discord name)').setMaxLength(80))),
 
   // Gaming & Community Member Card
   new SlashCommandBuilder()

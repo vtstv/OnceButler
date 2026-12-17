@@ -16,14 +16,17 @@ import {
 } from 'discord.js';
 import {
   deleteBirthday,
+  findManualBirthdayByName,
   getBirthday,
   listGuildBirthdays,
   setBirthdayVisibility,
   upsertBirthday,
+  upsertManualBirthdayEntry,
 } from '../../database/repositories/birthdaysRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import {
   buildBirthdayVisibilityButtons,
+  formatBirthdaySubjectMention,
   getZodiacDef,
   isValidCalendarDate,
   parseBirthdayDateString,
@@ -60,6 +63,7 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
     const day = interaction.options.getInteger('day', true);
     const month = interaction.options.getInteger('month', true);
     const year = interaction.options.getInteger('year');
+    const name = interaction.options.getString('name')?.trim() || undefined;
     const isPrivate = interaction.options.getBoolean('private') ?? false;
 
     if (!isValidCalendarDate(day, month, year)) {
@@ -77,6 +81,8 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
     const record = upsertBirthday({
       guildId,
       userId: interaction.user.id,
+      displayName: name,
+      isDiscordMember: true,
       day,
       month,
       year,
@@ -86,12 +92,13 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
 
     const zDef = getZodiacDef(record.zodiac);
     const dateStr = `${String(day).padStart(2, '0')}.${String(month).padStart(2, '0')}${year ? `.${year}` : ''}`;
+    const nameNote = record.displayName ? ` (${record.displayName})` : '';
     await interaction.reply({
       content: lang === 'ru'
-        ? `🎂 Сохранено: **${dateStr}** (${zDef.emoji} ${zDef.names.ru}). Видимость: **${record.isPublic ? 'открытая' : 'скрытая'}**.`
+        ? `🎂 Сохранено: **${dateStr}**${nameNote} (${zDef.emoji} ${zDef.names.ru}). Видимость: **${record.isPublic ? 'открытая' : 'скрытая'}**.`
         : lang === 'de'
-          ? `🎂 Gespeichert: **${dateStr}** (${zDef.emoji} ${zDef.names.de}). Sichtbarkeit: **${record.isPublic ? 'öffentlich' : 'versteckt'}**.`
-          : `🎂 Saved birthday **${dateStr}** (${zDef.emoji} ${zDef.names[lang]}). Visibility: **${record.isPublic ? 'public' : 'hidden'}**.`,
+          ? `🎂 Gespeichert: **${dateStr}**${nameNote} (${zDef.emoji} ${zDef.names.de}). Sichtbarkeit: **${record.isPublic ? 'öffentlich' : 'versteckt'}**.`
+          : `🎂 Saved birthday **${dateStr}**${nameNote} (${zDef.emoji} ${zDef.names[lang]}). Visibility: **${record.isPublic ? 'public' : 'hidden'}**.`,
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -165,7 +172,7 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
               if (settings.birthdaysPrivacyMode === 'anonymous' || (settings.birthdaysPrivacyMode === 'user_choice' && !e.isPublic)) {
                 return `**${dd}.${mm}** — 🎂 ${lang === 'ru' ? 'скрыто' : lang === 'de' ? 'versteckt' : 'hidden'}`;
               }
-              return `**${dd}.${mm}** — ${getZodiacDef(e.zodiac).emoji} <@${e.userId}>`;
+              return `**${dd}.${mm}** — ${getZodiacDef(e.zodiac).emoji} ${formatBirthdaySubjectMention(e)}`;
             }).join('\n')
       );
     await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
@@ -194,6 +201,128 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
               ? '✅ Sternzeichen-Panel und Kalender wurden veröffentlicht/aktualisiert!'
               : '✅ Zodiac panel and calendar published/updated!')
         : `❌ ${res.error}`,
+    });
+    return;
+  }
+
+  if (sub === 'add') {
+    if (!hasAdminPermission(interaction)) {
+      await interaction.reply({
+        content: lang === 'ru'
+          ? '❌ Требуются права администратора или менеджера бота.'
+          : lang === 'de'
+            ? '❌ Administrator- oder Manager-Rechte erforderlich.'
+            : '❌ Admin or manager permission required.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const day = interaction.options.getInteger('day', true);
+    const month = interaction.options.getInteger('month', true);
+    const targetUser = interaction.options.getUser('user');
+    const name = interaction.options.getString('name')?.trim() || null;
+    const year = interaction.options.getInteger('year');
+    const isPrivate = interaction.options.getBoolean('private') ?? false;
+
+    if (!targetUser && !name) {
+      await interaction.reply({
+        content: lang === 'ru'
+          ? '❌ Укажите участника Discord (`user`) или текстовое имя (`name`) для участника вне Discord.'
+          : lang === 'de'
+            ? '❌ Gib einen Discord-Nutzer (`user`) oder einen Namen (`name`) für externe Personen an.'
+            : '❌ Provide either a Discord `user` or a text `name` for a non-Discord person.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (!isValidCalendarDate(day, month, year)) {
+      await interaction.reply({
+        content: lang === 'ru'
+          ? '❌ Некорректная дата (проверьте день, месяц или год).'
+          : lang === 'de'
+            ? '❌ Ungültiges Datum (Tag, Monat oder Jahr prüfen).'
+            : '❌ Invalid calendar date.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const { record, action } = upsertManualBirthdayEntry({
+      guildId,
+      userId: targetUser?.id ?? null,
+      displayName: name ?? undefined,
+      isDiscordMember: Boolean(targetUser),
+      day,
+      month,
+      year: year ?? undefined,
+      isPublic: !isPrivate,
+    });
+    await refreshBirthdayCalendarMessage(interaction.guild);
+
+    const dd = String(record.day).padStart(2, '0');
+    const mm = String(record.month).padStart(2, '0');
+    const dateStr = `${dd}.${mm}${record.year ? `.${record.year}` : ''}`;
+    const subject = formatBirthdaySubjectMention(record);
+
+    await interaction.reply({
+      content: lang === 'ru'
+        ? `✅ Запись ${action === 'updated' ? 'обновлена' : 'добавлена'}: **${dateStr}** — ${subject}.`
+        : lang === 'de'
+          ? `✅ Eintrag ${action === 'updated' ? 'aktualisiert' : 'hinzugefügt'}: **${dateStr}** — ${subject}.`
+          : `✅ Birthday ${action}: **${dateStr}** — ${subject}.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (sub === 'admin-remove') {
+    if (!hasAdminPermission(interaction)) {
+      await interaction.reply({
+        content: lang === 'ru'
+          ? '❌ Требуются права администратора или менеджера бота.'
+          : lang === 'de'
+            ? '❌ Administrator- oder Manager-Rechte erforderlich.'
+            : '❌ Admin or manager permission required.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const targetUser = interaction.options.getUser('user');
+    const rawTarget = interaction.options.getString('target')?.trim() || null;
+
+    if (!targetUser && !rawTarget) {
+      await interaction.reply({
+        content: lang === 'ru'
+          ? '❌ Укажите `user` или `target` (имя / ID записи).'
+          : lang === 'de'
+            ? '❌ Gib `user` oder `target` (Name / ID) an.'
+            : '❌ Provide either `user` or `target` (name / record ID).',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    let removed = false;
+    if (targetUser) {
+      removed = deleteBirthday(guildId, targetUser.id);
+    } else if (rawTarget) {
+      if (getBirthday(guildId, rawTarget)) {
+        removed = deleteBirthday(guildId, rawTarget);
+      } else {
+        const byName = findManualBirthdayByName(guildId, rawTarget);
+        if (byName) removed = deleteBirthday(guildId, byName.userId);
+      }
+    }
+
+    if (removed) await refreshBirthdayCalendarMessage(interaction.guild);
+    await interaction.reply({
+      content: removed
+        ? (lang === 'ru' ? '🗑️ Запись дня рождения удалена.' : lang === 'de' ? '🗑️ Geburtstagseintrag entfernt.' : '🗑️ Birthday entry removed.')
+        : (lang === 'ru' ? '❌ Запись не найдена.' : lang === 'de' ? '❌ Eintrag nicht gefunden.' : '❌ Birthday entry not found.'),
+      flags: MessageFlags.Ephemeral,
     });
   }
 }
@@ -297,14 +426,32 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
         .setRequired(true)
         .setMaxLength(16);
 
+      const nameLabel = lang === 'ru'
+        ? 'Имя (необязательно)'
+        : lang === 'de'
+          ? 'Name (optional)'
+          : 'Your Name (optional)';
+
+      const nameInput = new TextInputBuilder()
+        .setCustomId('bday_name')
+        .setLabel(nameLabel)
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder(lang === 'ru' ? 'Напр. Дмитрий' : lang === 'de' ? 'z. B. Max' : 'e.g. Alex')
+        .setRequired(false)
+        .setMaxLength(80);
+
       if (existing) {
         const dd = String(existing.day).padStart(2, '0');
         const mm = String(existing.month).padStart(2, '0');
         dateInput.setValue(existing.year ? `${dd}.${mm}.${existing.year}` : `${dd}.${mm}`);
+        if (existing.displayName) {
+          nameInput.setValue(existing.displayName);
+        }
       }
 
       modal.addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(dateInput)
+        new ActionRowBuilder<TextInputBuilder>().addComponents(dateInput),
+        new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput)
       );
 
       await interaction.showModal(modal);
@@ -314,6 +461,12 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
 
   if (interaction.isModalSubmit() && interaction.customId.startsWith('bday_modal_')) {
     const rawDate = interaction.fields.getTextInputValue('bday_date');
+    let rawName = '';
+    try {
+      rawName = interaction.fields.getTextInputValue('bday_name');
+    } catch {
+      rawName = '';
+    }
     const parsed = parseBirthdayDateString(rawDate);
 
     if (!parsed) {
@@ -332,6 +485,8 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
     const saved = upsertBirthday({
       guildId,
       userId: interaction.user.id,
+      displayName: rawName.trim() || null,
+      isDiscordMember: true,
       day: parsed.day,
       month: parsed.month,
       year: parsed.year,

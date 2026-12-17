@@ -8,7 +8,6 @@ export const SECRET_SETTING_KEYS = [
   'steamNewsGeminiKey',
   'aiApiKey',
   'imageGenApiKey',
-  'twitchDropsApiKey',
   'streamAlertsTwitchClientSecret',
 ] as const;
 
@@ -19,7 +18,10 @@ export interface MaskedSecretMeta {
   maskedKey: string | null;
 }
 
-export type MaskedGuildSettings = Omit<GuildSettings, SecretSettingKey> & {
+export type MaskedGuildSettings = Omit<
+  GuildSettings,
+  SecretSettingKey | 'twitchDropsApiKey' | 'twitchDropsApiUrl' | 'twitchDropsCheckInterval'
+> & {
   secrets: Record<SecretSettingKey, MaskedSecretMeta>;
 };
 
@@ -42,7 +44,9 @@ export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSetti
     steamNewsGeminiKey,
     aiApiKey,
     imageGenApiKey,
-    twitchDropsApiKey,
+    twitchDropsApiKey: _legacyDropsKey,
+    twitchDropsApiUrl: _legacyDropsUrl,
+    twitchDropsCheckInterval: _legacyDropsInterval,
     streamAlertsTwitchClientSecret,
     ...publicFields
   } = settings;
@@ -53,7 +57,6 @@ export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSetti
       steamNewsGeminiKey: maskSecret(steamNewsGeminiKey),
       aiApiKey: maskSecret(aiApiKey),
       imageGenApiKey: maskSecret(imageGenApiKey),
-      twitchDropsApiKey: maskSecret(twitchDropsApiKey),
       streamAlertsTwitchClientSecret: maskSecret(streamAlertsTwitchClientSecret),
     },
   };

@@ -2,11 +2,17 @@
 // OnceButler Discord Bot - Birthdays & Member Profiles Repository
 // Licensed under MIT License
 
+import { randomBytes } from 'node:crypto';
 import { getDb } from '../db.js';
+
+export const MANUAL_BIRTHDAY_ID_REGEX = /^manual_[a-zA-Z0-9_-]{6,32}$/;
+export const BIRTHDAY_USER_ID_KEY_REGEX = /^(?:\d{17,20}|manual_[a-zA-Z0-9_-]{6,32})$/;
 
 export interface GuildBirthdayRecord {
   guildId: string;
   userId: string;
+  displayName: string | null;
+  isDiscordMember: boolean;
   month: number;
   day: number;
   year: number | null;
@@ -29,9 +35,17 @@ export interface MemberProfileRecord {
 }
 
 function mapBirthday(row: any): GuildBirthdayRecord {
+  const userId = String(row.user_id);
+  const isDiscordRaw = row.is_discord_member;
+  const isDiscordMember = isDiscordRaw === undefined || isDiscordRaw === null
+    ? !userId.startsWith('manual_')
+    : isDiscordRaw === 1;
+
   return {
     guildId: row.guild_id,
-    userId: row.user_id,
+    userId,
+    displayName: row.display_name ?? null,
+    isDiscordMember,
     month: row.month,
     day: row.day,
     year: row.year ?? null,
@@ -42,6 +56,21 @@ function mapBirthday(row: any): GuildBirthdayRecord {
     activeRoleUntil: row.active_role_until ?? null,
     updatedAt: row.updated_at,
   };
+}
+
+export function generateManualBirthdayUserId(): string {
+  return `manual_${randomBytes(6).toString('hex')}`;
+}
+
+export function findManualBirthdayByName(guildId: string, displayName: string): GuildBirthdayRecord | null {
+  const normalized = displayName.trim().toLowerCase();
+  if (!normalized) return null;
+  const rows = getDb().prepare(`
+    SELECT * FROM guild_birthdays
+    WHERE guild_id = ? AND (is_discord_member = 0 OR user_id LIKE 'manual_%') AND display_name IS NOT NULL
+  `).all(guildId) as any[];
+  const found = rows.find(r => String(r.display_name).trim().toLowerCase() === normalized);
+  return found ? mapBirthday(found) : null;
 }
 
 export function computeZodiacSign(month: number, day: number): string {
@@ -62,6 +91,8 @@ export function computeZodiacSign(month: number, day: number): string {
 export function upsertBirthday(input: {
   guildId: string;
   userId: string;
+  displayName?: string | null;
+  isDiscordMember?: boolean;
   month: number;
   day: number;
   year?: number | null;
@@ -70,20 +101,98 @@ export function upsertBirthday(input: {
   const zodiac = computeZodiacSign(input.month, input.day);
   const existing = getBirthday(input.guildId, input.userId);
   const isPublic = input.isPublic ?? existing?.isPublic ?? true;
+  const resolvedYear = input.year === undefined ? (existing?.year ?? null) : input.year;
+  const resolvedDisplayName = input.displayName === undefined
+    ? (existing?.displayName ?? null)
+    : (input.displayName?.trim() || null);
+  const isDiscordMember = input.isDiscordMember ?? existing?.isDiscordMember ?? !input.userId.startsWith('manual_');
 
   getDb().prepare(`
-    INSERT INTO guild_birthdays (guild_id, user_id, month, day, year, zodiac, is_public, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO guild_birthdays (
+      guild_id, user_id, display_name, is_discord_member,
+      month, day, year, zodiac, is_public, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guild_id, user_id) DO UPDATE SET
+      display_name = excluded.display_name,
+      is_discord_member = excluded.is_discord_member,
       month = excluded.month,
       day = excluded.day,
       year = excluded.year,
       zodiac = excluded.zodiac,
       is_public = excluded.is_public,
       updated_at = excluded.updated_at
-  `).run(input.guildId, input.userId, input.month, input.day, input.year ?? null, zodiac, isPublic ? 1 : 0, Date.now());
+  `).run(
+    input.guildId,
+    input.userId,
+    resolvedDisplayName,
+    isDiscordMember ? 1 : 0,
+    input.month,
+    input.day,
+    resolvedYear,
+    zodiac,
+    isPublic ? 1 : 0,
+    Date.now()
+  );
 
   return getBirthday(input.guildId, input.userId)!;
+}
+
+/**
+ * Adds or updates a manual birthday entry (either a Discord member by ID or a non-Discord person by name),
+ * deduplicating non-Discord entries by case-insensitive displayName when no explicit record userId is given.
+ */
+export function upsertManualBirthdayEntry(input: {
+  guildId: string;
+  userId?: string | null;
+  displayName?: string | null;
+  isDiscordMember: boolean;
+  month: number;
+  day: number;
+  year?: number | null;
+  isPublic?: boolean;
+}): { record: GuildBirthdayRecord; action: 'created' | 'updated' } {
+  const cleanName = input.displayName?.trim() || null;
+
+  if (input.isDiscordMember) {
+    if (!input.userId || !/^\d{17,20}$/.test(input.userId)) {
+      throw new Error('Valid Discord user ID is required for Discord members');
+    }
+    const existing = getBirthday(input.guildId, input.userId);
+    const record = upsertBirthday({
+      guildId: input.guildId,
+      userId: input.userId,
+      displayName: input.displayName === undefined ? existing?.displayName : cleanName,
+      isDiscordMember: true,
+      month: input.month,
+      day: input.day,
+      year: input.year,
+      isPublic: input.isPublic,
+    });
+    return { record, action: existing ? 'updated' : 'created' };
+  }
+
+  if (!cleanName) {
+    throw new Error('Display name is required for non-Discord birthday entries');
+  }
+
+  const byId = input.userId ? getBirthday(input.guildId, input.userId) : null;
+  const byName = byId ? null : findManualBirthdayByName(input.guildId, cleanName);
+  const existing = byId ?? byName;
+  const targetUserId = existing?.userId ?? (input.userId && MANUAL_BIRTHDAY_ID_REGEX.test(input.userId) ? input.userId : generateManualBirthdayUserId());
+
+  const record = upsertBirthday({
+    guildId: input.guildId,
+    userId: targetUserId,
+    displayName: cleanName,
+    isDiscordMember: false,
+    month: input.month,
+    day: input.day,
+    year: input.year,
+    isPublic: input.isPublic,
+  });
+
+  return { record, action: existing ? 'updated' : 'created' };
 }
 
 export function getBirthday(guildId: string, userId: string): GuildBirthdayRecord | null {

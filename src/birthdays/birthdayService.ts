@@ -237,6 +237,20 @@ export function buildZodiacPanelPayload(guildId: string, guildPreferredLocale?: 
   return { embeds: [embed], components: rows };
 }
 
+/**
+ * Formats a birthday record identity for Discord calendar, lists, greetings, and reminders:
+ * - Discord member with custom displayName -> "Name <@userId>"
+ * - Discord member without custom displayName -> "<@userId>"
+ * - Non-Discord member -> plain displayName
+ */
+export function formatBirthdaySubjectMention(rec: Pick<GuildBirthdayRecord, 'userId' | 'displayName' | 'isDiscordMember'>): string {
+  const customName = rec.displayName?.trim();
+  if (!rec.isDiscordMember) {
+    return customName || rec.userId;
+  }
+  return customName ? `${customName} <@${rec.userId}>` : `<@${rec.userId}>`;
+}
+
 export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
   const settings = getGuildSettings(guild.id);
   const lang = resolveBirthdaysLang(settings, guild.preferredLocale);
@@ -307,7 +321,7 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
       for (const item of dayEntries) {
         if (settings.birthdaysPrivacyMode === 'visible' || item.isPublic) {
           const zodiacEmoji = getZodiacDef(item.zodiac).emoji;
-          visibleMentions.push(`${zodiacEmoji} <@${item.userId}>`);
+          visibleMentions.push(`${zodiacEmoji} ${formatBirthdaySubjectMention(item)}`);
         } else {
           hiddenCount++;
         }
@@ -327,11 +341,26 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
       lines.push(`**${dd}.${mm}** — ${parts.join(' ')}`);
     }
 
-    const joined = lines.join('\n');
-    embed.addFields({
-      name: monthNames[m - 1],
-      value: joined.length > 1000 ? `${joined.slice(0, 995)}…` : joined,
-      inline: false,
+    // Split month lines across fields if > 1000 chars so mentions never break mid-tag
+    const chunks: string[] = [];
+    let current = '';
+    for (const line of lines) {
+      const candidate = current ? `${current}\n${line}` : line;
+      if (candidate.length > 1000 && current) {
+        chunks.push(current);
+        current = line.slice(0, 1000);
+      } else {
+        current = candidate.slice(0, 1000);
+      }
+    }
+    if (current) chunks.push(current);
+
+    chunks.forEach((chunkVal, chunkIdx) => {
+      embed.addFields({
+        name: chunkIdx === 0 ? monthNames[m - 1] : `${monthNames[m - 1]} (${chunkIdx + 1})`,
+        value: chunkVal,
+        inline: false,
+      });
     });
   }
 
@@ -440,7 +469,7 @@ function getDatePartsInTimezone(timeZone: string): { year: number; month: number
 function formatGreeting(
   template: string | null,
   lang: 'en' | 'ru' | 'de',
-  vars: { userId: string; username: string; age: number | null; zodiac: string }
+  vars: { userMention: string; username: string; age: number | null; zodiac: string }
 ): string {
   const fallback = lang === 'ru'
     ? '🎉 С днём рождения, {user}! Желаем отличного лута, крепкой команды и ярких побед!'
@@ -449,7 +478,7 @@ function formatGreeting(
       : '🎉 Happy Birthday, {user}! Wishing you an amazing day filled with great loot and victories!';
 
   return (template?.trim() || fallback)
-    .replace(/\{user\}/g, `<@${vars.userId}>`)
+    .replace(/\{user\}/g, vars.userMention)
     .replace(/\{username\}/g, vars.username)
     .replace(/\{age\}/g, vars.age !== null ? String(vars.age) : '')
     .replace(/\{zodiac\}/g, vars.zodiac);
@@ -499,8 +528,10 @@ export async function executeBirthdayCelebration(
     };
   }
 
-  const member = await guild.members.fetch(userId).catch(() => null);
-  if (!member) {
+  const existingRecord = getBirthday(guild.id, userId);
+  const isDiscordMember = existingRecord ? existingRecord.isDiscordMember : !userId.startsWith('manual_');
+  const member = isDiscordMember ? await guild.members.fetch(userId).catch(() => null) : null;
+  if (isDiscordMember && !member && !existingRecord) {
     return {
       ok: false,
       error: 'Selected Discord member not found in this server',
@@ -510,11 +541,16 @@ export async function executeBirthdayCelebration(
   }
 
   const lang = resolveBirthdaysLang(settings, guild.preferredLocale);
-  const zDef = getZodiacDef(options.zodiac ?? 'leo');
+  const zDef = getZodiacDef(options.zodiac ?? existingRecord?.zodiac ?? 'leo');
   const age = options.birthYear ? options.currentYear - options.birthYear : null;
+  const plainName = existingRecord?.displayName?.trim() || member?.displayName || userId;
+  const userMention = isDiscordMember
+    ? (existingRecord?.displayName?.trim() ? `${existingRecord.displayName.trim()} <@${userId}>` : `<@${userId}>`)
+    : plainName;
+
   const templateVars = {
-    userId,
-    username: member.displayName,
+    userMention,
+    username: plainName,
     age,
     zodiac: `${zDef.emoji} ${zDef.names[lang]}`,
   };
@@ -528,8 +564,8 @@ export async function executeBirthdayCelebration(
   const customGreetingTitle = settings.birthdaysGreetingTitle?.trim();
   const greetingTitle = (customGreetingTitle
     ? customGreetingTitle
-        .replace(/\{user\}/g, member.displayName)
-        .replace(/\{username\}/g, member.displayName)
+        .replace(/\{user\}/g, plainName)
+        .replace(/\{username\}/g, plainName)
         .replace(/\{age\}/g, age !== null ? String(age) : '')
         .replace(/\{zodiac\}/g, templateVars.zodiac)
     : defaultGreetingTitle
@@ -539,8 +575,11 @@ export async function executeBirthdayCelebration(
     .setColor(parseHexColor(settings.birthdaysColor, 0xfbbf24))
     .setTitle(greetingTitle)
     .setDescription(greetingText)
-    .setThumbnail(member.displayAvatarURL({ size: 256 }))
     .setTimestamp();
+
+  if (member) {
+    embed.setThumbnail(member.displayAvatarURL({ size: 256 }));
+  }
 
   if (options.isSynthetic) {
     embed.setFooter({
@@ -553,7 +592,7 @@ export async function executeBirthdayCelebration(
   }
 
   let coinsAwarded = 0;
-  if (settings.enableEconomy && settings.birthdaysRewardCoins > 0) {
+  if (isDiscordMember && member && settings.enableEconomy && settings.birthdaysRewardCoins > 0) {
     addBalance(guild.id, userId, settings.birthdaysRewardCoins);
     coinsAwarded = settings.birthdaysRewardCoins;
     const giftLabel = lang === 'ru' ? '🎁 Подарок от сервера' : lang === 'de' ? '🎁 Server-Geschenk' : '🎁 Server Gift';
@@ -567,7 +606,7 @@ export async function executeBirthdayCelebration(
   let roleUntil: number | null = null;
   let roleAssigned = false;
   let roleError: string | null = null;
-  if (settings.birthdaysRoleId) {
+  if (isDiscordMember && member && settings.birthdaysRoleId) {
     try {
       await member.roles.add(
         settings.birthdaysRoleId,
@@ -582,7 +621,7 @@ export async function executeBirthdayCelebration(
   }
 
   try {
-    await channel.send({ content: `<@${userId}>`, embeds: [embed] });
+    await channel.send(isDiscordMember ? { content: `<@${userId}>`, embeds: [embed] } : { embeds: [embed] });
     if (options.markCelebrated) {
       markBirthdayCelebrated(guild.id, userId, options.currentYear, roleUntil);
     }
@@ -595,7 +634,7 @@ export async function executeBirthdayCelebration(
       channelId: channel.id,
       channelName: channel.name,
       userId,
-      displayName: member.displayName,
+      displayName: plainName,
       coinsAwarded,
       roleAssigned,
       roleError,
@@ -607,7 +646,7 @@ export async function executeBirthdayCelebration(
     channelId: channel.id,
     channelName: channel.name,
     userId,
-    displayName: member.displayName,
+    displayName: plainName,
     coinsAwarded,
     roleAssigned,
     roleError,
@@ -676,10 +715,13 @@ async function sendAdvanceBirthdayReminder(
   const canShowIdentity = settings.birthdaysPrivacyMode === 'visible'
     || (settings.birthdaysPrivacyMode === 'user_choice' && rec.isPublic);
 
-  const member = canShowIdentity ? await guild.members.fetch(rec.userId).catch(() => null) : null;
+  const member = (canShowIdentity && rec.isDiscordMember)
+    ? await guild.members.fetch(rec.userId).catch(() => null)
+    : null;
   const anonLabel = lang === 'ru' ? 'один из участников сервера' : lang === 'de' ? 'ein Servermitglied' : 'a server member';
-  const userMention = canShowIdentity ? `<@${rec.userId}>` : anonLabel;
-  const userNameText = canShowIdentity ? (member?.displayName ?? anonLabel) : anonLabel;
+  const resolvedName = rec.displayName?.trim() || member?.displayName || (rec.isDiscordMember ? anonLabel : rec.userId);
+  const userMention = canShowIdentity ? formatBirthdaySubjectMention(rec) : anonLabel;
+  const userNameText = canShowIdentity ? resolvedName : anonLabel;
   const zodiacText = canShowIdentity ? `${zDef.emoji} ${zDef.names[lang]}` : '🎂';
 
   const copy = {

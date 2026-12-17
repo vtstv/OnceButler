@@ -174,10 +174,6 @@ export async function handleStringSelectMenu(
       return { shouldReturn: false };
     }
 
-    case 'setup_twitchdrops_interval':
-      updateGuildSettings(guildId, { twitchDropsCheckInterval: parseInt(i.values[0]) });
-      return { shouldReturn: false };
-
     case 'setup_ai_provider_select':
       updateGuildSettings(guildId, { aiProvider: i.values[0] as 'cloudflare' | 'gemini' });
       await i.update({ content: `✅ AI Provider set to **${i.values[0] === 'cloudflare' ? 'Cloudflare Workers AI' : 'Google Gemini'}**!`, components: [] });

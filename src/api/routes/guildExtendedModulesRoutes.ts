@@ -6,7 +6,12 @@ import type { Client } from 'discord.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
-import { deleteBirthday, listGuildBirthdays } from '../../database/repositories/birthdaysRepo.js';
+import {
+  BIRTHDAY_USER_ID_KEY_REGEX,
+  deleteBirthday,
+  listGuildBirthdays,
+  upsertManualBirthdayEntry,
+} from '../../database/repositories/birthdaysRepo.js';
 import {
   deleteLfgEvent,
   getLfgEventById,
@@ -26,10 +31,12 @@ import {
 import { listGuildTickets } from '../../database/repositories/ticketsRepo.js';
 import {
   getZodiacDef,
+  isValidCalendarDate,
   publishBirthdayPanelAndList,
   refreshBirthdayCalendarMessage,
   triggerSyntheticBirthdayTest,
 } from '../../birthdays/birthdayService.js';
+import { parseBirthdayImportText } from '../../birthdays/birthdayImportParser.js';
 import { publishLfgEvent, refreshLfgMessage } from '../../lfg/lfgService.js';
 import { assertSafePublicUrl, resolveYouTubeChannelFeedUrl } from '../../streams/feedParser.js';
 import { testSingleStreamFeed } from '../../streams/streamAlertsService.js';
@@ -288,15 +295,24 @@ export function registerGuildExtendedModulesRoutes(
       const hidden =
         settings.birthdaysPrivacyMode === 'anonymous' ||
         (settings.birthdaysPrivacyMode === 'user_choice' && !r.isPublic);
-      const member = !hidden ? guild.members.cache.get(r.userId) : undefined;
+      const member = !hidden && r.isDiscordMember ? guild.members.cache.get(r.userId) : undefined;
+      const customName = !hidden ? r.displayName : null;
+      const resolvedDisplayName = hidden
+        ? null
+        : r.isDiscordMember
+          ? (customName || member?.displayName || r.userId)
+          : (customName || r.userId);
       return {
         month: r.month,
         day: r.day,
+        year: hidden ? null : r.year,
         zodiac: r.zodiac,
         zodiacEmoji: z.emoji,
         isPublic: !hidden,
+        isDiscordMember: r.isDiscordMember,
         userId: hidden ? null : r.userId,
-        displayName: hidden ? null : (member?.displayName ?? r.userId),
+        customName,
+        displayName: resolvedDisplayName,
       };
     });
 
@@ -360,9 +376,99 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { refreshed: true });
   });
 
+  app.post('/api/v1/guilds/:guildId/birthdays', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const upsertSchema = z.object({
+      userId: z.string().regex(BIRTHDAY_USER_ID_KEY_REGEX).nullable().optional(),
+      displayName: z.string().trim().max(80).nullable().optional(),
+      isDiscordMember: z.boolean().default(true),
+      day: z.number().int().min(1).max(31),
+      month: z.number().int().min(1).max(12),
+      year: z.number().int().min(1920).max(2026).nullable().optional(),
+      isPublic: z.boolean().default(true),
+    }).strict();
+
+    const parsed = upsertSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid birthday payload', parsed.error.flatten());
+    }
+
+    const d = parsed.data;
+    if (!isValidCalendarDate(d.day, d.month, d.year ?? null)) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid calendar date');
+    }
+
+    if (d.isDiscordMember && (!d.userId || !SNOWFLAKE_REGEX.test(d.userId))) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Valid Discord userId is required for Discord members');
+    }
+    if (!d.isDiscordMember && (!d.displayName || !d.displayName.trim())) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'displayName is required for non-Discord members');
+    }
+
+    const res = upsertManualBirthdayEntry({
+      guildId,
+      userId: d.userId ?? null,
+      displayName: d.displayName ?? null,
+      isDiscordMember: d.isDiscordMember,
+      day: d.day,
+      month: d.month,
+      year: d.year,
+      isPublic: d.isPublic,
+    });
+
+    const guild = client.guilds.cache.get(guildId)!;
+    await refreshBirthdayCalendarMessage(guild).catch(() => {});
+    return sendOk(reply, { entry: res.record, action: res.action }, res.action === 'created' ? 201 : 200);
+  });
+
+  app.post('/api/v1/guilds/:guildId/birthdays/import', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const importSchema = z.object({
+      text: z.string().min(1).max(20000),
+      defaultPublic: z.boolean().default(true),
+    }).strict();
+
+    const parsed = importSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid birthday import payload', parsed.error.flatten());
+    }
+
+    const { items, skippedLines } = parseBirthdayImportText(parsed.data.text);
+    let created = 0;
+    let updated = 0;
+
+    for (const item of items) {
+      const res = upsertManualBirthdayEntry({
+        guildId,
+        userId: item.userId,
+        displayName: item.displayName,
+        isDiscordMember: item.isDiscordMember,
+        month: item.month,
+        day: item.day,
+        year: item.year === null ? undefined : item.year,
+        isPublic: parsed.data.defaultPublic,
+      });
+      if (res.action === 'created') created++;
+      else updated++;
+    }
+
+    if (items.length > 0) {
+      const guild = client.guilds.cache.get(guildId)!;
+      await refreshBirthdayCalendarMessage(guild).catch(() => {});
+    }
+
+    return sendOk(reply, {
+      importedCount: items.length,
+      created,
+      updated,
+      skippedCount: skippedLines.length,
+      skippedLines,
+    });
+  });
+
   app.delete('/api/v1/guilds/:guildId/birthdays/:userId', { preHandler: managerGuard }, async (req, reply) => {
     const { guildId, userId } = req.params as { guildId: string; userId: string };
-    if (!SNOWFLAKE_REGEX.test(userId)) {
+    if (!BIRTHDAY_USER_ID_KEY_REGEX.test(userId)) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid user ID');
     }
     const deleted = deleteBirthday(guildId, userId);

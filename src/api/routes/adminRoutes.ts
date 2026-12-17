@@ -12,8 +12,10 @@ import { addToBlacklist, getBlacklist, removeFromBlacklist } from '../../databas
 import {
   getGlobalSetting,
   getGlobalTwitchConfig,
+  getGlobalTwitchDropsConfig,
   getSelectedSteamNewsModel,
   setGlobalTwitchConfig,
+  setGlobalTwitchDropsConfig,
   setSelectedSteamNewsModel,
 } from '../../database/repositories/botSettingsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
@@ -25,6 +27,7 @@ import {
 import { fetchAvailableGeminiModels } from '../../steamnews/geminiModelsService.js';
 import { testGeminiModel } from '../../steamnews/geminiService.js';
 import { fetchTwitchLiveStreams } from '../../streams/feedParser.js';
+import { testGlobalTwitchDropsNotifier } from '../../twitchdrops/twitchDropsService.js';
 import { requireBotAdmin } from '../auth/rbac.js';
 import { sendError, sendOk } from '../utils/httpHelpers.js';
 import { maskSecret, resolveSecretUpdate } from '../utils/secretMask.js';
@@ -54,6 +57,18 @@ const twitchConfigPutSchema = z.object({
   clientSecret: z.string().max(256).nullable().optional(),
 }).strict();
 
+const twitchDropsNotifierPutSchema = z.object({
+  apiUrl: z
+    .string()
+    .trim()
+    .url('Invalid Twitch Drops API URL')
+    .max(512)
+    .refine(u => /^https?:\/\//i.test(u), 'API URL must use http:// or https://')
+    .optional(),
+  apiKey: z.string().max(512).nullable().optional(),
+  checkIntervalMinutes: z.number().int().min(5).max(1440).optional(),
+}).strict();
+
 function buildGlobalTwitchPayload() {
   const cfg = getGlobalTwitchConfig();
   return {
@@ -61,6 +76,15 @@ function buildGlobalTwitchPayload() {
     clientSecret: maskSecret(cfg.clientSecret),
     source: cfg.source,
     hasEnvFallback: cfg.hasEnvFallback,
+  };
+}
+
+function buildGlobalTwitchDropsPayload() {
+  const cfg = getGlobalTwitchDropsConfig();
+  return {
+    apiUrl: cfg.apiUrl,
+    apiKey: maskSecret(cfg.apiKey),
+    checkIntervalMinutes: cfg.checkIntervalMinutes,
   };
 }
 
@@ -234,6 +258,36 @@ export function registerAdminRoutes(
         message: err instanceof Error ? err.message : 'Twitch API test failed',
       });
     }
+  });
+
+  // ==================== GLOBAL TWITCH DROPS NOTIFIER ====================
+  app.get('/api/v1/admin/twitch-drops', { preHandler: botAdminGuard }, async (_req, reply) => {
+    return sendOk(reply, buildGlobalTwitchDropsPayload());
+  });
+
+  app.put('/api/v1/admin/twitch-drops', { preHandler: botAdminGuard }, async (req, reply) => {
+    const parsed = twitchDropsNotifierPutSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid Twitch Drops Notifier payload', parsed.error.flatten());
+    }
+
+    const existingDbKey = getGlobalSetting('twitch_drops_api_key', '').trim() || null;
+    const nextKey = parsed.data.apiKey !== undefined
+      ? resolveSecretUpdate(parsed.data.apiKey, existingDbKey)
+      : undefined;
+
+    setGlobalTwitchDropsConfig({
+      apiUrl: parsed.data.apiUrl,
+      apiKey: nextKey === undefined ? undefined : (nextKey ?? ''),
+      checkIntervalMinutes: parsed.data.checkIntervalMinutes,
+    });
+
+    return sendOk(reply, buildGlobalTwitchDropsPayload());
+  });
+
+  app.post('/api/v1/admin/twitch-drops/test', { preHandler: botAdminGuard }, async (_req, reply) => {
+    const result = await testGlobalTwitchDropsNotifier();
+    return sendOk(reply, result);
   });
 
   // ==================== SLASH COMMANDS REGISTRATION ====================

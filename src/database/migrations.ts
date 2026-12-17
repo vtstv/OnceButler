@@ -899,4 +899,50 @@ export function runMigrations(): void {
   } catch (e: any) {
     console.error('[MIGRATION] Error migrating existing Once Human Twitch Drops guilds:', e);
   }
+
+  // Migrate legacy per-guild Twitch Drops notifier credentials/interval to global bot_global_settings
+  try {
+    const existingGlobalKey = db.prepare(
+      "SELECT value FROM bot_global_settings WHERE key = 'twitch_drops_api_key'"
+    ).get() as { value: string } | undefined;
+
+    if (!existingGlobalKey || !existingGlobalKey.value.trim()) {
+      const donor = db.prepare(`
+        SELECT twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval
+        FROM guild_settings
+        WHERE twitchDropsApiKey IS NOT NULL AND TRIM(twitchDropsApiKey) != ''
+        ORDER BY enableTwitchDrops DESC, rowid DESC
+        LIMIT 1
+      `).get() as { twitchDropsApiUrl?: string; twitchDropsApiKey?: string; twitchDropsCheckInterval?: number } | undefined;
+
+      if (donor && donor.twitchDropsApiKey) {
+        const now = Date.now();
+        const url = (donor.twitchDropsApiUrl ?? '').trim() || 'http://twitch-drops-notifier:7080';
+        const interval = Math.min(1440, Math.max(5, Number(donor.twitchDropsCheckInterval) || 60));
+        const stmt = db.prepare(`
+          INSERT INTO bot_global_settings (key, value, updated_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT(key) DO NOTHING
+        `);
+        stmt.run('twitch_drops_api_url', url, now);
+        stmt.run('twitch_drops_api_key', donor.twitchDropsApiKey.trim(), now);
+        stmt.run('twitch_drops_check_interval', String(interval), now);
+      }
+    }
+  } catch (e: any) {
+    console.error('[MIGRATION] Error migrating Twitch Drops notifier settings to global:', e);
+  }
+
+  // Support optional display_name and non-Discord members in guild_birthdays
+  const birthdayManualColumns = [
+    'ALTER TABLE guild_birthdays ADD COLUMN display_name TEXT DEFAULT NULL',
+    'ALTER TABLE guild_birthdays ADD COLUMN is_discord_member INTEGER DEFAULT 1',
+  ];
+  for (const sql of birthdayManualColumns) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
 }

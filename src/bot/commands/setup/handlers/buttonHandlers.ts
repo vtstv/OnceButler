@@ -76,12 +76,14 @@ async function handleToggleButtons(
   if (i.customId === 'setup_toggle_twitchdrops') {
     if (!settings.enableTwitchDrops) {
       // Trying to enable - validate first
+      const { getGlobalTwitchDropsConfig } = await import('../../../../database/repositories/botSettingsRepo.js');
       const { getGuildTwitchDropsGames } = await import('../../../../database/repositories/guildTwitchDropsGamesRepo.js');
+      const globalCfg = getGlobalTwitchDropsConfig();
       const customGames = getGuildTwitchDropsGames(guildId);
       const hasAnyChannel = Boolean(settings.twitchDropsChannelId) || customGames.some(g => g.isActive && Boolean(g.channelId));
-      if (!settings.twitchDropsApiUrl || !settings.twitchDropsApiKey || !hasAnyChannel) {
+      if (!globalCfg.apiUrl || !globalCfg.apiKey || !hasAnyChannel) {
         await i.reply({ 
-          content: '❌ Cannot enable Twitch Drops. Please configure API URL, API Key, and notification channel first.', 
+          content: '❌ Cannot enable Twitch Drops. Global notifier (Bot Admin Console) and a notification channel must be configured first.', 
           flags: MessageFlags.Ephemeral 
         });
         return { shouldReturn: true };
@@ -91,17 +93,12 @@ async function handleToggleButtons(
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       try {
         const { fetchDropsForGameDetailed, fetchAllDrops } = await import('../../../../twitchdrops/twitchDropsApi.js');
-        const config = {
-          apiUrl: settings.twitchDropsApiUrl,
-          apiKey: settings.twitchDropsApiKey,
-          checkIntervalMinutes: settings.twitchDropsCheckInterval,
-        };
         const targetGame = customGames.find(g => g.isActive)?.gameName ?? 'Once Human';
-        const gameRes = await fetchDropsForGameDetailed(config, targetGame);
-        const ok = gameRes.ok || Boolean((await fetchAllDrops(config))?.success);
+        const gameRes = await fetchDropsForGameDetailed(globalCfg, targetGame);
+        const ok = gameRes.ok || Boolean((await fetchAllDrops(globalCfg))?.success);
         
         if (!ok) {
-          await i.editReply({ content: '❌ API connection test failed. Please check your API URL and key.' });
+          await i.editReply({ content: '❌ Global Twitch Drops API connection test failed. Check Bot Admin Console settings.' });
           return { shouldReturn: true };
         }
         
@@ -272,43 +269,6 @@ async function handleModalButtons(
         new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput),
         new ActionRowBuilder<TextInputBuilder>().addComponents(channelInput)
       );
-      await i.showModal(modal);
-      return { shouldReturn: true };
-    }
-
-    case 'setup_twitchdrops_apiurl_modal': {
-      const modal = new ModalBuilder()
-        .setCustomId('setup_twitchdrops_apiurl_modal')
-        .setTitle('🌐 Twitch Drops API URL');
-      
-      const apiUrlInput = new TextInputBuilder()
-        .setCustomId('api_url')
-        .setLabel('API URL')
-        .setStyle(TextInputStyle.Short)
-        .setPlaceholder('http://localhost:8080')
-        .setValue(settings.twitchDropsApiUrl || 'http://localhost:8080')
-        .setRequired(true)
-        .setMaxLength(200);
-      
-      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(apiUrlInput));
-      await i.showModal(modal);
-      return { shouldReturn: true };
-    }
-
-    case 'setup_twitchdrops_apikey_modal': {
-      const modal = new ModalBuilder()
-        .setCustomId('setup_twitchdrops_apikey_modal')
-        .setTitle('🔑 Twitch Drops API Key');
-      
-      const apiKeyInput = new TextInputBuilder()
-        .setCustomId('api_key')
-        .setLabel('API Key')
-        .setStyle(TextInputStyle.Short)
-        .setPlaceholder('Enter your API key')
-        .setRequired(true)
-        .setMaxLength(100);
-      
-      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(apiKeyInput));
       await i.showModal(modal);
       return { shouldReturn: true };
     }
@@ -851,20 +811,16 @@ async function handleTwitchDropsTest(
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   
   try {
-    if (!settings.twitchDropsApiUrl || !settings.twitchDropsApiKey) {
-      await i.editReply({ content: '❌ Twitch Drops is not fully configured. Set API URL and API key first.' });
+    const { getGlobalTwitchDropsConfig } = await import('../../../../database/repositories/botSettingsRepo.js');
+    const config = getGlobalTwitchDropsConfig();
+    if (!config.apiUrl || !config.apiKey) {
+      await i.editReply({ content: '❌ Global Twitch Drops Notifier is not configured in Bot Admin Console.' });
       return { shouldReturn: true };
     }
     
     const { fetchDropsForGameDetailed, fetchAllDrops } = await import('../../../../twitchdrops/twitchDropsApi.js');
     const { buildCampaignEmbed, filterCampaignsForGame } = await import('../../../../twitchdrops/twitchDropsService.js');
     const { getGuildTwitchDropsGames } = await import('../../../../database/repositories/guildTwitchDropsGamesRepo.js');
-
-    const config = {
-      apiUrl: settings.twitchDropsApiUrl,
-      apiKey: settings.twitchDropsApiKey,
-      checkIntervalMinutes: settings.twitchDropsCheckInterval,
-    };
 
     const customGames = getGuildTwitchDropsGames(guildId).filter(g => g.isActive);
     const gamesToCheck = customGames.length > 0

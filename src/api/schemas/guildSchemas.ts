@@ -99,12 +99,9 @@ export const guildSettingsPatchSchema = z
     aiAllowDMs: z.boolean().optional(),
     aiAllowReplyTrigger: z.boolean().optional(),
     aiDefaultTranslateLanguage: z.string().min(2).max(10).optional(),
-    // Twitch Drops
+    // Twitch Drops (per-guild channel & toggle; notifier URL/key/interval are managed globally by Bot Admin)
     enableTwitchDrops: z.boolean().optional(),
     twitchDropsChannelId: nullableSnowflakeSchema,
-    twitchDropsApiUrl: z.union([externalHttpUrlSchema, z.literal('')]).optional(),
-    twitchDropsApiKey: optionalSecretSchema,
-    twitchDropsCheckInterval: z.number().int().min(5).max(1440).optional(),
     // Event Notifications
     enableEventNotifications: z.boolean().optional(),
     eventNotificationsKeepOldMessages: z.number().int().min(0).max(10).optional(),

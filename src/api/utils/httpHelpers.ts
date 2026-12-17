@@ -69,7 +69,7 @@ export function applyValidatedSettingsPatch(
 ): { ok: true; settings: ReturnType<typeof toMaskedGuildSettings> } | { ok: false; message: string } {
   const current = getGuildSettings(guildId);
 
-  for (const field of ['twitchDropsApiUrl', 'welcomeImageUrl', 'leaveImageUrl', 'birthdaysGreetingImageUrl', 'streamAlertsDefaultImageUrl'] as const) {
+  for (const field of ['welcomeImageUrl', 'leaveImageUrl', 'birthdaysGreetingImageUrl', 'streamAlertsDefaultImageUrl'] as const) {
     const urlVal = patch[field];
     if (typeof urlVal === 'string' && urlVal !== '' && !isSafeExternalHttpUrl(urlVal)) {
       return { ok: false, message: `${field} must be a public http(s) URL` };
@@ -102,7 +102,6 @@ export function applyValidatedSettingsPatch(
     steamNewsGeminiKey: resolveSecretUpdate(patch.steamNewsGeminiKey, current.steamNewsGeminiKey),
     aiApiKey: resolveSecretUpdate(patch.aiApiKey, current.aiApiKey),
     imageGenApiKey: resolveSecretUpdate(patch.imageGenApiKey, current.imageGenApiKey),
-    twitchDropsApiKey: resolveSecretUpdate(patch.twitchDropsApiKey, current.twitchDropsApiKey),
     streamAlertsTwitchClientSecret: resolveSecretUpdate(
       patch.streamAlertsTwitchClientSecret,
       current.streamAlertsTwitchClientSecret
