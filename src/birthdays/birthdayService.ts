@@ -13,7 +13,9 @@ import {
 } from 'discord.js';
 import {
   clearBirthdayRoleExpiry,
+  computeZodiacSign,
   getBirthdaysForDate,
+  getBirthday,
   getExpiredBirthdayRoles,
   listGuildBirthdays,
   markBirthdayCelebrated,
@@ -431,6 +433,167 @@ function formatGreeting(
     .replace(/\{zodiac\}/g, vars.zodiac);
 }
 
+export interface BirthdayCelebrationResult {
+  ok: boolean;
+  error?: string;
+  channelId?: string;
+  channelName?: string;
+  userId?: string;
+  displayName?: string;
+  coinsAwarded: number;
+  roleAssigned: boolean;
+  roleError?: string | null;
+}
+
+export async function executeBirthdayCelebration(
+  guild: Guild,
+  userId: string,
+  options: {
+    zodiac?: string;
+    birthYear?: number | null;
+    currentYear: number;
+    markCelebrated: boolean;
+    isSynthetic: boolean;
+  }
+): Promise<BirthdayCelebrationResult> {
+  const settings = getGuildSettings(guild.id);
+  const targetChannelId = settings.birthdaysAnnounceChannelId || settings.birthdaysPanelChannelId;
+  if (!targetChannelId) {
+    return {
+      ok: false,
+      error: 'No birthday greeting or panel channel configured',
+      coinsAwarded: 0,
+      roleAssigned: false,
+    };
+  }
+
+  const channel = guild.channels.cache.get(targetChannelId) as TextChannel | undefined;
+  if (!channel || !channel.isTextBased()) {
+    return {
+      ok: false,
+      error: 'Configured birthday channel not found',
+      coinsAwarded: 0,
+      roleAssigned: false,
+    };
+  }
+
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) {
+    return {
+      ok: false,
+      error: 'Selected Discord member not found in this server',
+      coinsAwarded: 0,
+      roleAssigned: false,
+    };
+  }
+
+  const lang = getLang(settings.language);
+  const zDef = getZodiacDef(options.zodiac ?? 'leo');
+  const age = options.birthYear ? options.currentYear - options.birthYear : null;
+  const greetingText = formatGreeting(settings.birthdaysGreetingMessage, lang, {
+    userId,
+    username: member.displayName,
+    age,
+    zodiac: `${zDef.emoji} ${zDef.names[lang]}`,
+  });
+
+  const embed = new EmbedBuilder()
+    .setColor(parseHexColor(settings.birthdaysColor, 0xfbbf24))
+    .setTitle(lang === 'ru' ? '🎂 С днём рождения!' : lang === 'de' ? '🎂 Alles Gute!' : '🎂 Happy Birthday!')
+    .setDescription(greetingText)
+    .setThumbnail(member.displayAvatarURL({ size: 256 }))
+    .setTimestamp();
+
+  if (options.isSynthetic) {
+    embed.setFooter({
+      text: lang === 'ru' ? '🧪 Синтетический тест дня рождения' : lang === 'de' ? '🧪 Synthetischer Geburtstagstest' : '🧪 Synthetic Birthday Test',
+    });
+  }
+
+  if (settings.birthdaysGreetingImageUrl && isSafeExternalHttpUrl(settings.birthdaysGreetingImageUrl)) {
+    embed.setImage(settings.birthdaysGreetingImageUrl);
+  }
+
+  let coinsAwarded = 0;
+  if (settings.enableEconomy && settings.birthdaysRewardCoins > 0) {
+    addBalance(guild.id, userId, settings.birthdaysRewardCoins);
+    coinsAwarded = settings.birthdaysRewardCoins;
+    const giftLabel = lang === 'ru' ? '🎁 Подарок от сервера' : lang === 'de' ? '🎁 Server-Geschenk' : '🎁 Server Gift';
+    embed.addFields({
+      name: giftLabel,
+      value: `+${settings.birthdaysRewardCoins} ${settings.economyCurrencyEmoji} ${settings.economyCurrencyName}`,
+      inline: true,
+    });
+  }
+
+  let roleUntil: number | null = null;
+  let roleAssigned = false;
+  let roleError: string | null = null;
+  if (settings.birthdaysRoleId) {
+    try {
+      await member.roles.add(
+        settings.birthdaysRoleId,
+        options.isSynthetic ? 'Birthday synthetic test trigger' : 'Birthday celebration'
+      );
+      roleUntil = Date.now() + 24 * 60 * 60 * 1000;
+      roleAssigned = true;
+    } catch (err) {
+      roleError = err instanceof Error ? err.message : 'Failed to assign birthday role';
+      console.error(`[BIRTHDAYS] Failed to assign birthday role in ${guild.id}:`, err);
+    }
+  }
+
+  try {
+    await channel.send({ content: `<@${userId}>`, embeds: [embed] });
+    if (options.markCelebrated) {
+      markBirthdayCelebrated(guild.id, userId, options.currentYear, roleUntil);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to send birthday message';
+    console.error(`[BIRTHDAYS] Failed to send birthday message in ${guild.id}:`, err);
+    return {
+      ok: false,
+      error: msg,
+      channelId: channel.id,
+      channelName: channel.name,
+      userId,
+      displayName: member.displayName,
+      coinsAwarded,
+      roleAssigned,
+      roleError,
+    };
+  }
+
+  return {
+    ok: true,
+    channelId: channel.id,
+    channelName: channel.name,
+    userId,
+    displayName: member.displayName,
+    coinsAwarded,
+    roleAssigned,
+    roleError,
+  };
+}
+
+export async function triggerSyntheticBirthdayTest(
+  guild: Guild,
+  targetUserId: string
+): Promise<BirthdayCelebrationResult> {
+  const settings = getGuildSettings(guild.id);
+  const { year, month, day } = getDatePartsInTimezone(settings.birthdaysTimezone);
+  const existing = getBirthday(guild.id, targetUserId);
+  const zodiac = existing?.zodiac ?? computeZodiacSign(month, day);
+
+  return executeBirthdayCelebration(guild, targetUserId, {
+    zodiac,
+    birthYear: existing?.year ?? year - 25,
+    currentYear: year,
+    markCelebrated: false,
+    isSynthetic: true,
+  });
+}
+
 export async function processBirthdaysTick(client: Client): Promise<void> {
   const now = Date.now();
 
@@ -459,12 +622,6 @@ export async function processBirthdaysTick(client: Client): Promise<void> {
     if (!guild) continue;
 
     const settings = getGuildSettings(guildId);
-    const targetChannelId = settings.birthdaysAnnounceChannelId || settings.birthdaysPanelChannelId;
-    if (!targetChannelId) continue;
-
-    const channel = guild.channels.cache.get(targetChannelId) as TextChannel | undefined;
-    if (!channel || !channel.isTextBased()) continue;
-
     const { year, month, day } = getDatePartsInTimezone(settings.birthdaysTimezone);
     const dueRecords = [...getBirthdaysForDate(guildId, month, day)];
 
@@ -476,57 +633,13 @@ export async function processBirthdaysTick(client: Client): Promise<void> {
 
     for (const rec of dueRecords) {
       if (rec.lastCelebratedYear === year) continue;
-
-      const member = await guild.members.fetch(rec.userId).catch(() => null);
-      if (!member) continue;
-
-      const lang = getLang(settings.language);
-      const zDef = getZodiacDef(rec.zodiac);
-      const age = rec.year ? year - rec.year : null;
-      const greetingText = formatGreeting(settings.birthdaysGreetingMessage, lang, {
-        userId: rec.userId,
-        username: member.displayName,
-        age,
-        zodiac: `${zDef.emoji} ${zDef.names[lang]}`,
+      await executeBirthdayCelebration(guild, rec.userId, {
+        zodiac: rec.zodiac,
+        birthYear: rec.year,
+        currentYear: year,
+        markCelebrated: true,
+        isSynthetic: false,
       });
-
-      const embed = new EmbedBuilder()
-        .setColor(0xfbbf24)
-        .setTitle(lang === 'ru' ? '🎂 С днём рождения!' : lang === 'de' ? '🎂 Alles Gute!' : '🎂 Happy Birthday!')
-        .setDescription(greetingText)
-        .setThumbnail(member.displayAvatarURL({ size: 256 }))
-        .setTimestamp();
-
-      if (settings.birthdaysGreetingImageUrl && isSafeExternalHttpUrl(settings.birthdaysGreetingImageUrl)) {
-        embed.setImage(settings.birthdaysGreetingImageUrl);
-      }
-
-      if (settings.enableEconomy && settings.birthdaysRewardCoins > 0) {
-        addBalance(guildId, rec.userId, settings.birthdaysRewardCoins);
-        const giftLabel = lang === 'ru' ? '🎁 Подарок от сервера' : '🎁 Server Gift';
-        embed.addFields({
-          name: giftLabel,
-          value: `+${settings.birthdaysRewardCoins} ${settings.economyCurrencyEmoji} ${settings.economyCurrencyName}`,
-          inline: true,
-        });
-      }
-
-      let roleUntil: number | null = null;
-      if (settings.birthdaysRoleId) {
-        try {
-          await member.roles.add(settings.birthdaysRoleId, 'Birthday celebration');
-          roleUntil = now + 24 * 60 * 60 * 1000;
-        } catch (err) {
-          console.error(`[BIRTHDAYS] Failed to assign birthday role in ${guildId}:`, err);
-        }
-      }
-
-      try {
-        await channel.send({ content: `<@${rec.userId}>`, embeds: [embed] });
-        markBirthdayCelebrated(guildId, rec.userId, year, roleUntil);
-      } catch (err) {
-        console.error(`[BIRTHDAYS] Failed to send birthday message in ${guildId}:`, err);
-      }
     }
   }
 }

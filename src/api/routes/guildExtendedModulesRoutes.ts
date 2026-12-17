@@ -28,6 +28,7 @@ import {
   getZodiacDef,
   publishBirthdayPanelAndList,
   refreshBirthdayCalendarMessage,
+  triggerSyntheticBirthdayTest,
 } from '../../birthdays/birthdayService.js';
 import { publishLfgEvent, refreshLfgMessage } from '../../lfg/lfgService.js';
 import { assertSafePublicUrl, resolveYouTubeChannelFeedUrl } from '../../streams/feedParser.js';
@@ -35,7 +36,7 @@ import { testSingleStreamFeed } from '../../streams/streamAlertsService.js';
 import { closeTicketById, publishTicketPanel } from '../../tickets/ticketsService.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import { assertGuildOwnership, parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
-import { nullableSnowflakeSchema, SNOWFLAKE_REGEX } from '../utils/validators.js';
+import { nullableSnowflakeSchema, SNOWFLAKE_REGEX, snowflakeSchema } from '../utils/validators.js';
 
 const createLfgSchema = z.object({
   title: z.string().min(1).max(100),
@@ -73,6 +74,10 @@ const patchStreamFeedSchema = z.object({
 
 const closeTicketSchema = z.object({
   reason: z.string().max(300).nullable().optional(),
+}).strict();
+
+const birthdayTestSchema = z.object({
+  userId: snowflakeSchema.optional(),
 }).strict();
 
 export function registerGuildExtendedModulesRoutes(
@@ -276,11 +281,49 @@ export function registerGuildExtendedModulesRoutes(
       };
     });
 
+    const fetchedMembers = guild.members.cache.size < 25 && typeof guild.members.fetch === 'function'
+      ? await guild.members.fetch({ limit: 100 }).catch(() => guild.members.cache)
+      : guild.members.cache;
+
+    const botId = client.user?.id;
+    const reqUserId = req.obUserId;
+    const members = Array.from(fetchedMembers.values())
+      .map(m => ({
+        id: m.id,
+        displayName: m.displayName || m.user?.username || m.id,
+        username: m.user?.username || m.id,
+        isBot: Boolean(m.user?.bot),
+      }))
+      .sort((a, b) => {
+        if (a.id === botId) return -1;
+        if (b.id === botId) return 1;
+        if (a.id === reqUserId) return -1;
+        if (b.id === reqUserId) return 1;
+        return a.displayName.localeCompare(b.displayName);
+      })
+      .slice(0, 100);
+
     return sendOk(reply, {
       privacyMode: settings.birthdaysPrivacyMode,
       totalCount: records.length,
       entries,
+      members,
     });
+  });
+
+  app.post('/api/v1/guilds/:guildId/birthdays/test', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const parsed = birthdayTestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid test payload', parsed.error.flatten());
+    }
+    const guild = client.guilds.cache.get(guildId)!;
+    const targetUserId = parsed.data.userId || client.user?.id || guild.ownerId;
+    const result = await triggerSyntheticBirthdayTest(guild, targetUserId);
+    if (!result.ok) {
+      return sendError(reply, 400, 'BAD_REQUEST', result.error || 'Synthetic birthday test failed', result);
+    }
+    return sendOk(reply, result);
   });
 
   app.post('/api/v1/guilds/:guildId/birthdays/panel', { preHandler: managerGuard }, async (req, reply) => {
