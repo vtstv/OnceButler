@@ -13,7 +13,10 @@ Media/
 !.env.example
 deploy.ps1
 docs/
+specs/
 scripts/
+AGENTS.md
+CONTRIBUTING.md
 *.key
 *.pem
 
