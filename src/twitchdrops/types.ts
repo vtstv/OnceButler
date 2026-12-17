@@ -37,7 +37,7 @@ export interface TwitchDropsCampaign {
 }
 
 /**
- * API response structure from TwithDropsNotifier API
+ * API response structure from TwithDropsNotifier API (/api/drops/all)
  */
 export interface TwitchDropsAPIResponse {
   success: boolean;
@@ -47,6 +47,23 @@ export interface TwitchDropsAPIResponse {
   }>;
   timestamp: string;
 }
+
+/**
+ * API response structure from TwithDropsNotifier API (POST /api/drops)
+ */
+export interface TwitchDropsSingleGameResponse {
+  success: boolean;
+  hasDrops: boolean;
+  gameName: string;
+  campaigns: TwitchDropsCampaign[];
+  timestamp: string;
+  error?: string;
+  message?: string;
+}
+
+export type TwitchDropsFetchResult =
+  | { ok: true; data: TwitchDropsSingleGameResponse }
+  | { ok: false; status?: number; message: string };
 
 /**
  * Configuration for Twitch Drops module

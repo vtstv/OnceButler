@@ -1,13 +1,13 @@
 /**
  * Twitch Drops Notifier Module
- * 
+ *
  * This module provides automated notifications for new Twitch drops campaigns.
  * It integrates with the OnceButler Discord bot to periodically check for new
  * drops and send formatted notifications to configured channels.
  */
 
 // API client
-export { fetchAllDrops } from './twitchDropsApi.js';
+export { fetchAllDrops, fetchDropsForGame, fetchDropsForGameDetailed } from './twitchDropsApi.js';
 
 // Repository functions
 export {
@@ -19,13 +19,23 @@ export {
 } from './twitchDropsRepo.js';
 
 // Service functions
-export { initTwitchDrops, processTwitchDrops } from './twitchDropsService.js';
+export {
+  initTwitchDrops,
+  processTwitchDrops,
+  processTwitchDropsTick,
+  filterCampaignsForGame,
+  buildGameEmbed,
+  buildCampaignEmbed,
+  testTwitchDropsForGuild,
+} from './twitchDropsService.js';
 
 // Type exports
 export type {
   TwitchDrop,
   TwitchDropsCampaign,
   TwitchDropsAPIResponse,
+  TwitchDropsSingleGameResponse,
+  TwitchDropsFetchResult,
   TwitchDropsConfig,
   PostedCampaignRecord
 } from './types.js';

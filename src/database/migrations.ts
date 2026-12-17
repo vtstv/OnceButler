@@ -865,4 +865,38 @@ export function runMigrations(): void {
       if (!e.message.includes('duplicate column')) throw e;
     }
   }
+
+  // Multi-game Twitch Drops monitoring per guild
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS guild_twitch_drops_games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      game_name TEXT NOT NULL COLLATE NOCASE,
+      channel_id TEXT DEFAULT NULL,
+      is_active INTEGER DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      UNIQUE(guild_id, game_name)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_guild_twitch_drops_games_guild
+    ON guild_twitch_drops_games(guild_id);
+  `);
+
+  try {
+    db.exec('ALTER TABLE guild_settings ADD COLUMN twitchDropsCustomized INTEGER DEFAULT 0');
+  } catch (e: any) {
+    if (!e.message.includes('duplicate column')) throw e;
+  }
+
+  // Seamless migration for existing guilds with Twitch Drops enabled
+  try {
+    db.exec(`
+      INSERT OR IGNORE INTO guild_twitch_drops_games (guild_id, game_name, channel_id, is_active, created_at)
+      SELECT guildId, 'Once Human', twitchDropsChannelId, 1, strftime('%s', 'now') * 1000
+      FROM guild_settings
+      WHERE enableTwitchDrops = 1 AND twitchDropsChannelId IS NOT NULL;
+    `);
+  } catch (e: any) {
+    console.error('[MIGRATION] Error migrating existing Once Human Twitch Drops guilds:', e);
+  }
 }

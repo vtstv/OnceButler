@@ -100,6 +100,7 @@ export interface GuildSettings {
   twitchDropsApiUrl: string;
   twitchDropsApiKey: string | null;
   twitchDropsCheckInterval: number;
+  twitchDropsCustomized: boolean;
   // Event Notifications module
   enableEventNotifications: boolean;
   eventNotificationsKeepOldMessages: number;
@@ -260,6 +261,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   twitchDropsApiUrl: 'http://twitch-drops-notifier:7080',
   twitchDropsApiKey: null,
   twitchDropsCheckInterval: 60,
+  twitchDropsCustomized: false,
   // Event Notifications module
   enableEventNotifications: false,
   eventNotificationsKeepOldMessages: 1,
@@ -346,7 +348,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode,
            enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
            enableDynamicRoles,
-           enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval,
+           enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized,
            enableEventNotifications, eventNotificationsKeepOldMessages,
            enableTickets, ticketsMode, ticketsPanelChannelId, ticketsPanelMessageId, ticketsCategoryId, ticketsLogChannelId,
            ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
@@ -449,6 +451,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     twitchDropsApiUrl: row.twitchDropsApiUrl ?? 'http://localhost:8080',
     twitchDropsApiKey: row.twitchDropsApiKey ?? null,
     twitchDropsCheckInterval: row.twitchDropsCheckInterval ?? 60,
+    twitchDropsCustomized: row.twitchDropsCustomized === 1,
     enableEventNotifications: row.enableEventNotifications === 1,
     eventNotificationsKeepOldMessages: row.eventNotificationsKeepOldMessages ?? 1,
     enableTickets: row.enableTickets === 1,
@@ -550,7 +553,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode,
                                 enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
                                 enableDynamicRoles,
-                                enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval,
+                                enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized,
                                 enableEventNotifications, eventNotificationsKeepOldMessages,
                                 enableTickets, ticketsMode, ticketsPanelChannelId, ticketsPanelMessageId, ticketsCategoryId, ticketsLogChannelId,
                                 ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
@@ -562,7 +565,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -645,6 +648,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       twitchDropsApiUrl = excluded.twitchDropsApiUrl,
       twitchDropsApiKey = excluded.twitchDropsApiKey,
       twitchDropsCheckInterval = excluded.twitchDropsCheckInterval,
+      twitchDropsCustomized = excluded.twitchDropsCustomized,
       enableEventNotifications = excluded.enableEventNotifications,
       eventNotificationsKeepOldMessages = excluded.eventNotificationsKeepOldMessages,
       enableTickets = excluded.enableTickets,
@@ -787,6 +791,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.twitchDropsApiUrl,
     merged.twitchDropsApiKey,
     merged.twitchDropsCheckInterval,
+    merged.twitchDropsCustomized ? 1 : 0,
     merged.enableEventNotifications ? 1 : 0,
     merged.eventNotificationsKeepOldMessages,
     merged.enableTickets ? 1 : 0,

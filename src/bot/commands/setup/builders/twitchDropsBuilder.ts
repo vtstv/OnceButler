@@ -12,6 +12,7 @@ import {
   ChannelType,
 } from 'discord.js';
 import type { GuildSettings } from '../../../../database/repositories/settingsRepo.js';
+import { getGuildTwitchDropsGames } from '../../../../database/repositories/guildTwitchDropsGamesRepo.js';
 import type { SetupView } from '../types.js';
 
 export function buildTwitchDropsSettings(settings: GuildSettings, guild: any): SetupView {
@@ -19,9 +20,30 @@ export function buildTwitchDropsSettings(settings: GuildSettings, guild: any): S
     ? guild?.channels.cache.get(settings.twitchDropsChannelId)?.name ?? 'Unknown'
     : 'Not set';
 
+  const games = guild?.id ? getGuildTwitchDropsGames(guild.id) : [];
+  const hasAnyChannel = Boolean(settings.twitchDropsChannelId) || games.some(g => g.isActive && Boolean(g.channelId));
   const hasApiKey = !!settings.twitchDropsApiKey;
   const hasApiUrl = !!settings.twitchDropsApiUrl;
-  const isConfigured = settings.twitchDropsChannelId && hasApiKey && hasApiUrl;
+  const isConfigured = hasAnyChannel && hasApiKey && hasApiUrl;
+
+  let gamesDisplay = '• **Once Human** *(Default)*';
+  if (games.length > 0) {
+    gamesDisplay = games
+      .slice(0, 15)
+      .map(g => {
+        const effectiveCid = g.channelId || settings.twitchDropsChannelId;
+        const cName = effectiveCid ? guild?.channels.cache.get(effectiveCid)?.name : null;
+        const cText = cName ? `#${cName}` : (effectiveCid ? effectiveCid : '❌ Not set');
+        const statusIcon = g.isActive ? '✅' : '⏸️';
+        return `${statusIcon} **${g.gameName}** ➔ ${cText}`;
+      })
+      .join('\n');
+    if (games.length > 15) {
+      gamesDisplay += `\n*...and ${games.length - 15} more*`;
+    }
+  } else if (settings.twitchDropsCustomized) {
+    gamesDisplay = '❌ No games configured. Add games in the Web Control Panel.';
+  }
 
   const embed = new EmbedBuilder()
     .setTitle('🎮 Twitch Drops Notifier')
@@ -37,7 +59,7 @@ export function buildTwitchDropsSettings(settings: GuildSettings, guild: any): S
         inline: true 
       },
       { 
-        name: '📢 Channel', 
+        name: '📢 Default Channel', 
         value: settings.twitchDropsChannelId ? `#${channelName}` : '❌ Not set', 
         inline: true 
       },
@@ -59,9 +81,14 @@ export function buildTwitchDropsSettings(settings: GuildSettings, guild: any): S
         inline: true 
       },
       {
+        name: `🎮 Monitored Games (${games.length > 0 ? games.length : (settings.twitchDropsCustomized ? 0 : 1)})`,
+        value: gamesDisplay,
+        inline: false
+      },
+      {
         name: '🔧 Features',
         value: [
-          '• Multi-game support',
+          '• Multi-game support (configure games in Web Control Panel)',
           '• Automatic duplicate prevention',
           '• Campaign details with drops',
           '• Reward images',

@@ -76,7 +76,10 @@ async function handleToggleButtons(
   if (i.customId === 'setup_toggle_twitchdrops') {
     if (!settings.enableTwitchDrops) {
       // Trying to enable - validate first
-      if (!settings.twitchDropsApiUrl || !settings.twitchDropsApiKey || !settings.twitchDropsChannelId) {
+      const { getGuildTwitchDropsGames } = await import('../../../../database/repositories/guildTwitchDropsGamesRepo.js');
+      const customGames = getGuildTwitchDropsGames(guildId);
+      const hasAnyChannel = Boolean(settings.twitchDropsChannelId) || customGames.some(g => g.isActive && Boolean(g.channelId));
+      if (!settings.twitchDropsApiUrl || !settings.twitchDropsApiKey || !hasAnyChannel) {
         await i.reply({ 
           content: '❌ Cannot enable Twitch Drops. Please configure API URL, API Key, and notification channel first.', 
           flags: MessageFlags.Ephemeral 
@@ -87,14 +90,17 @@ async function handleToggleButtons(
       // Test API connection
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       try {
-        const { fetchAllDrops } = await import('../../../../twitchdrops/twitchDropsApi.js');
-        const response = await fetchAllDrops({
+        const { fetchDropsForGameDetailed, fetchAllDrops } = await import('../../../../twitchdrops/twitchDropsApi.js');
+        const config = {
           apiUrl: settings.twitchDropsApiUrl,
           apiKey: settings.twitchDropsApiKey,
           checkIntervalMinutes: settings.twitchDropsCheckInterval,
-        });
+        };
+        const targetGame = customGames.find(g => g.isActive)?.gameName ?? 'Once Human';
+        const gameRes = await fetchDropsForGameDetailed(config, targetGame);
+        const ok = gameRes.ok || Boolean((await fetchAllDrops(config))?.success);
         
-        if (!response || !response.success) {
+        if (!ok) {
           await i.editReply({ content: '❌ API connection test failed. Please check your API URL and key.' });
           return { shouldReturn: true };
         }
@@ -850,38 +856,69 @@ async function handleTwitchDropsTest(
       return { shouldReturn: true };
     }
     
-    const { fetchAllDrops } = await import('../../../../twitchdrops/twitchDropsApi.js');
-    const { buildCampaignEmbed } = await import('../../../../twitchdrops/twitchDropsService.js');
-    
-    const response = await fetchAllDrops({
+    const { fetchDropsForGameDetailed, fetchAllDrops } = await import('../../../../twitchdrops/twitchDropsApi.js');
+    const { buildCampaignEmbed, filterCampaignsForGame } = await import('../../../../twitchdrops/twitchDropsService.js');
+    const { getGuildTwitchDropsGames } = await import('../../../../database/repositories/guildTwitchDropsGamesRepo.js');
+
+    const config = {
       apiUrl: settings.twitchDropsApiUrl,
       apiKey: settings.twitchDropsApiKey,
       checkIntervalMinutes: settings.twitchDropsCheckInterval,
-    });
-    
-    if (!response) {
-      await i.editReply({ content: '❌ Failed to connect to API. Check your API URL and key.' });
+    };
+
+    const customGames = getGuildTwitchDropsGames(guildId).filter(g => g.isActive);
+    const gamesToCheck = customGames.length > 0
+      ? customGames.map(g => g.gameName)
+      : (settings.twitchDropsCustomized ? [] : ['Once Human']);
+
+    if (gamesToCheck.length === 0) {
+      await i.editReply({ content: '⚠️ No active Twitch Drops games configured for this server.' });
       return { shouldReturn: true };
     }
-    
-    if (!response.success) {
-      await i.editReply({ content: '❌ API returned an error. Check your configuration.' });
-      return { shouldReturn: true };
+
+    const foundByGame: Array<{ gameName: string; campaigns: any[] }> = [];
+    let anySuccess = false;
+
+    for (const gameName of gamesToCheck) {
+      const res = await fetchDropsForGameDetailed(config, gameName);
+      if (res.ok) {
+        anySuccess = true;
+        const filtered = filterCampaignsForGame(res.data.campaigns, gameName);
+        foundByGame.push({
+          gameName: filtered[0]?.game?.displayName || res.data.gameName || gameName,
+          campaigns: filtered,
+        });
+      }
+    }
+
+    if (!anySuccess) {
+      const fallback = await fetchAllDrops(config);
+      if (!fallback || !fallback.success) {
+        await i.editReply({ content: '❌ Failed to connect to API. Check your API URL and key.' });
+        return { shouldReturn: true };
+      }
+      for (const g of fallback.games) {
+        foundByGame.push({ gameName: g.gameName, campaigns: g.campaigns });
+      }
     }
     
-    const totalCampaigns = response.games.reduce((sum, game) => sum + game.campaigns.length, 0);
-    const gamesList = response.games.map(game => `• ${game.gameName}: ${game.campaigns.length} campaign(s)`).join('\n');
+    const totalCampaigns = foundByGame.reduce((sum, game) => sum + game.campaigns.length, 0);
+    const gamesList = foundByGame.map(game => `• ${game.gameName}: ${game.campaigns.length} campaign(s)`).join('\n');
     
     await i.editReply({ 
-      content: `✅ **API Connection Successful!**\n\n**Total Games:** ${response.games.length}\n**Total Campaigns:** ${totalCampaigns}\n\n${gamesList || 'No campaigns found'}` 
+      content: `✅ **API Connection Successful!**\n\n**Monitored Games:** ${foundByGame.length}\n**Active Campaigns:** ${totalCampaigns}\n\n${gamesList || 'No campaigns found'}` 
     });
     
-    // Send detailed campaign embeds
-    for (const game of response.games) {
+    // Send detailed campaign embeds (capped to avoid excessive Discord followUps)
+    let sent = 0;
+    for (const game of foundByGame) {
       for (const campaign of game.campaigns) {
+        if (sent >= 5) break;
         const embed = buildCampaignEmbed(game.gameName, campaign);
         await i.followUp({ embeds: [embed], flags: MessageFlags.Ephemeral });
+        sent++;
       }
+      if (sent >= 5) break;
     }
   } catch (error) {
     console.error('[TWITCH DROPS TEST]', error);

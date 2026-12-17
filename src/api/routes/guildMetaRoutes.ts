@@ -13,6 +13,7 @@ import {
 } from '../../database/repositories/settingsRepo.js';
 import { getEventNotifications } from '../../database/repositories/eventNotificationsRepo.js';
 import { getActiveGuildSteamGames } from '../../database/repositories/guildSteamGamesRepo.js';
+import { getEffectiveGuildTwitchDropsGames } from '../../database/repositories/guildTwitchDropsGamesRepo.js';
 import { getCustomRoleRules } from '../../database/repositories/customRolesRepo.js';
 import { listGuildTickets } from '../../database/repositories/ticketsRepo.js';
 import { listGuildLfgEvents } from '../../database/repositories/lfgRepo.js';
@@ -76,6 +77,7 @@ export function registerGuildMetaRoutes(
       counts: {
         events: getEventNotifications(guildId).length,
         steamGames: getActiveGuildSteamGames(guildId).length,
+        twitchDropsGames: getEffectiveGuildTwitchDropsGames(guildId).length,
         customRoleRules: getCustomRoleRules(guildId).length,
         managerRoles: settings.managerRoles.length,
         tickets: listGuildTickets(guildId, 'open', 100).length,
