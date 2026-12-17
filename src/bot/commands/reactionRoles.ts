@@ -8,6 +8,7 @@ import {
   MessageFlags,
   TextChannel,
 } from 'discord.js';
+import { isGuildAdminOverridden } from '../../database/repositories/adminOverrideRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { 
   createReactionRolePanel,
@@ -19,6 +20,7 @@ import {
   updateReactionRolePanel,
 } from '../../database/repositories/reactionRolesRepo.js';
 import { t, Locale } from '../../utils/i18n.js';
+import { hasAdminPermission } from './utils.js';
 
 export async function handleReactionRoles(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!interaction.guild) {
@@ -37,8 +39,11 @@ export async function handleReactionRoles(interaction: ChatInputCommandInteracti
     return;
   }
 
-  if (!interaction.memberPermissions?.has('ManageRoles')) {
-    await interaction.reply({ content: '❌ You need Manage Roles permission.', flags: MessageFlags.Ephemeral });
+  const hasPerm = isGuildAdminOverridden(interaction.guild.id)
+    ? hasAdminPermission(interaction)
+    : Boolean(interaction.memberPermissions?.has('ManageRoles'));
+  if (!hasPerm) {
+    await interaction.reply({ content: t(locale, 'common.noPermission'), flags: MessageFlags.Ephemeral });
     return;
   }
 

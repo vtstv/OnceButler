@@ -26,6 +26,8 @@ import {
   getTicketById,
   type TicketRecord,
 } from '../database/repositories/ticketsRepo.js';
+import { env } from '../config/env.js';
+import { isGuildAdminOverridden } from '../database/repositories/adminOverrideRepo.js';
 import { getGuildSettings, isManager, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
 
@@ -44,7 +46,9 @@ export function resolveTicketsLang(settings: GuildSettings, guildPreferredLocale
 }
 
 export function hasTicketStaffAccess(member: GuildMember, guildId: string): boolean {
-  if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
+  if (env.botAdminIds.includes(member.id)) return true;
+  if (member.guild?.ownerId === member.id) return true;
+  if (!isGuildAdminOverridden(guildId) && member.permissions.has(PermissionFlagsBits.Administrator)) return true;
   const settings = getGuildSettings(guildId);
   const roleIds = member.roles.cache.map(r => r.id);
   if (isManager(guildId, roleIds)) return true;

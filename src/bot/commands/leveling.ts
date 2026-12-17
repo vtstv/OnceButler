@@ -16,6 +16,7 @@ import {
 } from '../../database/repositories/levelingRepo.js';
 import { getMemberProgress } from '../../database/repositories/progressRepo.js';
 import { t, Locale } from '../../utils/i18n.js';
+import { hasGuildAdminOnlyPermission } from './utils.js';
 
 export async function handleLeveling(interaction: ChatInputCommandInteraction): Promise<void> {
   if (!interaction.guild) {
@@ -113,7 +114,7 @@ async function handleLevelLeaderboard(interaction: ChatInputCommandInteraction, 
 }
 
 async function handleSetLevel(interaction: ChatInputCommandInteraction, locale: Locale): Promise<void> {
-  if (!interaction.memberPermissions?.has('Administrator')) {
+  if (!hasGuildAdminOnlyPermission(interaction)) {
     await interaction.reply({ content: '❌ Only administrators can use this command.', flags: MessageFlags.Ephemeral });
     return;
   }

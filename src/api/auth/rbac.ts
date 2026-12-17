@@ -5,6 +5,7 @@
 import { Client, Guild, GuildMember, PermissionFlagsBits } from 'discord.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { env } from '../../config/env.js';
+import { isGuildAdminOverridden } from '../../database/repositories/adminOverrideRepo.js';
 import { isManager } from '../../database/repositories/settingsRepo.js';
 import { SNOWFLAKE_REGEX } from '../utils/validators.js';
 import type { GuildAccessRole, RbacTier } from '../types.js';
@@ -83,7 +84,9 @@ export async function resolveGuildAccess(
   let tier: RbacTier | null = null;
   const member = await fetchGuildMemberSafe(guild, userId);
   if (member) {
-    if (member.permissions.has(PermissionFlagsBits.Administrator)) {
+    const isOwner = guild.ownerId === userId;
+    const overridden = isGuildAdminOverridden(guildId);
+    if (isOwner || (!overridden && member.permissions.has(PermissionFlagsBits.Administrator))) {
       tier = 'guild_admin';
     } else {
       const roleIds = member.roles.cache.map(r => r.id);

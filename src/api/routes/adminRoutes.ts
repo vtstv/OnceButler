@@ -8,6 +8,11 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { commands } from '../../bot/commands/definitions.js';
 import { getAnyGeminiApiKey } from '../../bot/commands/steamAdmin.js';
+import {
+  addToAdminOverride,
+  getAdminOverrideGuilds,
+  removeFromAdminOverride,
+} from '../../database/repositories/adminOverrideRepo.js';
 import { addToBlacklist, getBlacklist, removeFromBlacklist } from '../../database/repositories/blacklistRepo.js';
 import {
   getGlobalSetting,
@@ -28,7 +33,7 @@ import { fetchAvailableGeminiModels } from '../../steamnews/geminiModelsService.
 import { testGeminiModel } from '../../steamnews/geminiService.js';
 import { fetchTwitchLiveStreams } from '../../streams/feedParser.js';
 import { testGlobalTwitchDropsNotifier } from '../../twitchdrops/twitchDropsService.js';
-import { requireBotAdmin } from '../auth/rbac.js';
+import { invalidateGuildRbacCache, requireBotAdmin } from '../auth/rbac.js';
 import { sendError, sendOk } from '../utils/httpHelpers.js';
 import { maskSecret, resolveSecretUpdate } from '../utils/secretMask.js';
 import { SNOWFLAKE_REGEX, snowflakeSchema } from '../utils/validators.js';
@@ -96,6 +101,7 @@ export function registerAdminRoutes(
   const botAdminGuard = requireBotAdmin(botAdminIds);
 
   app.get('/api/v1/admin/guilds', { preHandler: botAdminGuard }, async (_req, reply) => {
+    const overriddenSet = new Set(getAdminOverrideGuilds().map(e => e.guild_id));
     const guilds = Array.from(client.guilds.cache.values()).map(guild => {
       const settings = getGuildSettings(guild.id);
       return {
@@ -110,6 +116,7 @@ export function registerAdminRoutes(
         enableDynamicRoles: settings.enableDynamicRoles,
         enableEconomy: settings.enableEconomy,
         enableLeveling: settings.enableLeveling,
+        adminOverride: overriddenSet.has(guild.id),
       };
     });
     return sendOk(reply, { guilds });
@@ -176,6 +183,31 @@ export function registerAdminRoutes(
       return sendError(reply, 400, 'BAD_REQUEST', 'Invalid guild ID');
     }
     removeFromVertexWhitelist(guildId);
+    return sendOk(reply, { deleted: true, guildId });
+  });
+
+  // ==================== ADMIN ACCESS OVERRIDE ====================
+  app.get('/api/v1/admin/admin-override', { preHandler: botAdminGuard }, async (_req, reply) => {
+    return sendOk(reply, { entries: getAdminOverrideGuilds() });
+  });
+
+  app.post('/api/v1/admin/admin-override', { preHandler: botAdminGuard }, async (req, reply) => {
+    const parsed = vertexBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid admin override payload', parsed.error.flatten());
+    }
+    addToAdminOverride(parsed.data.guildId, req.obUserId!, parsed.data.note ?? '');
+    invalidateGuildRbacCache(parsed.data.guildId);
+    return sendOk(reply, { entries: getAdminOverrideGuilds() }, 201);
+  });
+
+  app.delete('/api/v1/admin/admin-override/:guildId', { preHandler: botAdminGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    if (!SNOWFLAKE_REGEX.test(guildId)) {
+      return sendError(reply, 400, 'BAD_REQUEST', 'Invalid guild ID');
+    }
+    removeFromAdminOverride(guildId);
+    invalidateGuildRbacCache(guildId);
     return sendOk(reply, { deleted: true, guildId });
   });
 

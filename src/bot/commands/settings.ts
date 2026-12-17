@@ -2,7 +2,7 @@
 // OnceButler Discord Bot - Settings Command
 // Licensed under MIT License
 
-import { ChatInputCommandInteraction, GuildMember, PermissionFlagsBits, MessageFlags } from 'discord.js';
+import { ChatInputCommandInteraction, MessageFlags } from 'discord.js';
 import { 
   getGuildLanguage, 
   setGuildLanguage, 
@@ -14,7 +14,7 @@ import {
 } from '../../database/repositories/settingsRepo.js';
 import { t, isValidLocale, getLocaleName, type Locale } from '../../utils/i18n.js';
 import { getAvailablePresets, clearPresetCache } from '../../roles/roleStore.js';
-import { getLocale, hasAdminPermission } from './utils.js';
+import { getLocale, hasAdminPermission, hasGuildAdminOnlyPermission } from './utils.js';
 
 export async function handleSettingsCommand(interaction: ChatInputCommandInteraction): Promise<void> {
   const locale = getLocale(interaction);
@@ -75,8 +75,7 @@ export async function handleSettingsCommand(interaction: ChatInputCommandInterac
   }
 
   if (subcommandGroup === 'managers') {
-    const member = interaction.member as GuildMember;
-    if (!member.permissions.has(PermissionFlagsBits.Administrator)) {
+    if (!hasGuildAdminOnlyPermission(interaction)) {
       await interaction.reply({ content: t(locale, 'settings.managers.adminOnly'), flags: MessageFlags.Ephemeral });
       return;
     }

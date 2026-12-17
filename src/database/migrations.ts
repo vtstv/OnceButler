@@ -945,4 +945,14 @@ export function runMigrations(): void {
       if (!e.message.includes('duplicate column')) throw e;
     }
   }
+
+  // Guild-level override that disables Discord Administrator permission and requires Bot Manager roles
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS admin_override_guilds (
+      guild_id TEXT PRIMARY KEY,
+      added_at INTEGER NOT NULL,
+      added_by TEXT NOT NULL,
+      note TEXT DEFAULT ''
+    );
+  `);
 }
