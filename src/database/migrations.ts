@@ -723,6 +723,8 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN birthdaysGreetingTitle TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysColor TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysReminderDaysBefore INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysReminderTitle TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysReminderMessage TEXT DEFAULT NULL',
   ];
 
   for (const sql of v15ModuleColumns) {

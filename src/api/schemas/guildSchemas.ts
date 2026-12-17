@@ -159,6 +159,8 @@ export const guildSettingsPatchSchema = z
     birthdaysGreetingTitle: z.string().max(150).nullable().optional(),
     birthdaysColor: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.literal('')]).nullable().optional(),
     birthdaysReminderDaysBefore: z.number().int().min(0).max(30).optional(),
+    birthdaysReminderTitle: z.string().max(150).nullable().optional(),
+    birthdaysReminderMessage: z.string().max(1000).nullable().optional(),
   })
   .strict();
 

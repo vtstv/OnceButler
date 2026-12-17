@@ -76,6 +76,8 @@ export function resolveBirthdaysLang(
       settings.birthdaysCalendarTitle,
       settings.birthdaysGreetingTitle,
       settings.birthdaysGreetingMessage,
+      settings.birthdaysReminderTitle,
+      settings.birthdaysReminderMessage,
     ],
   });
 }
@@ -675,34 +677,53 @@ async function sendAdvanceBirthdayReminder(
     || (settings.birthdaysPrivacyMode === 'user_choice' && rec.isPublic);
 
   const member = canShowIdentity ? await guild.members.fetch(rec.userId).catch(() => null) : null;
-  const targetLabel = canShowIdentity ? `<@${rec.userId}>` : (lang === 'ru' ? 'одного из участников сервера' : lang === 'de' ? 'einem Servermitglied' : 'a server member');
+  const anonLabel = lang === 'ru' ? 'один из участников сервера' : lang === 'de' ? 'ein Servermitglied' : 'a server member';
+  const userMention = canShowIdentity ? `<@${rec.userId}>` : anonLabel;
+  const userNameText = canShowIdentity ? (member?.displayName ?? anonLabel) : anonLabel;
+  const zodiacText = canShowIdentity ? `${zDef.emoji} ${zDef.names[lang]}` : '🎂';
 
   const copy = {
     en: {
       title: `⏰ Upcoming Birthday in ${daysBefore} day(s)!`,
-      desc: `${canShowIdentity ? `Heads up! ${targetLabel} celebrates their birthday on **${dateStr}** (${zDef.emoji} ${zDef.names.en})!` : `Heads up! **${targetLabel}** has an upcoming birthday on **${dateStr}**!`}`,
+      desc: canShowIdentity
+        ? `Heads up! ${userMention} celebrates their birthday on **${dateStr}** (${zodiacText})!`
+        : `Heads up! **${anonLabel}** has an upcoming birthday on **${dateStr}**!`,
       footer: 'Birthday Reminder',
     },
     ru: {
       title: `⏰ Скоро день рождения — через ${daysBefore} дн.!`,
       desc: canShowIdentity
-        ? `Напоминаем: **${dateStr}** день рождения отмечает ${targetLabel} (${zDef.emoji} ${zDef.names.ru})!`
-        : `Напоминаем: **${dateStr}** день рождения отмечает ${targetLabel}!`,
+        ? `Напоминаем: **${dateStr}** день рождения отмечает ${userMention} (${zodiacText})!`
+        : `Напоминаем: **${dateStr}** день рождения отмечает ${anonLabel}!`,
       footer: 'Предварительное напоминание о дне рождения',
     },
     de: {
       title: `⏰ Bald Geburtstag — in ${daysBefore} Tag(en)!`,
       desc: canShowIdentity
-        ? `Zur Erinnerung: Am **${dateStr}** hat ${targetLabel} Geburtstag (${zDef.emoji} ${zDef.names.de})!`
-        : `Zur Erinnerung: Am **${dateStr}** feiert ${targetLabel} Geburtstag!`,
+        ? `Zur Erinnerung: Am **${dateStr}** hat ${userMention} Geburtstag (${zodiacText})!`
+        : `Zur Erinnerung: Am **${dateStr}** feiert ${anonLabel} Geburtstag!`,
       footer: 'Geburtstags-Erinnerung',
     },
   }[lang];
 
+  const applyVars = (tpl: string, useMention: boolean) => tpl
+    .replace(/\{user\}/g, useMention ? userMention : userNameText)
+    .replace(/\{username\}/g, userNameText)
+    .replace(/\{days\}/g, String(daysBefore))
+    .replace(/\{date\}/g, dateStr)
+    .replace(/\{zodiac\}/g, zodiacText);
+
+  const finalTitle = applyVars(settings.birthdaysReminderTitle?.trim() || copy.title, false).slice(0, 256);
+  const finalDesc = canShowIdentity
+    ? applyVars(settings.birthdaysReminderMessage?.trim() || copy.desc, true).slice(0, 4000)
+    : (settings.birthdaysReminderMessage?.trim()
+        ? applyVars(settings.birthdaysReminderMessage.trim(), false).slice(0, 4000)
+        : copy.desc);
+
   const embed = new EmbedBuilder()
     .setColor(parseHexColor(settings.birthdaysColor, 0x38bdf8))
-    .setTitle(copy.title)
-    .setDescription(copy.desc)
+    .setTitle(finalTitle)
+    .setDescription(finalDesc)
     .setFooter({ text: copy.footer })
     .setTimestamp();
 

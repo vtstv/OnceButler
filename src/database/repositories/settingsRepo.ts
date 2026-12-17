@@ -162,6 +162,8 @@ export interface GuildSettings {
   birthdaysGreetingTitle: string | null;
   birthdaysColor: string | null;
   birthdaysReminderDaysBefore: number;
+  birthdaysReminderTitle: string | null;
+  birthdaysReminderMessage: string | null;
 }
 
 const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
@@ -319,6 +321,8 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   birthdaysGreetingTitle: null,
   birthdaysColor: null,
   birthdaysReminderDaysBefore: 0,
+  birthdaysReminderTitle: null,
+  birthdaysReminderMessage: null,
 };
 
 export function getGuildSettings(guildId: string): GuildSettings {
@@ -352,7 +356,8 @@ export function getGuildSettings(guildId: string): GuildSettings {
            welcomeLanguage, leaderboardLanguage, tempVoiceLanguage, ticketsLanguage, lfgLanguage, streamAlertsLanguage, birthdaysLanguage,
            enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
            birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
-           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
+           birthdaysReminderTitle, birthdaysReminderMessage
     FROM guild_settings WHERE guildId = ?
   `).get(guildId) as any;
 
@@ -502,6 +507,8 @@ export function getGuildSettings(guildId: string): GuildSettings {
     birthdaysGreetingTitle: row.birthdaysGreetingTitle ?? null,
     birthdaysColor: row.birthdaysColor ?? null,
     birthdaysReminderDaysBefore: row.birthdaysReminderDaysBefore ?? 0,
+    birthdaysReminderTitle: row.birthdaysReminderTitle ?? null,
+    birthdaysReminderMessage: row.birthdaysReminderMessage ?? null,
   };
 }
 
@@ -553,8 +560,9 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 welcomeLanguage, leaderboardLanguage, tempVoiceLanguage, ticketsLanguage, lfgLanguage, streamAlertsLanguage, birthdaysLanguage,
                                 enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
-           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
+           birthdaysReminderTitle, birthdaysReminderMessage)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -692,7 +700,9 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       birthdaysCalendarTitle = excluded.birthdaysCalendarTitle,
       birthdaysGreetingTitle = excluded.birthdaysGreetingTitle,
       birthdaysColor = excluded.birthdaysColor,
-      birthdaysReminderDaysBefore = excluded.birthdaysReminderDaysBefore
+      birthdaysReminderDaysBefore = excluded.birthdaysReminderDaysBefore,
+      birthdaysReminderTitle = excluded.birthdaysReminderTitle,
+      birthdaysReminderMessage = excluded.birthdaysReminderMessage
   `).run(
     guildId,
     merged.language,
@@ -832,7 +842,9 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.birthdaysCalendarTitle,
     merged.birthdaysGreetingTitle,
     merged.birthdaysColor,
-    merged.birthdaysReminderDaysBefore
+    merged.birthdaysReminderDaysBefore,
+    merged.birthdaysReminderTitle,
+    merged.birthdaysReminderMessage
   );
 }
 
