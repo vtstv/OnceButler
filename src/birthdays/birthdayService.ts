@@ -327,18 +327,19 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
         }
       }
 
-      const parts: string[] = [];
-      if (visibleMentions.length > 0) parts.push(visibleMentions.join(', '));
+      const indent = '\u2003\u2003\u2003\u2003\u2003';
+      visibleMentions.forEach((mention, idx) => {
+        lines.push(idx === 0 ? `**${dd}.${mm}** — ${mention}` : `${indent}${mention}`);
+      });
+
       if (hiddenCount > 0) {
-        parts.push(
-          lang === 'ru'
-            ? (visibleMentions.length > 0 ? `+ ещё ${hiddenCount} (скрыто)` : `🎂 **${hiddenCount}** (скрыто)`)
-            : lang === 'de'
-              ? (visibleMentions.length > 0 ? `+ ${hiddenCount} versteckt` : `🎂 **${hiddenCount}** (versteckt)`)
-              : (visibleMentions.length > 0 ? `+ ${hiddenCount} hidden` : `🎂 **${hiddenCount}** (hidden)`)
-        );
+        const hiddenLabel = lang === 'ru'
+          ? (visibleMentions.length > 0 ? `+ ещё ${hiddenCount} (скрыто)` : `🎂 **${hiddenCount}** (скрыто)`)
+          : lang === 'de'
+            ? (visibleMentions.length > 0 ? `+ ${hiddenCount} versteckt` : `🎂 **${hiddenCount}** (versteckt)`)
+            : (visibleMentions.length > 0 ? `+ ${hiddenCount} hidden` : `🎂 **${hiddenCount}** (hidden)`);
+        lines.push(visibleMentions.length > 0 ? `${indent}${hiddenLabel}` : `**${dd}.${mm}** — ${hiddenLabel}`);
       }
-      lines.push(`**${dd}.${mm}** — ${parts.join(' ')}`);
     }
 
     // Split month lines across fields if > 1000 chars so mentions never break mid-tag

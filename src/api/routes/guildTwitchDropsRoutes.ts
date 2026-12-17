@@ -6,6 +6,7 @@ import type { Client } from 'discord.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
+import { getGlobalTwitchConfig } from '../../database/repositories/botSettingsRepo.js';
 import {
   addGuildTwitchDropsGame,
   ensureDefaultTwitchDropsGameMaterialized,
@@ -14,6 +15,7 @@ import {
   removeGuildTwitchDropsGame,
   updateGuildTwitchDropsGame,
 } from '../../database/repositories/guildTwitchDropsGamesRepo.js';
+import { searchTwitchCategories, type TwitchGameCategory } from '../../streams/feedParser.js';
 import { testTwitchDropsForGuild } from '../../twitchdrops/twitchDropsService.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import { assertGuildOwnership, parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
@@ -35,12 +37,50 @@ const testTwitchDropsSchema = z.object({
   sendPreview: z.boolean().optional(),
 }).strict();
 
+const POPULAR_TWITCH_CATEGORIES: TwitchGameCategory[] = [
+  'Once Human',
+  'World of Warcraft',
+  'Rust',
+  'Escape from Tarkov',
+  'Path of Exile 2',
+  'Warframe',
+  'Destiny 2',
+  'VALORANT',
+  'Counter-Strike 2',
+  'Dota 2',
+  'League of Legends',
+  'Apex Legends',
+  'Fortnite',
+  'Dead by Daylight',
+].map((name, idx) => ({ id: `popular-${idx}`, name, boxArtUrl: null }));
+
 export function registerGuildTwitchDropsRoutes(
   app: FastifyInstance,
   client: Client,
   botAdminIds: string[] = env.botAdminIds
 ): void {
   const managerGuard = requireGuildRole(client, 'guild_manager', botAdminIds);
+
+  app.get('/api/v1/guilds/:guildId/twitch-drops/games/search', { preHandler: managerGuard }, async (req, reply) => {
+    const query = String((req.query as { q?: string })?.q ?? '').trim();
+    if (!query) {
+      return sendOk(reply, { categories: POPULAR_TWITCH_CATEGORIES.slice(0, 8), source: 'popular' });
+    }
+
+    const twitchCfg = getGlobalTwitchConfig();
+    if (twitchCfg.clientId && twitchCfg.clientSecret) {
+      try {
+        const categories = await searchTwitchCategories(twitchCfg.clientId, twitchCfg.clientSecret, query, 12);
+        return sendOk(reply, { categories, source: 'twitch' });
+      } catch (err) {
+        console.warn('[TWITCH DROPS SEARCH] Twitch Helix search failed, using fallback list:', err instanceof Error ? err.message : err);
+      }
+    }
+
+    const lower = query.toLowerCase();
+    const fallback = POPULAR_TWITCH_CATEGORIES.filter(c => c.name.toLowerCase().includes(lower)).slice(0, 12);
+    return sendOk(reply, { categories: fallback, source: 'popular' });
+  });
 
   app.get('/api/v1/guilds/:guildId/twitch-drops/games', { preHandler: managerGuard }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };

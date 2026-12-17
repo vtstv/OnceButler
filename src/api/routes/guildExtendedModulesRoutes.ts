@@ -316,27 +316,23 @@ export function registerGuildExtendedModulesRoutes(
       };
     });
 
-    const fetchedMembers = guild.members.cache.size < 25 && typeof guild.members.fetch === 'function'
-      ? await guild.members.fetch({ limit: 100 }).catch(() => guild.members.cache)
-      : guild.members.cache;
-
     const botId = client.user?.id;
     const reqUserId = req.obUserId;
-    const members = Array.from(fetchedMembers.values())
-      .map(m => ({
-        id: m.id,
-        displayName: m.displayName || m.user?.username || m.id,
-        username: m.user?.username || m.id,
-        isBot: Boolean(m.user?.bot),
-      }))
-      .sort((a, b) => {
-        if (a.id === botId) return -1;
-        if (b.id === botId) return 1;
-        if (a.id === reqUserId) return -1;
-        if (b.id === reqUserId) return 1;
-        return a.displayName.localeCompare(b.displayName);
-      })
-      .slice(0, 100);
+    const quickPickIds = [botId, reqUserId].filter((id): id is string => Boolean(id));
+    const uniqueQuickIds = Array.from(new Set(quickPickIds));
+    const members: Array<{ id: string; displayName: string; username: string; isBot: boolean }> = [];
+
+    for (const id of uniqueQuickIds) {
+      const m = guild.members.cache.get(id) ?? (typeof guild.members.fetch === 'function' ? await guild.members.fetch(id).catch(() => null) : null);
+      if (m) {
+        members.push({
+          id: m.id,
+          displayName: m.displayName || m.user?.username || m.id,
+          username: m.user?.username || m.id,
+          isBot: Boolean(m.user?.bot),
+        });
+      }
+    }
 
     return sendOk(reply, {
       privacyMode: settings.birthdaysPrivacyMode,
@@ -344,6 +340,54 @@ export function registerGuildExtendedModulesRoutes(
       entries,
       members,
     });
+  });
+
+  app.get('/api/v1/guilds/:guildId/members/search', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const guild = client.guilds.cache.get(guildId)!;
+    const query = String((req.query as { q?: string })?.q ?? '').trim();
+    if (!query) {
+      return sendOk(reply, { members: [] });
+    }
+
+    const foundMap = new Map<string, { id: string; displayName: string; username: string; isBot: boolean }>();
+    const addMember = (m: any) => {
+      if (!m?.id || foundMap.has(m.id)) return;
+      foundMap.set(m.id, {
+        id: m.id,
+        displayName: m.displayName || m.user?.username || m.id,
+        username: m.user?.username || m.id,
+        isBot: Boolean(m.user?.bot),
+      });
+    };
+
+    if (SNOWFLAKE_REGEX.test(query)) {
+      const exact = guild.members.cache.get(query)
+        ?? (typeof guild.members.fetch === 'function' ? await guild.members.fetch(query).catch(() => null) : null);
+      if (exact) addMember(exact);
+      return sendOk(reply, { members: Array.from(foundMap.values()) });
+    }
+
+    if (typeof guild.members.search === 'function') {
+      const searched = await guild.members.search({ query, limit: 15 }).catch(() => null);
+      if (searched) {
+        for (const m of searched.values()) addMember(m);
+      }
+    }
+
+    if (foundMap.size < 15) {
+      const lower = query.toLowerCase();
+      for (const m of guild.members.cache.values()) {
+        const dn = (m.displayName || '').toLowerCase();
+        const un = (m.user?.username || '').toLowerCase();
+        if (dn.includes(lower) || un.includes(lower)) {
+          addMember(m);
+          if (foundMap.size >= 15) break;
+        }
+      }
+    }
+
+    return sendOk(reply, { members: Array.from(foundMap.values()).slice(0, 15) });
   });
 
   app.post('/api/v1/guilds/:guildId/birthdays/test', { preHandler: managerGuard }, async (req, reply) => {

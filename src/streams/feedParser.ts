@@ -27,6 +27,12 @@ export interface TwitchLiveStream {
   thumbnailUrl: string;
 }
 
+export interface TwitchGameCategory {
+  id: string;
+  name: string;
+  boxArtUrl: string | null;
+}
+
 const MAX_FEED_BYTES = 256 * 1024;
 const twitchTokenCache = new Map<string, { token: string; expiresAt: number }>();
 
@@ -225,15 +231,7 @@ export async function resolveYouTubeChannelFeedUrl(sourceInput: string): Promise
   return { channelId, feedUrl: `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}` };
 }
 
-export async function fetchTwitchLiveStreams(
-  clientId: string,
-  clientSecret: string,
-  logins: string[]
-): Promise<Map<string, TwitchLiveStream>> {
-  const result = new Map<string, TwitchLiveStream>();
-  const cleanLogins = logins.map(l => l.trim().toLowerCase()).filter(Boolean);
-  if (cleanLogins.length === 0) return result;
-
+async function getTwitchAppToken(clientId: string, clientSecret: string): Promise<string> {
   const cacheKey = `${clientId}:${clientSecret}`;
   let cached = twitchTokenCache.get(cacheKey);
   if (!cached || Date.now() >= cached.expiresAt - 60_000) {
@@ -257,6 +255,57 @@ export async function fetchTwitchLiveStreams(
     };
     twitchTokenCache.set(cacheKey, cached);
   }
+  return cached.token;
+}
+
+export async function searchTwitchCategories(
+  clientId: string,
+  clientSecret: string,
+  query: string,
+  limit = 12
+): Promise<TwitchGameCategory[]> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+  const cacheKey = `${clientId}:${clientSecret}`;
+  const token = await getTwitchAppToken(clientId, clientSecret);
+  const params = new URLSearchParams({
+    query: cleanQuery,
+    first: String(Math.min(20, Math.max(1, limit))),
+  });
+  const resp = await fetch(`https://api.twitch.tv/helix/search/categories?${params.toString()}`, {
+    headers: {
+      'Client-ID': clientId,
+      'Authorization': `Bearer ${token}`,
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!resp.ok) {
+    if (resp.status === 401) twitchTokenCache.delete(cacheKey);
+    throw new Error(`Twitch Helix category search HTTP ${resp.status}`);
+  }
+  const body = await resp.json() as { data?: Array<{ id?: string; name?: string; box_art_url?: string }> };
+  return (body.data ?? [])
+    .filter(item => item.name && item.id)
+    .map(item => ({
+      id: String(item.id),
+      name: String(item.name),
+      boxArtUrl: item.box_art_url
+        ? String(item.box_art_url).replace('{width}', '52').replace('{height}', '72')
+        : null,
+    }));
+}
+
+export async function fetchTwitchLiveStreams(
+  clientId: string,
+  clientSecret: string,
+  logins: string[]
+): Promise<Map<string, TwitchLiveStream>> {
+  const result = new Map<string, TwitchLiveStream>();
+  const cleanLogins = logins.map(l => l.trim().toLowerCase()).filter(Boolean);
+  if (cleanLogins.length === 0) return result;
+
+  const cacheKey = `${clientId}:${clientSecret}`;
+  const token = await getTwitchAppToken(clientId, clientSecret);
 
   for (let i = 0; i < cleanLogins.length; i += 100) {
     const batch = cleanLogins.slice(i, i + 100);
@@ -266,7 +315,7 @@ export async function fetchTwitchLiveStreams(
     const resp = await fetch(`https://api.twitch.tv/helix/streams?${params.toString()}`, {
       headers: {
         'Client-ID': clientId,
-        'Authorization': `Bearer ${cached.token}`,
+        'Authorization': `Bearer ${token}`,
       },
       signal: AbortSignal.timeout(8000),
     });
