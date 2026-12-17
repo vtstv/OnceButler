@@ -148,6 +148,7 @@ export interface GuildSettings {
   birthdaysPanelTitle: string | null;
   birthdaysPanelDescription: string | null;
   birthdaysCalendarTitle: string | null;
+  birthdaysGreetingTitle: string | null;
   birthdaysColor: string | null;
 }
 
@@ -294,6 +295,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   birthdaysPanelTitle: null,
   birthdaysPanelDescription: null,
   birthdaysCalendarTitle: null,
+  birthdaysGreetingTitle: null,
   birthdaysColor: null,
 };
 
@@ -327,7 +329,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret,
            enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
            birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
-           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysColor
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor
     FROM guild_settings WHERE guildId = ?
   `).get(guildId) as any;
 
@@ -465,6 +467,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     birthdaysPanelTitle: row.birthdaysPanelTitle ?? null,
     birthdaysPanelDescription: row.birthdaysPanelDescription ?? null,
     birthdaysCalendarTitle: row.birthdaysCalendarTitle ?? null,
+    birthdaysGreetingTitle: row.birthdaysGreetingTitle ?? null,
     birthdaysColor: row.birthdaysColor ?? null,
   };
 }
@@ -516,8 +519,8 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret,
                                 enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
-           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysColor)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -644,6 +647,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       birthdaysPanelTitle = excluded.birthdaysPanelTitle,
       birthdaysPanelDescription = excluded.birthdaysPanelDescription,
       birthdaysCalendarTitle = excluded.birthdaysCalendarTitle,
+      birthdaysGreetingTitle = excluded.birthdaysGreetingTitle,
       birthdaysColor = excluded.birthdaysColor
   `).run(
     guildId,
@@ -773,6 +777,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.birthdaysPanelTitle,
     merged.birthdaysPanelDescription,
     merged.birthdaysCalendarTitle,
+    merged.birthdaysGreetingTitle,
     merged.birthdaysColor
   );
 }

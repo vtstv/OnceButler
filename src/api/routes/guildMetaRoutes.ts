@@ -142,6 +142,7 @@ export function registerGuildMetaRoutes(
     }
 
     if (
+      parsed.data.language !== undefined ||
       parsed.data.birthdaysPrivacyMode !== undefined ||
       parsed.data.enableBirthdays !== undefined ||
       parsed.data.birthdaysPanelTitle !== undefined ||
@@ -160,6 +161,7 @@ export function registerGuildMetaRoutes(
     }
 
     if (
+      parsed.data.language !== undefined ||
       parsed.data.ticketsPanelTitle !== undefined ||
       parsed.data.ticketsPanelDescription !== undefined ||
       parsed.data.ticketsPanelButtonLabel !== undefined ||

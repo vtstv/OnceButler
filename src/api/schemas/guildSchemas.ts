@@ -145,6 +145,7 @@ export const guildSettingsPatchSchema = z
     birthdaysPanelTitle: z.string().max(150).nullable().optional(),
     birthdaysPanelDescription: z.string().max(1000).nullable().optional(),
     birthdaysCalendarTitle: z.string().max(150).nullable().optional(),
+    birthdaysGreetingTitle: z.string().max(150).nullable().optional(),
     birthdaysColor: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.literal('')]).nullable().optional(),
   })
   .strict();

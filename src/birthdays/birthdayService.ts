@@ -275,7 +275,7 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
       const dd = String(day).padStart(2, '0');
       const mm = String(m).padStart(2, '0');
       if (settings.birthdaysPrivacyMode === 'anonymous') {
-        const label = lang === 'ru' ? 'чел.' : '';
+        const label = lang === 'ru' ? 'чел.' : lang === 'de' ? 'Pers.' : '';
         lines.push(`**${dd}.${mm}** — 🎂 **${dayEntries.length}** ${label}`.trim());
         continue;
       }
@@ -490,16 +490,32 @@ export async function executeBirthdayCelebration(
   const lang = getLang(settings.language);
   const zDef = getZodiacDef(options.zodiac ?? 'leo');
   const age = options.birthYear ? options.currentYear - options.birthYear : null;
-  const greetingText = formatGreeting(settings.birthdaysGreetingMessage, lang, {
+  const templateVars = {
     userId,
     username: member.displayName,
     age,
     zodiac: `${zDef.emoji} ${zDef.names[lang]}`,
-  });
+  };
+  const greetingText = formatGreeting(settings.birthdaysGreetingMessage, lang, templateVars);
+
+  const defaultGreetingTitle = lang === 'ru'
+    ? '🎂 С днём рождения!'
+    : lang === 'de'
+      ? '🎂 Alles Gute zum Geburtstag!'
+      : '🎂 Happy Birthday!';
+  const customGreetingTitle = settings.birthdaysGreetingTitle?.trim();
+  const greetingTitle = (customGreetingTitle
+    ? customGreetingTitle
+        .replace(/\{user\}/g, member.displayName)
+        .replace(/\{username\}/g, member.displayName)
+        .replace(/\{age\}/g, age !== null ? String(age) : '')
+        .replace(/\{zodiac\}/g, templateVars.zodiac)
+    : defaultGreetingTitle
+  ).slice(0, 256);
 
   const embed = new EmbedBuilder()
     .setColor(parseHexColor(settings.birthdaysColor, 0xfbbf24))
-    .setTitle(lang === 'ru' ? '🎂 С днём рождения!' : lang === 'de' ? '🎂 Alles Gute!' : '🎂 Happy Birthday!')
+    .setTitle(greetingTitle)
     .setDescription(greetingText)
     .setThumbnail(member.displayAvatarURL({ size: 256 }))
     .setTimestamp();

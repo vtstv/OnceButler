@@ -9,7 +9,13 @@ import { env } from '../../config/env.js';
 import { commands } from '../../bot/commands/definitions.js';
 import { getAnyGeminiApiKey } from '../../bot/commands/steamAdmin.js';
 import { addToBlacklist, getBlacklist, removeFromBlacklist } from '../../database/repositories/blacklistRepo.js';
-import { getSelectedSteamNewsModel, setSelectedSteamNewsModel } from '../../database/repositories/botSettingsRepo.js';
+import {
+  getGlobalSetting,
+  getGlobalTwitchConfig,
+  getSelectedSteamNewsModel,
+  setGlobalTwitchConfig,
+  setSelectedSteamNewsModel,
+} from '../../database/repositories/botSettingsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import {
   addToVertexWhitelist,
@@ -18,8 +24,10 @@ import {
 } from '../../database/repositories/vertexWhitelistRepo.js';
 import { fetchAvailableGeminiModels } from '../../steamnews/geminiModelsService.js';
 import { testGeminiModel } from '../../steamnews/geminiService.js';
+import { fetchTwitchLiveStreams } from '../../streams/feedParser.js';
 import { requireBotAdmin } from '../auth/rbac.js';
 import { sendError, sendOk } from '../utils/httpHelpers.js';
+import { maskSecret, resolveSecretUpdate } from '../utils/secretMask.js';
 import { SNOWFLAKE_REGEX, snowflakeSchema } from '../utils/validators.js';
 
 const blacklistBodySchema = z.object({
@@ -40,6 +48,21 @@ const steamModelTestSchema = z.object({
   model: z.string().min(3).max(100).optional(),
   guildId: snowflakeSchema.optional(),
 }).strict();
+
+const twitchConfigPutSchema = z.object({
+  clientId: z.string().max(128).nullable().optional(),
+  clientSecret: z.string().max(256).nullable().optional(),
+}).strict();
+
+function buildGlobalTwitchPayload() {
+  const cfg = getGlobalTwitchConfig();
+  return {
+    clientId: cfg.clientId || null,
+    clientSecret: maskSecret(cfg.clientSecret),
+    source: cfg.source,
+    hasEnvFallback: cfg.hasEnvFallback,
+  };
+}
 
 export function registerAdminRoutes(
   app: FastifyInstance,
@@ -165,6 +188,52 @@ export function registerAdminRoutes(
     const model = parsed.data.model ?? getSelectedSteamNewsModel();
     const result = await testGeminiModel(model, apiKey);
     return sendOk(reply, { model, ...result });
+  });
+
+  // ==================== GLOBAL TWITCH CREDENTIALS ====================
+  app.get('/api/v1/admin/twitch', { preHandler: botAdminGuard }, async (_req, reply) => {
+    return sendOk(reply, buildGlobalTwitchPayload());
+  });
+
+  app.put('/api/v1/admin/twitch', { preHandler: botAdminGuard }, async (req, reply) => {
+    const parsed = twitchConfigPutSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid Twitch config payload', parsed.error.flatten());
+    }
+
+    const existingDbSecret = getGlobalSetting('twitch_client_secret', '').trim() || null;
+    const nextSecret = parsed.data.clientSecret !== undefined
+      ? resolveSecretUpdate(parsed.data.clientSecret, existingDbSecret)
+      : undefined;
+
+    setGlobalTwitchConfig({
+      clientId: parsed.data.clientId,
+      clientSecret: nextSecret === undefined ? undefined : (nextSecret ?? ''),
+    });
+
+    return sendOk(reply, buildGlobalTwitchPayload());
+  });
+
+  app.post('/api/v1/admin/twitch/test', { preHandler: botAdminGuard }, async (_req, reply) => {
+    const cfg = getGlobalTwitchConfig();
+    if (!cfg.clientId || !cfg.clientSecret) {
+      return sendOk(reply, { ok: false, message: 'Twitch Client ID / Secret not configured' });
+    }
+    const start = Date.now();
+    try {
+      await fetchTwitchLiveStreams(cfg.clientId, cfg.clientSecret, ['twitchdev']);
+      return sendOk(reply, {
+        ok: true,
+        latencyMs: Date.now() - start,
+        message: 'Twitch API credentials verified successfully',
+      });
+    } catch (err) {
+      return sendOk(reply, {
+        ok: false,
+        latencyMs: Date.now() - start,
+        message: err instanceof Error ? err.message : 'Twitch API test failed',
+      });
+    }
   });
 
   // ==================== SLASH COMMANDS REGISTRATION ====================

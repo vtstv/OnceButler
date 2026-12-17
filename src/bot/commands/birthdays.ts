@@ -46,7 +46,11 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
 
   if (!settings.enableBirthdays && sub !== 'panel') {
     await interaction.reply({
-      content: lang === 'ru' ? 'Модуль дней рождения отключён на этом сервере.' : 'Birthdays module is disabled on this server.',
+      content: lang === 'ru'
+        ? 'Модуль дней рождения отключён на этом сервере.'
+        : lang === 'de'
+          ? 'Das Geburtstagsmodul ist auf diesem Server deaktiviert.'
+          : 'Birthdays module is disabled on this server.',
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -60,7 +64,11 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
 
     if (!isValidCalendarDate(day, month, year)) {
       await interaction.reply({
-        content: lang === 'ru' ? '❌ Некорректная дата (проверьте день, месяц или год).' : '❌ Invalid calendar date.',
+        content: lang === 'ru'
+          ? '❌ Некорректная дата (проверьте день, месяц или год).'
+          : lang === 'de'
+            ? '❌ Ungültiges Datum (Tag, Monat oder Jahr prüfen).'
+            : '❌ Invalid calendar date.',
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -81,7 +89,9 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
     await interaction.reply({
       content: lang === 'ru'
         ? `🎂 Сохранено: **${dateStr}** (${zDef.emoji} ${zDef.names.ru}). Видимость: **${record.isPublic ? 'открытая' : 'скрытая'}**.`
-        : `🎂 Saved birthday **${dateStr}** (${zDef.emoji} ${zDef.names[lang]}). Visibility: **${record.isPublic ? 'public' : 'hidden'}**.`,
+        : lang === 'de'
+          ? `🎂 Gespeichert: **${dateStr}** (${zDef.emoji} ${zDef.names.de}). Sichtbarkeit: **${record.isPublic ? 'öffentlich' : 'versteckt'}**.`
+          : `🎂 Saved birthday **${dateStr}** (${zDef.emoji} ${zDef.names[lang]}). Visibility: **${record.isPublic ? 'public' : 'hidden'}**.`,
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -92,8 +102,16 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
     if (removed) await refreshBirthdayCalendarMessage(interaction.guild);
     await interaction.reply({
       content: removed
-        ? (lang === 'ru' ? '🗑️ Ваш день рождения удалён из списка.' : '🗑️ Your birthday has been removed.')
-        : (lang === 'ru' ? 'У вас не было сохранённой даты.' : 'No birthday entry found.'),
+        ? (lang === 'ru'
+            ? '🗑️ Ваш день рождения удалён из списка.'
+            : lang === 'de'
+              ? '🗑️ Dein Geburtstag wurde entfernt.'
+              : '🗑️ Your birthday has been removed.')
+        : (lang === 'ru'
+            ? 'У вас не было сохранённой даты.'
+            : lang === 'de'
+              ? 'Kein Geburtstag gespeichert.'
+              : 'No birthday entry found.'),
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -104,7 +122,11 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
     const existing = getBirthday(guildId, interaction.user.id);
     if (!existing) {
       await interaction.reply({
-        content: lang === 'ru' ? 'Сначала укажите дату рождения через `/birthday set`.' : 'Set your birthday first with `/birthday set`.',
+        content: lang === 'ru'
+          ? 'Сначала укажите дату рождения через `/birthday set`.'
+          : lang === 'de'
+            ? 'Bitte speichere zuerst deinen Geburtstag mit `/birthday set`.'
+            : 'Set your birthday first with `/birthday set`.',
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -115,7 +137,9 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
     await interaction.reply({
       content: lang === 'ru'
         ? `✅ Видимость в календаре: **${isPublic ? 'показывать имя' : 'скрыть имя'}**.`
-        : `✅ Calendar visibility updated to **${isPublic ? 'public' : 'hidden'}**.`,
+        : lang === 'de'
+          ? `✅ Sichtbarkeit im Kalender: **${isPublic ? 'Namen zeigen' : 'Namen verbergen'}**.`
+          : `✅ Calendar visibility updated to **${isPublic ? 'public' : 'hidden'}**.`,
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -125,15 +149,21 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
     const entries = listGuildBirthdays(guildId).slice(0, 25);
     const embed = new EmbedBuilder()
       .setColor(0xa855f7)
-      .setTitle(lang === 'ru' ? '🎂 Дни рождения (ближайшие 25)' : '🎂 Birthdays')
+      .setTitle(
+        lang === 'ru'
+          ? '🎂 Дни рождения (ближайшие 25)'
+          : lang === 'de'
+            ? '🎂 Geburtstage (nächste 25)'
+            : '🎂 Birthdays'
+      )
       .setDescription(
         entries.length === 0
-          ? (lang === 'ru' ? 'Список пока пуст.' : 'No birthdays set yet.')
+          ? (lang === 'ru' ? 'Список пока пуст.' : lang === 'de' ? 'Noch keine Geburtstage gespeichert.' : 'No birthdays set yet.')
           : entries.map(e => {
               const dd = String(e.day).padStart(2, '0');
               const mm = String(e.month).padStart(2, '0');
               if (settings.birthdaysPrivacyMode === 'anonymous' || (settings.birthdaysPrivacyMode === 'user_choice' && !e.isPublic)) {
-                return `**${dd}.${mm}** — 🎂 ${lang === 'ru' ? 'скрыто' : 'hidden'}`;
+                return `**${dd}.${mm}** — 🎂 ${lang === 'ru' ? 'скрыто' : lang === 'de' ? 'versteckt' : 'hidden'}`;
               }
               return `**${dd}.${mm}** — ${getZodiacDef(e.zodiac).emoji} <@${e.userId}>`;
             }).join('\n')
@@ -144,14 +174,25 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
 
   if (sub === 'panel') {
     if (!hasAdminPermission(interaction)) {
-      await interaction.reply({ content: '❌ Admin or manager permission required.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({
+        content: lang === 'ru'
+          ? '❌ Требуются права администратора или менеджера бота.'
+          : lang === 'de'
+            ? '❌ Administrator- oder Manager-Rechte erforderlich.'
+            : '❌ Admin or manager permission required.',
+        flags: MessageFlags.Ephemeral,
+      });
       return;
     }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const res = await publishBirthdayPanelAndList(interaction.guild);
     await interaction.editReply({
       content: res.ok
-        ? (lang === 'ru' ? '✅ Панель зодиаков и календарь опубликованы/обновлены!' : '✅ Zodiac panel and calendar published/updated!')
+        ? (lang === 'ru'
+            ? '✅ Панель зодиаков и календарь опубликованы/обновлены!'
+            : lang === 'de'
+              ? '✅ Sternzeichen-Panel und Kalender wurden veröffentlicht/aktualisiert!'
+              : '✅ Zodiac panel and calendar published/updated!')
         : `❌ ${res.error}`,
     });
   }

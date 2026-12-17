@@ -711,6 +711,7 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelTitle TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelDescription TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysCalendarTitle TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysGreetingTitle TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysColor TEXT DEFAULT NULL',
   ];
 

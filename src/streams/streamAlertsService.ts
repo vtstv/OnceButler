@@ -11,6 +11,7 @@ import {
   type StreamFeedRecord,
 } from '../database/repositories/streamFeedsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { getGlobalTwitchConfig } from '../database/repositories/botSettingsRepo.js';
 import { getDb } from '../database/db.js';
 import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
 import {
@@ -112,11 +113,18 @@ async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, p
   return { posted };
 }
 
+function resolveTwitchCredentials(guildId: string): { clientId: string; clientSecret: string } {
+  const settings = getGuildSettings(guildId);
+  const globalCfg = getGlobalTwitchConfig();
+  return {
+    clientId: settings.streamAlertsTwitchClientId?.trim() || globalCfg.clientId,
+    clientSecret: settings.streamAlertsTwitchClientSecret?.trim() || globalCfg.clientSecret,
+  };
+}
+
 async function processGuildTwitchFeeds(client: Client, guildId: string, feeds: StreamFeedRecord[]): Promise<void> {
   if (feeds.length === 0) return;
-  const settings = getGuildSettings(guildId);
-  const clientId = settings.streamAlertsTwitchClientId || process.env.TWITCH_CLIENT_ID || '';
-  const clientSecret = settings.streamAlertsTwitchClientSecret || process.env.TWITCH_CLIENT_SECRET || '';
+  const { clientId, clientSecret } = resolveTwitchCredentials(guildId);
 
   if (!clientId || !clientSecret) {
     for (const f of feeds) {
@@ -199,9 +207,7 @@ export async function runStreamAlertsForGuild(client: Client, guildId: string): 
 export async function testSingleStreamFeed(client: Client, feed: StreamFeedRecord): Promise<{ ok: boolean; message: string }> {
   try {
     if (feed.platform === 'twitch') {
-      const settings = getGuildSettings(feed.guildId);
-      const clientId = settings.streamAlertsTwitchClientId || process.env.TWITCH_CLIENT_ID || '';
-      const clientSecret = settings.streamAlertsTwitchClientSecret || process.env.TWITCH_CLIENT_SECRET || '';
+      const { clientId, clientSecret } = resolveTwitchCredentials(feed.guildId);
       if (!clientId || !clientSecret) {
         return { ok: false, message: 'Twitch Client ID / Secret not configured' };
       }

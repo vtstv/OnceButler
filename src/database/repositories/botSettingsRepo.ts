@@ -37,3 +37,42 @@ export function getSelectedSteamNewsModel(): string {
 export function setSelectedSteamNewsModel(model: string): void {
   setGlobalSetting('steam_news_gemini_model', model);
 }
+
+export interface GlobalTwitchConfig {
+  clientId: string;
+  clientSecret: string;
+  source: 'db' | 'env' | 'none';
+  hasEnvFallback: boolean;
+}
+
+export function getGlobalTwitchConfig(): GlobalTwitchConfig {
+  const dbClientId = getGlobalSetting('twitch_client_id', '').trim();
+  const dbClientSecret = getGlobalSetting('twitch_client_secret', '').trim();
+  const envClientId = (process.env.TWITCH_CLIENT_ID ?? '').trim();
+  const envClientSecret = (process.env.TWITCH_CLIENT_SECRET ?? '').trim();
+
+  const clientId = dbClientId || envClientId;
+  const clientSecret = dbClientSecret || envClientSecret;
+  const source: GlobalTwitchConfig['source'] =
+    dbClientId || dbClientSecret
+      ? 'db'
+      : envClientId || envClientSecret
+        ? 'env'
+        : 'none';
+
+  return {
+    clientId,
+    clientSecret,
+    source,
+    hasEnvFallback: Boolean(envClientId && envClientSecret),
+  };
+}
+
+export function setGlobalTwitchConfig(updates: { clientId?: string | null; clientSecret?: string | null }): void {
+  if (updates.clientId !== undefined) {
+    setGlobalSetting('twitch_client_id', (updates.clientId ?? '').trim());
+  }
+  if (updates.clientSecret !== undefined) {
+    setGlobalSetting('twitch_client_secret', (updates.clientSecret ?? '').trim());
+  }
+}
