@@ -15,13 +15,13 @@ import {
 } from 'discord.js';
 import { getTicketByChannelId, getTicketById } from '../../database/repositories/ticketsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { getLang } from '../../birthdays/birthdayService.js';
 import {
   claimTicketById,
   closeTicketById,
   hasTicketStaffAccess,
   openTicketForUser,
   publishTicketPanel,
+  resolveTicketsLang,
 } from '../../tickets/ticketsService.js';
 import { hasAdminPermission } from './utils.js';
 
@@ -33,7 +33,7 @@ export async function handleTicketCommand(interaction: ChatInputCommandInteracti
 
   const guildId = interaction.guild.id;
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveTicketsLang(settings, interaction.guild.preferredLocale);
   const sub = interaction.options.getSubcommand();
   const member = interaction.member as GuildMember;
 
@@ -123,7 +123,7 @@ export async function handleTicketInteraction(interaction: ButtonInteraction | M
   if (!interaction.guild || !interaction.member) return;
   const guildId = interaction.guild.id;
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveTicketsLang(settings, interaction.guild.preferredLocale);
   const member = interaction.member as GuildMember;
 
   if (interaction.isButton()) {

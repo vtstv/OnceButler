@@ -18,7 +18,7 @@ import { getLevelFromXp, getMemberLevel } from '../../database/repositories/leve
 import { getMemberStats } from '../../database/repositories/memberStatsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { getDb } from '../../database/db.js';
-import { getLang, getZodiacDef } from '../../birthdays/birthdayService.js';
+import { getZodiacDef, resolveBirthdaysLang } from '../../birthdays/birthdayService.js';
 import { createProgressBar } from './utils.js';
 
 export async function handleProfileCommand(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -30,7 +30,7 @@ export async function handleProfileCommand(interaction: ChatInputCommandInteract
   const sub = interaction.options.getSubcommand();
   const guildId = interaction.guild.id;
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveBirthdaysLang(settings, interaction.guild.preferredLocale);
 
   if (sub === 'edit') {
     const existing = getMemberProfile(guildId, interaction.user.id);
@@ -209,7 +209,7 @@ export async function handleProfileCommand(interaction: ChatInputCommandInteract
 export async function handleProfileModalSubmit(interaction: ModalSubmitInteraction): Promise<void> {
   if (!interaction.guild || interaction.customId !== 'profile_edit_modal') return;
   const settings = getGuildSettings(interaction.guild.id);
-  const lang = getLang(settings.language);
+  const lang = resolveBirthdaysLang(settings, interaction.guild.preferredLocale);
 
   const trimOrNull = (v: string) => (v.trim() ? v.trim() : null);
   upsertMemberProfile({

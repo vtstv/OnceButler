@@ -20,6 +20,7 @@ import { listGuildStreamFeeds } from '../../database/repositories/streamFeedsRep
 import { listGuildBirthdays } from '../../database/repositories/birthdaysRepo.js';
 import { publishBirthdayPanelAndList, refreshBirthdayCalendarMessage } from '../../birthdays/birthdayService.js';
 import { publishTicketPanel } from '../../tickets/ticketsService.js';
+import { postOrUpdateTempVoiceInterface } from '../../voice/tempVoiceInterface.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import {
   guildSettingsPatchSchema,
@@ -143,6 +144,7 @@ export function registerGuildMetaRoutes(
 
     if (
       parsed.data.language !== undefined ||
+      parsed.data.birthdaysLanguage !== undefined ||
       parsed.data.birthdaysPrivacyMode !== undefined ||
       parsed.data.enableBirthdays !== undefined ||
       parsed.data.birthdaysPanelTitle !== undefined ||
@@ -162,6 +164,7 @@ export function registerGuildMetaRoutes(
 
     if (
       parsed.data.language !== undefined ||
+      parsed.data.ticketsLanguage !== undefined ||
       parsed.data.ticketsPanelTitle !== undefined ||
       parsed.data.ticketsPanelDescription !== undefined ||
       parsed.data.ticketsPanelButtonLabel !== undefined ||
@@ -171,6 +174,13 @@ export function registerGuildMetaRoutes(
       const guild = client.guilds.cache.get(guildId);
       if (guild && result.settings.ticketsPanelChannelId && result.settings.ticketsPanelMessageId && result.settings.enableTickets) {
         await publishTicketPanel(guild).catch(() => {});
+      }
+    }
+
+    if (parsed.data.language !== undefined || parsed.data.tempVoiceLanguage !== undefined) {
+      const guild = client.guilds.cache.get(guildId);
+      if (guild && result.settings.enableTempVoice && result.settings.tempVoiceControlChannelId && result.settings.tempVoiceControlMessageId) {
+        await postOrUpdateTempVoiceInterface(guild, result.settings.tempVoiceControlChannelId).catch(() => {});
       }
     }
 

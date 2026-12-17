@@ -697,6 +697,14 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN streamAlertsTwitchClientId TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN streamAlertsTwitchClientSecret TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN streamAlertsDefaultImageUrl TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN streamAlertsDeleteOnOffline INTEGER DEFAULT 0',
+    "ALTER TABLE guild_settings ADD COLUMN welcomeLanguage TEXT DEFAULT 'auto'",
+    "ALTER TABLE guild_settings ADD COLUMN leaderboardLanguage TEXT DEFAULT 'auto'",
+    "ALTER TABLE guild_settings ADD COLUMN tempVoiceLanguage TEXT DEFAULT 'auto'",
+    "ALTER TABLE guild_settings ADD COLUMN ticketsLanguage TEXT DEFAULT 'auto'",
+    "ALTER TABLE guild_settings ADD COLUMN lfgLanguage TEXT DEFAULT 'auto'",
+    "ALTER TABLE guild_settings ADD COLUMN streamAlertsLanguage TEXT DEFAULT 'auto'",
+    "ALTER TABLE guild_settings ADD COLUMN birthdaysLanguage TEXT DEFAULT 'auto'",
     // Birthdays & Member Cards
     'ALTER TABLE guild_settings ADD COLUMN enableBirthdays INTEGER DEFAULT 0',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelChannelId TEXT DEFAULT NULL',
@@ -714,6 +722,7 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN birthdaysCalendarTitle TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysGreetingTitle TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysColor TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysReminderDaysBefore INTEGER DEFAULT 0',
   ];
 
   for (const sql of v15ModuleColumns) {
@@ -833,8 +842,21 @@ export function runMigrations(): void {
   const streamFeedColumns = [
     "ALTER TABLE stream_feeds ADD COLUMN image_mode TEXT NOT NULL DEFAULT 'auto'",
     'ALTER TABLE stream_feeds ADD COLUMN custom_image_url TEXT DEFAULT NULL',
+    'ALTER TABLE stream_feeds ADD COLUMN last_message_id TEXT DEFAULT NULL',
+    'ALTER TABLE stream_feeds ADD COLUMN last_message_channel_id TEXT DEFAULT NULL',
   ];
   for (const sql of streamFeedColumns) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  const birthdayColumns = [
+    'ALTER TABLE guild_birthdays ADD COLUMN last_reminded_year INTEGER DEFAULT NULL',
+  ];
+  for (const sql of birthdayColumns) {
     try {
       db.exec(sql);
     } catch (e: any) {

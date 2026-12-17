@@ -19,12 +19,14 @@ import {
   getExpiredBirthdayRoles,
   listGuildBirthdays,
   markBirthdayCelebrated,
+  markBirthdayReminded,
   type GuildBirthdayRecord,
 } from '../database/repositories/birthdaysRepo.js';
 import { addBalance } from '../database/repositories/economyRepo.js';
-import { getGuildSettings, updateGuildSettings } from '../database/repositories/settingsRepo.js';
+import { getGuildSettings, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { getDb } from '../database/db.js';
 import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
+import { resolveModuleLocale } from '../utils/i18n.js';
 
 export interface ZodiacDef {
   id: string;
@@ -58,6 +60,24 @@ const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 export function getLang(lang: string): 'en' | 'ru' | 'de' {
   return lang === 'ru' || lang === 'de' ? lang : 'en';
+}
+
+export function resolveBirthdaysLang(
+  settings: GuildSettings,
+  guildPreferredLocale?: string | null
+): 'en' | 'ru' | 'de' {
+  return resolveModuleLocale({
+    moduleLocale: settings.birthdaysLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale,
+    hintTexts: [
+      settings.birthdaysPanelTitle,
+      settings.birthdaysPanelDescription,
+      settings.birthdaysCalendarTitle,
+      settings.birthdaysGreetingTitle,
+      settings.birthdaysGreetingMessage,
+    ],
+  });
 }
 
 export function getZodiacDef(id: string): ZodiacDef {
@@ -153,9 +173,9 @@ export function buildBirthdayVisibilityButtons(
   ];
 }
 
-export function buildZodiacPanelPayload(guildId: string) {
+export function buildZodiacPanelPayload(guildId: string, guildPreferredLocale?: string | null) {
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveBirthdaysLang(settings, guildPreferredLocale);
   const privacyText = formatPrivacyModeLabel(settings.birthdaysPrivacyMode, lang);
 
   const copy = {
@@ -217,7 +237,7 @@ export function buildZodiacPanelPayload(guildId: string) {
 
 export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
   const settings = getGuildSettings(guild.id);
-  const lang = getLang(settings.language);
+  const lang = resolveBirthdaysLang(settings, guild.preferredLocale);
   const entries = listGuildBirthdays(guild.id);
   const monthNames = MONTH_NAMES[lang];
 
@@ -329,7 +349,7 @@ export async function publishBirthdayPanelAndList(guild: Guild): Promise<{ ok: b
   }
 
   // 1. Panel message with Zodiac buttons
-  const panelPayload = buildZodiacPanelPayload(guild.id);
+  const panelPayload = buildZodiacPanelPayload(guild.id, guild.preferredLocale);
   let panelMessageId = settings.birthdaysPanelMessageId;
   if (panelMessageId) {
     try {
@@ -487,7 +507,7 @@ export async function executeBirthdayCelebration(
     };
   }
 
-  const lang = getLang(settings.language);
+  const lang = resolveBirthdaysLang(settings, guild.preferredLocale);
   const zDef = getZodiacDef(options.zodiac ?? 'leo');
   const age = options.birthYear ? options.currentYear - options.birthYear : null;
   const templateVars = {
@@ -610,6 +630,133 @@ export async function triggerSyntheticBirthdayTest(
   });
 }
 
+function addCalendarDays(year: number, month: number, day: number, daysAhead: number): { year: number; month: number; day: number } {
+  const dt = new Date(Date.UTC(year, month - 1, day + daysAhead));
+  return {
+    year: dt.getUTCFullYear(),
+    month: dt.getUTCMonth() + 1,
+    day: dt.getUTCDate(),
+  };
+}
+
+function getDueBirthdayRecordsForCalendarDay(
+  guildId: string,
+  year: number,
+  month: number,
+  day: number
+): GuildBirthdayRecord[] {
+  const due = [...getBirthdaysForDate(guildId, month, day)];
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  if (!isLeap && month === 3 && day === 1) {
+    due.push(...getBirthdaysForDate(guildId, 2, 29));
+  }
+  return due;
+}
+
+async function sendAdvanceBirthdayReminder(
+  guild: Guild,
+  rec: GuildBirthdayRecord,
+  targetDate: { year: number; month: number; day: number },
+  daysBefore: number
+): Promise<boolean> {
+  const settings = getGuildSettings(guild.id);
+  const targetChannelId = settings.birthdaysAnnounceChannelId || settings.birthdaysPanelChannelId;
+  if (!targetChannelId) return false;
+
+  const channel = guild.channels.cache.get(targetChannelId) as TextChannel | undefined;
+  if (!channel || !channel.isTextBased()) return false;
+
+  const lang = resolveBirthdaysLang(settings, guild.preferredLocale);
+  const zDef = getZodiacDef(rec.zodiac);
+  const dd = String(rec.day).padStart(2, '0');
+  const mm = String(rec.month).padStart(2, '0');
+  const dateStr = `${dd}.${mm}`;
+  const canShowIdentity = settings.birthdaysPrivacyMode === 'visible'
+    || (settings.birthdaysPrivacyMode === 'user_choice' && rec.isPublic);
+
+  const member = canShowIdentity ? await guild.members.fetch(rec.userId).catch(() => null) : null;
+  const targetLabel = canShowIdentity ? `<@${rec.userId}>` : (lang === 'ru' ? 'одного из участников сервера' : lang === 'de' ? 'einem Servermitglied' : 'a server member');
+
+  const copy = {
+    en: {
+      title: `⏰ Upcoming Birthday in ${daysBefore} day(s)!`,
+      desc: `${canShowIdentity ? `Heads up! ${targetLabel} celebrates their birthday on **${dateStr}** (${zDef.emoji} ${zDef.names.en})!` : `Heads up! **${targetLabel}** has an upcoming birthday on **${dateStr}**!`}`,
+      footer: 'Birthday Reminder',
+    },
+    ru: {
+      title: `⏰ Скоро день рождения — через ${daysBefore} дн.!`,
+      desc: canShowIdentity
+        ? `Напоминаем: **${dateStr}** день рождения отмечает ${targetLabel} (${zDef.emoji} ${zDef.names.ru})!`
+        : `Напоминаем: **${dateStr}** день рождения отмечает ${targetLabel}!`,
+      footer: 'Предварительное напоминание о дне рождения',
+    },
+    de: {
+      title: `⏰ Bald Geburtstag — in ${daysBefore} Tag(en)!`,
+      desc: canShowIdentity
+        ? `Zur Erinnerung: Am **${dateStr}** hat ${targetLabel} Geburtstag (${zDef.emoji} ${zDef.names.de})!`
+        : `Zur Erinnerung: Am **${dateStr}** feiert ${targetLabel} Geburtstag!`,
+      footer: 'Geburtstags-Erinnerung',
+    },
+  }[lang];
+
+  const embed = new EmbedBuilder()
+    .setColor(parseHexColor(settings.birthdaysColor, 0x38bdf8))
+    .setTitle(copy.title)
+    .setDescription(copy.desc)
+    .setFooter({ text: copy.footer })
+    .setTimestamp();
+
+  if (member) {
+    embed.setThumbnail(member.displayAvatarURL({ size: 128 }));
+  }
+
+  try {
+    await channel.send({ embeds: [embed] });
+    markBirthdayReminded(guild.id, rec.userId, targetDate.year);
+    return true;
+  } catch (err) {
+    console.error(`[BIRTHDAYS] Failed to send advance reminder in ${guild.id}:`, err);
+    return false;
+  }
+}
+
+export async function processGuildBirthdaysForDate(
+  guild: Guild,
+  overrideNowParts?: { year: number; month: number; day: number }
+): Promise<void> {
+  const settings = getGuildSettings(guild.id);
+  const { year, month, day } = overrideNowParts ?? getDatePartsInTimezone(settings.birthdaysTimezone);
+
+  const dueRecords = getDueBirthdayRecordsForCalendarDay(guild.id, year, month, day);
+  for (const rec of dueRecords) {
+    if (rec.lastCelebratedYear === year) continue;
+    await executeBirthdayCelebration(guild, rec.userId, {
+      zodiac: rec.zodiac,
+      birthYear: rec.year,
+      currentYear: year,
+      markCelebrated: true,
+      isSynthetic: false,
+    });
+  }
+
+  const daysBefore = Math.max(0, Math.min(30, settings.birthdaysReminderDaysBefore || 0));
+  if (daysBefore > 0) {
+    const targetDate = addCalendarDays(year, month, day, daysBefore);
+    const upcomingRecords = getDueBirthdayRecordsForCalendarDay(
+      guild.id,
+      targetDate.year,
+      targetDate.month,
+      targetDate.day
+    );
+    for (const rec of upcomingRecords) {
+      if (rec.lastRemindedYear === targetDate.year || rec.lastCelebratedYear === targetDate.year) {
+        continue;
+      }
+      await sendAdvanceBirthdayReminder(guild, rec, targetDate, daysBefore);
+    }
+  }
+}
+
 export async function processBirthdaysTick(client: Client): Promise<void> {
   const now = Date.now();
 
@@ -631,31 +778,11 @@ export async function processBirthdaysTick(client: Client): Promise<void> {
     clearBirthdayRoleExpiry(rec.guildId, rec.userId);
   }
 
-  // 2. Check enabled guilds for today's birthdays
+  // 2. Check enabled guilds for today's birthdays and advance reminders
   const enabledRows = getDb().prepare(`SELECT guildId FROM guild_settings WHERE enableBirthdays = 1`).all() as Array<{ guildId: string }>;
   for (const { guildId } of enabledRows) {
     const guild = client.guilds.cache.get(guildId);
     if (!guild) continue;
-
-    const settings = getGuildSettings(guildId);
-    const { year, month, day } = getDatePartsInTimezone(settings.birthdaysTimezone);
-    const dueRecords = [...getBirthdaysForDate(guildId, month, day)];
-
-    // Celebrate Feb 29 birthdays on Mar 1 in non-leap years
-    const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-    if (!isLeap && month === 3 && day === 1) {
-      dueRecords.push(...getBirthdaysForDate(guildId, 2, 29));
-    }
-
-    for (const rec of dueRecords) {
-      if (rec.lastCelebratedYear === year) continue;
-      await executeBirthdayCelebration(guild, rec.userId, {
-        zodiac: rec.zodiac,
-        birthYear: rec.year,
-        currentYear: year,
-        markCelebrated: true,
-        isSynthetic: false,
-      });
-    }
+    await processGuildBirthdaysForDate(guild);
   }
 }

@@ -3,6 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from '../db.js';
+import { normalizeModuleLocaleSetting, type ModuleLocaleSetting } from '../../utils/i18n.js';
 
 export interface GuildSettings {
   guildId: string;
@@ -134,6 +135,15 @@ export interface GuildSettings {
   streamAlertsTwitchClientId: string | null;
   streamAlertsTwitchClientSecret: string | null;
   streamAlertsDefaultImageUrl: string | null;
+  streamAlertsDeleteOnOffline: boolean;
+  // Per-module localization overrides ('auto' | 'en' | 'ru' | 'de')
+  welcomeLanguage: ModuleLocaleSetting;
+  leaderboardLanguage: ModuleLocaleSetting;
+  tempVoiceLanguage: ModuleLocaleSetting;
+  ticketsLanguage: ModuleLocaleSetting;
+  lfgLanguage: ModuleLocaleSetting;
+  streamAlertsLanguage: ModuleLocaleSetting;
+  birthdaysLanguage: ModuleLocaleSetting;
   // Birthdays & Member Cards module
   enableBirthdays: boolean;
   birthdaysPanelChannelId: string | null;
@@ -151,6 +161,7 @@ export interface GuildSettings {
   birthdaysCalendarTitle: string | null;
   birthdaysGreetingTitle: string | null;
   birthdaysColor: string | null;
+  birthdaysReminderDaysBefore: number;
 }
 
 const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
@@ -282,6 +293,14 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   streamAlertsTwitchClientId: null,
   streamAlertsTwitchClientSecret: null,
   streamAlertsDefaultImageUrl: null,
+  streamAlertsDeleteOnOffline: false,
+  welcomeLanguage: 'auto',
+  leaderboardLanguage: 'auto',
+  tempVoiceLanguage: 'auto',
+  ticketsLanguage: 'auto',
+  lfgLanguage: 'auto',
+  streamAlertsLanguage: 'auto',
+  birthdaysLanguage: 'auto',
   // Birthdays & Member Cards module
   enableBirthdays: false,
   birthdaysPanelChannelId: null,
@@ -299,6 +318,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   birthdaysCalendarTitle: null,
   birthdaysGreetingTitle: null,
   birthdaysColor: null,
+  birthdaysReminderDaysBefore: 0,
 };
 
 export function getGuildSettings(guildId: string): GuildSettings {
@@ -328,10 +348,11 @@ export function getGuildSettings(guildId: string): GuildSettings {
            ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
            ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
            enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
-           enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl,
+           enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl, streamAlertsDeleteOnOffline,
+           welcomeLanguage, leaderboardLanguage, tempVoiceLanguage, ticketsLanguage, lfgLanguage, streamAlertsLanguage, birthdaysLanguage,
            enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
            birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
-           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore
     FROM guild_settings WHERE guildId = ?
   `).get(guildId) as any;
 
@@ -454,6 +475,14 @@ export function getGuildSettings(guildId: string): GuildSettings {
     streamAlertsTwitchClientId: row.streamAlertsTwitchClientId ?? null,
     streamAlertsTwitchClientSecret: row.streamAlertsTwitchClientSecret ?? null,
     streamAlertsDefaultImageUrl: row.streamAlertsDefaultImageUrl ?? null,
+    streamAlertsDeleteOnOffline: row.streamAlertsDeleteOnOffline === 1,
+    welcomeLanguage: normalizeModuleLocaleSetting(row.welcomeLanguage),
+    leaderboardLanguage: normalizeModuleLocaleSetting(row.leaderboardLanguage),
+    tempVoiceLanguage: normalizeModuleLocaleSetting(row.tempVoiceLanguage),
+    ticketsLanguage: normalizeModuleLocaleSetting(row.ticketsLanguage),
+    lfgLanguage: normalizeModuleLocaleSetting(row.lfgLanguage),
+    streamAlertsLanguage: normalizeModuleLocaleSetting(row.streamAlertsLanguage),
+    birthdaysLanguage: normalizeModuleLocaleSetting(row.birthdaysLanguage),
     enableBirthdays: row.enableBirthdays === 1,
     birthdaysPanelChannelId: row.birthdaysPanelChannelId ?? null,
     birthdaysPanelMessageId: row.birthdaysPanelMessageId ?? null,
@@ -472,6 +501,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     birthdaysCalendarTitle: row.birthdaysCalendarTitle ?? null,
     birthdaysGreetingTitle: row.birthdaysGreetingTitle ?? null,
     birthdaysColor: row.birthdaysColor ?? null,
+    birthdaysReminderDaysBefore: row.birthdaysReminderDaysBefore ?? 0,
   };
 }
 
@@ -519,11 +549,12 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
            ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
                                 enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
-                                enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl,
+                                enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl, streamAlertsDeleteOnOffline,
+                                welcomeLanguage, leaderboardLanguage, tempVoiceLanguage, ticketsLanguage, lfgLanguage, streamAlertsLanguage, birthdaysLanguage,
                                 enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
-           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -637,6 +668,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       streamAlertsTwitchClientId = excluded.streamAlertsTwitchClientId,
       streamAlertsTwitchClientSecret = excluded.streamAlertsTwitchClientSecret,
       streamAlertsDefaultImageUrl = excluded.streamAlertsDefaultImageUrl,
+      streamAlertsDeleteOnOffline = excluded.streamAlertsDeleteOnOffline,
+      welcomeLanguage = excluded.welcomeLanguage,
+      leaderboardLanguage = excluded.leaderboardLanguage,
+      tempVoiceLanguage = excluded.tempVoiceLanguage,
+      ticketsLanguage = excluded.ticketsLanguage,
+      lfgLanguage = excluded.lfgLanguage,
+      streamAlertsLanguage = excluded.streamAlertsLanguage,
+      birthdaysLanguage = excluded.birthdaysLanguage,
       enableBirthdays = excluded.enableBirthdays,
       birthdaysPanelChannelId = excluded.birthdaysPanelChannelId,
       birthdaysPanelMessageId = excluded.birthdaysPanelMessageId,
@@ -652,7 +691,8 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       birthdaysPanelDescription = excluded.birthdaysPanelDescription,
       birthdaysCalendarTitle = excluded.birthdaysCalendarTitle,
       birthdaysGreetingTitle = excluded.birthdaysGreetingTitle,
-      birthdaysColor = excluded.birthdaysColor
+      birthdaysColor = excluded.birthdaysColor,
+      birthdaysReminderDaysBefore = excluded.birthdaysReminderDaysBefore
   `).run(
     guildId,
     merged.language,
@@ -768,6 +808,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.streamAlertsTwitchClientId,
     merged.streamAlertsTwitchClientSecret,
     merged.streamAlertsDefaultImageUrl,
+    merged.streamAlertsDeleteOnOffline ? 1 : 0,
+    merged.welcomeLanguage,
+    merged.leaderboardLanguage,
+    merged.tempVoiceLanguage,
+    merged.ticketsLanguage,
+    merged.lfgLanguage,
+    merged.streamAlertsLanguage,
+    merged.birthdaysLanguage,
     merged.enableBirthdays ? 1 : 0,
     merged.birthdaysPanelChannelId,
     merged.birthdaysPanelMessageId,
@@ -783,7 +831,8 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.birthdaysPanelDescription,
     merged.birthdaysCalendarTitle,
     merged.birthdaysGreetingTitle,
-    merged.birthdaysColor
+    merged.birthdaysColor,
+    merged.birthdaysReminderDaysBefore
   );
 }
 

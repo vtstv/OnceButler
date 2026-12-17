@@ -11,9 +11,8 @@ import {
   type StreamPlatform,
 } from '../../database/repositories/streamFeedsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { getLang } from '../../birthdays/birthdayService.js';
 import { assertSafePublicUrl, resolveYouTubeChannelFeedUrl } from '../../streams/feedParser.js';
-import { testSingleStreamFeed } from '../../streams/streamAlertsService.js';
+import { resolveStreamAlertsLang, testSingleStreamFeed } from '../../streams/streamAlertsService.js';
 import { hasAdminPermission } from './utils.js';
 
 export async function handleStreamsCommand(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -28,7 +27,7 @@ export async function handleStreamsCommand(interaction: ChatInputCommandInteract
 
   const guildId = interaction.guild.id;
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveStreamAlertsLang(interaction.client, guildId);
   const sub = interaction.options.getSubcommand();
 
   if (sub === 'list') {

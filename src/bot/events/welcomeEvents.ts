@@ -5,6 +5,7 @@
 import { GuildMember, TextChannel, EmbedBuilder } from 'discord.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { isSafeExternalHttpUrl } from '../../api/utils/validators.js';
+import { resolveModuleLocale } from '../../utils/i18n.js';
 import { formatWelcomeMessage, DEFAULT_WELCOME_MESSAGES, DEFAULT_LEAVE_MESSAGES } from '../commands/setup/welcomeBuilder.js';
 
 function applyEmbedImage(embed: EmbedBuilder, url: string | null | undefined): void {
@@ -45,7 +46,12 @@ export async function handleGuildMemberAdd(member: GuildMember): Promise<void> {
   }
 
   // Get message template
-  const lang = settings.language as 'en' | 'ru' | 'de';
+  const lang = resolveModuleLocale({
+    moduleLocale: settings.welcomeLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale: member.guild.preferredLocale,
+    hintTexts: [settings.welcomeMessage, settings.leaveMessage],
+  });
   const template = settings.welcomeMessage || DEFAULT_WELCOME_MESSAGES[lang] || DEFAULT_WELCOME_MESSAGES.en;
   
   // Format the message
@@ -57,13 +63,20 @@ export async function handleGuildMemberAdd(member: GuildMember): Promise<void> {
   );
 
   // Create embed
+  const welcomeTitle = lang === 'ru' ? '👋 Добро пожаловать!' : lang === 'de' ? '👋 Willkommen!' : '👋 Welcome!';
+  const memberFooter = lang === 'ru'
+    ? `Участник #${member.guild.memberCount}`
+    : lang === 'de'
+      ? `Mitglied #${member.guild.memberCount}`
+      : `Member #${member.guild.memberCount}`;
+
   const embed = new EmbedBuilder()
     .setColor(0x57F287) // Green
-    .setTitle('👋 Welcome!')
+    .setTitle(welcomeTitle)
     .setDescription(formattedMessage)
     .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
     .setTimestamp()
-    .setFooter({ text: `Member #${member.guild.memberCount}` });
+    .setFooter({ text: memberFooter });
   applyEmbedImage(embed, settings.welcomeImageUrl);
 
   try {
@@ -86,7 +99,12 @@ export async function handleGuildMemberRemove(member: GuildMember): Promise<void
   }
 
   // Get message template
-  const lang = settings.language as 'en' | 'ru' | 'de';
+  const lang = resolveModuleLocale({
+    moduleLocale: settings.welcomeLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale: member.guild.preferredLocale,
+    hintTexts: [settings.leaveMessage, settings.welcomeMessage],
+  });
   const template = settings.leaveMessage || DEFAULT_LEAVE_MESSAGES[lang] || DEFAULT_LEAVE_MESSAGES.en;
   
   // Format the message
@@ -98,9 +116,10 @@ export async function handleGuildMemberRemove(member: GuildMember): Promise<void
   );
 
   // Create embed
+  const leaveTitle = lang === 'ru' ? '👋 До скорой встречи!' : lang === 'de' ? '👋 Auf Wiedersehen!' : '👋 Goodbye!';
   const embed = new EmbedBuilder()
     .setColor(0xED4245) // Red
-    .setTitle('👋 Goodbye!')
+    .setTitle(leaveTitle)
     .setDescription(formattedMessage)
     .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
     .setTimestamp()

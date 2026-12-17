@@ -6,7 +6,7 @@ import { Client, TextChannel } from 'discord.js';
 import { getDb } from '../database/db.js';
 import { getGuildSettings, updateGuildSettings } from '../database/repositories/settingsRepo.js';
 import { getAllGuildMembers } from '../database/repositories/memberStatsRepo.js';
-import { t } from '../utils/i18n.js';
+import { resolveModuleLocale, t } from '../utils/i18n.js';
 
 interface GuildLeaderboardState {
   lastPost: number;
@@ -53,7 +53,11 @@ export async function processAutoLeaderboards(client: Client): Promise<void> {
 
 async function postLeaderboard(channel: TextChannel, guildId: string, existingMessageId: string | null): Promise<void> {
   const settings = getGuildSettings(guildId);
-  const locale = settings.language as 'en' | 'ru' | 'de';
+  const locale = resolveModuleLocale({
+    moduleLocale: settings.leaderboardLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale: channel.guild.preferredLocale,
+  });
   const allStats = getAllGuildMembers(guildId);
 
   if (allStats.length === 0) return;

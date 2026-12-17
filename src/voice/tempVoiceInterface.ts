@@ -27,7 +27,7 @@ import {
 } from 'discord.js';
 import { isTempVoiceChannel, getTempChannelOwner, updateTempChannelOwner } from './tempVoiceService.js';
 import { getGuildSettings, updateGuildSettings } from '../database/repositories/settingsRepo.js';
-import { t, Locale } from '../utils/i18n.js';
+import { resolveModuleLocale, t, Locale } from '../utils/i18n.js';
 
 /**
  * Build the TempVoice Interface Embed
@@ -164,7 +164,12 @@ export async function postOrUpdateTempVoiceInterface(guild: Guild, channelId: st
     }
 
     const settings = getGuildSettings(guild.id);
-    const locale = (settings.language || 'en') as Locale;
+    const locale: Locale = resolveModuleLocale({
+      moduleLocale: settings.tempVoiceLanguage,
+      serverLocale: settings.language,
+      guildPreferredLocale: guild.preferredLocale,
+      hintTexts: [settings.tempVoiceNameTemplate],
+    });
     const embed = buildTempVoiceInterfaceEmbed(locale);
     const components = buildTempVoiceInterfaceButtons();
 
@@ -208,7 +213,12 @@ export async function handleTempVoiceInterfaceInteraction(interaction: Interacti
   if (!interaction.guild) return;
 
   const settings = getGuildSettings(interaction.guild.id);
-  const locale = (settings.language || 'en') as Locale;
+  const locale: Locale = resolveModuleLocale({
+    moduleLocale: settings.tempVoiceLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale: interaction.guild.preferredLocale,
+    hintTexts: [settings.tempVoiceNameTemplate],
+  });
   const member = interaction.member as GuildMember;
 
   if (interaction.isButton()) {

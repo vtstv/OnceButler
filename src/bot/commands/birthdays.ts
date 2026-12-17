@@ -24,12 +24,12 @@ import {
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import {
   buildBirthdayVisibilityButtons,
-  getLang,
   getZodiacDef,
   isValidCalendarDate,
   parseBirthdayDateString,
   publishBirthdayPanelAndList,
   refreshBirthdayCalendarMessage,
+  resolveBirthdaysLang,
 } from '../../birthdays/birthdayService.js';
 import { hasAdminPermission } from './utils.js';
 
@@ -41,7 +41,7 @@ export async function handleBirthdayCommand(interaction: ChatInputCommandInterac
 
   const guildId = interaction.guild.id;
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveBirthdaysLang(settings, interaction.guild.preferredLocale);
   const sub = interaction.options.getSubcommand();
 
   if (!settings.enableBirthdays && sub !== 'panel') {
@@ -202,7 +202,7 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
   if (!interaction.guild) return;
   const guildId = interaction.guild.id;
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveBirthdaysLang(settings, interaction.guild.preferredLocale);
 
   if (interaction.isButton()) {
     if (

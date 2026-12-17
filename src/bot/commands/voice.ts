@@ -12,14 +12,19 @@ import {
 } from 'discord.js';
 import { isTempVoiceChannel, getTempChannelOwner, updateTempChannelOwner } from '../../voice/tempVoiceService.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { t, Locale } from '../../utils/i18n.js';
+import { resolveModuleLocale, t, Locale } from '../../utils/i18n.js';
 
 export async function handleVoice(interaction: ChatInputCommandInteraction): Promise<void> {
   const subcommand = interaction.options.getSubcommand();
   const guildId = interaction.guildId!;
   const userId = interaction.user.id;
   const settings = getGuildSettings(guildId);
-  const locale = (settings.language || 'en') as Locale;
+  const locale: Locale = resolveModuleLocale({
+    moduleLocale: settings.tempVoiceLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale: interaction.guild?.preferredLocale,
+    hintTexts: [settings.tempVoiceNameTemplate],
+  });
 
   // Check if temp voice is enabled
   if (!settings.enableTempVoice) {

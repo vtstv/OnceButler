@@ -10,6 +10,8 @@ import {
   snowflakeSchema,
 } from '../utils/validators.js';
 
+const moduleLocaleSchema = z.enum(['auto', 'en', 'ru', 'de']).optional();
+
 export const guildSettingsPatchSchema = z
   .object({
     language: z.enum(['en', 'ru', 'de']).optional(),
@@ -22,6 +24,7 @@ export const guildSettingsPatchSchema = z
     enableAutoLeaderboard: z.boolean().optional(),
     leaderboardChannelId: nullableSnowflakeSchema,
     leaderboardIntervalMinutes: z.number().int().min(5).max(1440).optional(),
+    leaderboardLanguage: moduleLocaleSchema,
     statGainMultiplier: z.number().min(0.1).max(10).optional(),
     statDrainMultiplier: z.number().min(0.1).max(10).optional(),
     enableDynamicRoles: z.boolean().optional(),
@@ -34,6 +37,7 @@ export const guildSettingsPatchSchema = z
     leaveMessage: z.string().max(1500).nullable().optional(),
     welcomeImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
     leaveImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
+    welcomeLanguage: moduleLocaleSchema,
     // Economy
     enableEconomy: z.boolean().optional(),
     economyCurrencyName: z.string().min(1).max(32).optional(),
@@ -78,6 +82,7 @@ export const guildSettingsPatchSchema = z
     tempVoiceNameTemplate: z.string().min(1).max(100).optional(),
     tempVoiceUserLimit: z.number().int().min(0).max(99).optional(),
     tempVoiceControlChannelId: nullableSnowflakeSchema,
+    tempVoiceLanguage: moduleLocaleSchema,
     // Steam News
     enableSteamNews: z.boolean().optional(),
     steamNewsChannelId: nullableSnowflakeSchema,
@@ -119,6 +124,7 @@ export const guildSettingsPatchSchema = z
     ticketsPanelColor: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.literal('')]).nullable().optional(),
     ticketsChannelNameTemplate: z.string().max(64).nullable().optional(),
     ticketsAllowUserClose: z.boolean().optional(),
+    ticketsLanguage: moduleLocaleSchema,
     // LFG
     enableLfg: z.boolean().optional(),
     lfgChannelId: nullableSnowflakeSchema,
@@ -126,6 +132,7 @@ export const guildSettingsPatchSchema = z
     lfgDefaultMaxSlots: z.number().int().min(2).max(50).optional(),
     lfgAllowMemberCreate: z.boolean().optional(),
     lfgReminderMinutes: z.number().int().min(1).max(120).optional(),
+    lfgLanguage: moduleLocaleSchema,
     // Stream Alerts
     enableStreamAlerts: z.boolean().optional(),
     streamAlertsChannelId: nullableSnowflakeSchema,
@@ -133,11 +140,14 @@ export const guildSettingsPatchSchema = z
     streamAlertsTwitchClientId: z.string().max(128).nullable().optional(),
     streamAlertsTwitchClientSecret: optionalSecretSchema,
     streamAlertsDefaultImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
+    streamAlertsDeleteOnOffline: z.boolean().optional(),
+    streamAlertsLanguage: moduleLocaleSchema,
     // Birthdays
     enableBirthdays: z.boolean().optional(),
     birthdaysPanelChannelId: nullableSnowflakeSchema,
     birthdaysAnnounceChannelId: nullableSnowflakeSchema,
     birthdaysPrivacyMode: z.enum(['visible', 'anonymous', 'user_choice']).optional(),
+    birthdaysLanguage: moduleLocaleSchema,
     birthdaysGreetingMessage: z.string().max(1000).nullable().optional(),
     birthdaysGreetingImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
     birthdaysRoleId: nullableSnowflakeSchema,
@@ -148,6 +158,7 @@ export const guildSettingsPatchSchema = z
     birthdaysCalendarTitle: z.string().max(150).nullable().optional(),
     birthdaysGreetingTitle: z.string().max(150).nullable().optional(),
     birthdaysColor: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.literal('')]).nullable().optional(),
+    birthdaysReminderDaysBefore: z.number().int().min(0).max(30).optional(),
   })
   .strict();
 

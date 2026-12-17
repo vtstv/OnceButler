@@ -14,6 +14,7 @@ import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { getGlobalTwitchConfig } from '../database/repositories/botSettingsRepo.js';
 import { getDb } from '../database/db.js';
 import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
+import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
 import {
   fetchTwitchLiveStreams,
   parseRssOrAtomItems,
@@ -120,6 +121,30 @@ function buildTwitchLivePayload(
   };
 }
 
+export function resolveStreamAlertsLang(client: Client, guildId: string, hintTexts: Array<string | null | undefined> = []): Locale {
+  const settings = getGuildSettings(guildId);
+  const guild = client.guilds.cache.get(guildId);
+  return resolveModuleLocale({
+    moduleLocale: settings.streamAlertsLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale: guild?.preferredLocale,
+    hintTexts,
+  });
+}
+
+async function deleteTrackedStreamMessage(client: Client, feed: StreamFeedRecord): Promise<void> {
+  if (!feed.lastMessageId) return;
+  const targetChannelId = feed.lastMessageChannelId || feed.channelId;
+  const ch = resolveTargetChannel(client, feed.guildId, targetChannelId);
+  if (!ch) return;
+  try {
+    const msg = await ch.messages.fetch(feed.lastMessageId);
+    await msg.delete();
+  } catch {
+    // Message or channel was already deleted; clean up DB state regardless
+  }
+}
+
 async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, previewOnly = false): Promise<{ posted: number; error?: string }> {
   let feedUrl = feed.sourceId;
   if (feed.platform === 'youtube') {
@@ -173,9 +198,18 @@ async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, p
       embed.setImage(item.thumbnail);
     }
 
+    const lang = resolveStreamAlertsLang(client, feed.guildId, [feed.customMessage]);
     const fallbackMsg = isYt
-      ? `📺 **${feed.displayName}** uploaded a new video!`
-      : `📰 New update from **${feed.displayName}**!`;
+      ? (lang === 'ru'
+          ? `📺 **${feed.displayName}** опубликовал(а) новое видео!`
+          : lang === 'de'
+            ? `📺 **${feed.displayName}** hat ein neues Video hochgeladen!`
+            : `📺 **${feed.displayName}** uploaded a new video!`)
+      : (lang === 'ru'
+          ? `📰 Новая публикация от **${feed.displayName}**!`
+          : lang === 'de'
+            ? `📰 Neues Update von **${feed.displayName}**!`
+            : `📰 New update from **${feed.displayName}**!`);
 
     await ch.send({
       content: `${buildMentionText(feed, fallbackMsg)}${item.link ? `\n${item.link}` : ''}`,
@@ -201,6 +235,61 @@ function resolveTwitchCredentials(guildId: string): { clientId: string; clientSe
   };
 }
 
+export async function syncGuildTwitchFeedsWithMap(
+  client: Client,
+  guildId: string,
+  feeds: StreamFeedRecord[],
+  liveMap: Map<string, TwitchLiveStream>
+): Promise<void> {
+  const settings = getGuildSettings(guildId);
+  for (const feed of feeds) {
+    const stream = liveMap.get(feed.sourceId.toLowerCase());
+    if (!stream) {
+      if (settings.streamAlertsDeleteOnOffline && feed.lastMessageId) {
+        await deleteTrackedStreamMessage(client, feed);
+      }
+      updateStreamFeedState(feed.id, {
+        isLive: false,
+        lastError: null,
+        lastMessageId: null,
+        lastMessageChannelId: null,
+      });
+      continue;
+    }
+
+    const isNewLive = !feed.isLive || feed.lastItemId !== stream.id;
+    if (!isNewLive) {
+      updateStreamFeedState(feed.id, { isLive: true, lastError: null });
+      continue;
+    }
+
+    if (settings.streamAlertsDeleteOnOffline && feed.lastMessageId) {
+      await deleteTrackedStreamMessage(client, feed);
+    }
+
+    let postedMessageId: string | null = null;
+    let postedChannelId: string | null = null;
+    const ch = resolveTargetChannel(client, guildId, feed.channelId);
+    if (ch) {
+      const lang = resolveStreamAlertsLang(client, guildId, [feed.customMessage]);
+      const payload = buildTwitchLivePayload(feed, stream, lang, settings.streamAlertsDefaultImageUrl, false);
+      const sent = await ch.send(payload).catch(() => null);
+      if (sent) {
+        postedMessageId = sent.id;
+        postedChannelId = ch.id;
+      }
+    }
+
+    updateStreamFeedState(feed.id, {
+      isLive: true,
+      lastItemId: stream.id,
+      lastMessageId: postedMessageId,
+      lastMessageChannelId: postedChannelId,
+      lastError: null,
+    });
+  }
+}
+
 async function processGuildTwitchFeeds(client: Client, guildId: string, feeds: StreamFeedRecord[]): Promise<void> {
   if (feeds.length === 0) return;
   const { clientId, clientSecret } = resolveTwitchCredentials(guildId);
@@ -213,29 +302,7 @@ async function processGuildTwitchFeeds(client: Client, guildId: string, feeds: S
   }
 
   const liveMap = await fetchTwitchLiveStreams(clientId, clientSecret, feeds.map(f => f.sourceId));
-  for (const feed of feeds) {
-    const stream = liveMap.get(feed.sourceId.toLowerCase());
-    if (!stream) {
-      updateStreamFeedState(feed.id, { isLive: false, lastError: null });
-      continue;
-    }
-
-    const isNewLive = !feed.isLive || feed.lastItemId !== stream.id;
-    if (!isNewLive) {
-      updateStreamFeedState(feed.id, { isLive: true, lastError: null });
-      continue;
-    }
-
-    const ch = resolveTargetChannel(client, guildId, feed.channelId);
-    if (ch) {
-      const settings = getGuildSettings(guildId);
-      const lang = settings.language === 'ru' || settings.language === 'de' ? settings.language : 'en';
-      const payload = buildTwitchLivePayload(feed, stream, lang, settings.streamAlertsDefaultImageUrl, false);
-      await ch.send(payload).catch(() => {});
-    }
-
-    updateStreamFeedState(feed.id, { isLive: true, lastItemId: stream.id, lastError: null });
-  }
+  await syncGuildTwitchFeedsWithMap(client, guildId, feeds, liveMap);
 }
 
 export async function runStreamAlertsForGuild(client: Client, guildId: string): Promise<{ checked: number; errors: number }> {
@@ -286,7 +353,7 @@ export async function testSingleStreamFeed(
           return { ok: false, message: 'No target channel configured' };
         }
         const settings = getGuildSettings(feed.guildId);
-        const lang = settings.language === 'ru' || settings.language === 'de' ? settings.language : 'en';
+        const lang = resolveStreamAlertsLang(client, feed.guildId, [feed.customMessage]);
         const sampleStream: TwitchLiveStream = stream ?? {
           id: 'preview',
           userLogin: feed.sourceId,

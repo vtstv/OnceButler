@@ -26,8 +26,22 @@ import {
   getTicketById,
   type TicketRecord,
 } from '../database/repositories/ticketsRepo.js';
-import { getGuildSettings, isManager, updateGuildSettings } from '../database/repositories/settingsRepo.js';
-import { getLang } from '../birthdays/birthdayService.js';
+import { getGuildSettings, isManager, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
+import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
+
+export function resolveTicketsLang(settings: GuildSettings, guildPreferredLocale?: string | null): Locale {
+  return resolveModuleLocale({
+    moduleLocale: settings.ticketsLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale,
+    hintTexts: [
+      settings.ticketsPanelTitle,
+      settings.ticketsPanelDescription,
+      settings.ticketsWelcomeMessage,
+      settings.ticketsPanelButtonLabel,
+    ],
+  });
+}
 
 export function hasTicketStaffAccess(member: GuildMember, guildId: string): boolean {
   if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
@@ -53,9 +67,9 @@ function formatTicketChannelName(template: string | null | undefined, paddedNumb
   return cleaned || `ticket-${paddedNumber}`;
 }
 
-export function buildTicketPanelPayload(guildId: string) {
+export function buildTicketPanelPayload(guildId: string, guildPreferredLocale?: string | null) {
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveTicketsLang(settings, guildPreferredLocale);
 
   const defaultTitle = lang === 'ru' ? '🎫 Служба поддержки' : lang === 'de' ? '🎫 Support-Tickets' : '🎫 Support Tickets';
   const defaultDesc = lang === 'ru'
@@ -100,7 +114,7 @@ export async function publishTicketPanel(guild: Guild): Promise<{ ok: boolean; e
     return { ok: false, error: 'Configured ticket panel channel not found' };
   }
 
-  const payload = buildTicketPanelPayload(guild.id);
+  const payload = buildTicketPanelPayload(guild.id, guild.preferredLocale);
   let messageId = settings.ticketsPanelMessageId;
   if (messageId) {
     try {
@@ -123,9 +137,16 @@ export async function openTicketForUser(
   topic: string
 ): Promise<{ ok: true; ticket: TicketRecord } | { ok: false; error: string }> {
   const settings = getGuildSettings(guild.id);
-  const lang = getLang(settings.language);
+  const lang = resolveTicketsLang(settings, guild.preferredLocale);
   if (!settings.enableTickets) {
-    return { ok: false, error: lang === 'ru' ? 'Модуль тикетов отключён.' : 'Tickets module is disabled.' };
+    return {
+      ok: false,
+      error: lang === 'ru'
+        ? 'Модуль тикетов отключён.'
+        : lang === 'de'
+          ? 'Das Ticket-Modul ist deaktiviert.'
+          : 'Tickets module is disabled.',
+    };
   }
 
   const openCount = countOpenTicketsByUser(guild.id, creator.id);
@@ -134,7 +155,9 @@ export async function openTicketForUser(
       ok: false,
       error: lang === 'ru'
         ? `Достигнут лимит открытых тикетов (${settings.ticketsMaxOpenPerUser}).`
-        : `Open ticket limit reached (${settings.ticketsMaxOpenPerUser}).`,
+        : lang === 'de'
+          ? `Limit für offene Tickets erreicht (${settings.ticketsMaxOpenPerUser}).`
+          : `Open ticket limit reached (${settings.ticketsMaxOpenPerUser}).`,
     };
   }
 
@@ -212,15 +235,17 @@ export async function openTicketForUser(
   const welcomeTpl = settings.ticketsWelcomeMessage?.trim()
     || (lang === 'ru'
       ? 'Здравствуйте, {user}! Опишите вашу проблему максимально подробно — команда поддержки скоро ответит.'
-      : 'Hello {user}! Please describe your issue in detail — our support team will assist you shortly.');
+      : lang === 'de'
+        ? 'Hallo {user}! Bitte beschreibe dein Anliegen möglichst genau — unser Support-Team meldet sich gleich.'
+        : 'Hello {user}! Please describe your issue in detail — our support team will assist you shortly.');
 
   const embed = new EmbedBuilder()
     .setColor(0x22c55e)
     .setTitle(`🎫 Ticket #${padded}`)
     .setDescription(welcomeTpl.replace(/\{user\}/g, `<@${creator.id}>`))
     .addFields(
-      { name: lang === 'ru' ? 'Автор' : 'Creator', value: `<@${creator.id}>`, inline: true },
-      { name: lang === 'ru' ? 'Тема' : 'Topic', value: cleanTopic, inline: true }
+      { name: lang === 'ru' ? 'Автор' : lang === 'de' ? 'Ersteller' : 'Creator', value: `<@${creator.id}>`, inline: true },
+      { name: lang === 'ru' ? 'Тема' : lang === 'de' ? 'Thema' : 'Topic', value: cleanTopic, inline: true }
     )
     .setTimestamp();
 
@@ -228,12 +253,12 @@ export async function openTicketForUser(
     new ButtonBuilder()
       .setCustomId(`ticket_claim_${ticket.id}`)
       .setEmoji('🙋')
-      .setLabel(lang === 'ru' ? 'Взять в работу' : 'Claim')
+      .setLabel(lang === 'ru' ? 'Взять в работу' : lang === 'de' ? 'Übernehmen' : 'Claim')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId(`ticket_close_${ticket.id}`)
       .setEmoji('🔒')
-      .setLabel(lang === 'ru' ? 'Закрыть тикет' : 'Close Ticket')
+      .setLabel(lang === 'ru' ? 'Закрыть тикет' : lang === 'de' ? 'Ticket schließen' : 'Close Ticket')
       .setStyle(ButtonStyle.Danger)
   );
 
@@ -287,7 +312,7 @@ export async function closeTicketById(
   }
 
   const settings = getGuildSettings(guild.id);
-  const lang = getLang(settings.language);
+  const lang = resolveTicketsLang(settings, guild.preferredLocale);
   const channel = (guild.channels.cache.get(ticket.channelId) ?? await guild.channels.fetch(ticket.channelId).catch(() => null)) as TextChannel | ThreadChannel | null;
 
   let transcriptUrl: string | null = null;
@@ -352,11 +377,13 @@ export async function claimTicketById(
   const updated = claimTicketRecord(ticketId, staffUserId);
   const channel = guild.channels.cache.get(ticket.channelId) as TextChannel | ThreadChannel | undefined;
   if (channel && channel.isTextBased()) {
-    const lang = getLang(getGuildSettings(guild.id).language);
+    const lang = resolveTicketsLang(getGuildSettings(guild.id), guild.preferredLocale);
     await channel.send({
       content: lang === 'ru'
         ? `🙋 Тикет взят в работу: <@${staffUserId}>`
-        : `🙋 Ticket claimed by <@${staffUserId}>`,
+        : lang === 'de'
+          ? `🙋 Ticket übernommen von <@${staffUserId}>`
+          : `🙋 Ticket claimed by <@${staffUserId}>`,
     }).catch(() => {});
   }
   return updated;

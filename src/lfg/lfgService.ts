@@ -25,8 +25,21 @@ import {
   type LfgRoleKey,
   type LfgRolesConfig,
 } from '../database/repositories/lfgRepo.js';
-import { getGuildSettings } from '../database/repositories/settingsRepo.js';
-import { getLang } from '../birthdays/birthdayService.js';
+import { getGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
+import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
+
+export function resolveLfgLang(
+  settings: GuildSettings,
+  guildPreferredLocale?: string | null,
+  hintTexts: Array<string | null | undefined> = []
+): Locale {
+  return resolveModuleLocale({
+    moduleLocale: settings.lfgLanguage,
+    serverLocale: settings.language,
+    guildPreferredLocale,
+    hintTexts,
+  });
+}
 
 const ROLE_LABELS: Record<'en' | 'ru' | 'de', Record<LfgRoleKey, string>> = {
   en: { tank: '🛡️ Tank', healer: '💚 Healer', dps: '⚔️ DPS', flex: '🔄 Flex', member: '🎮 Squad' },
@@ -34,9 +47,9 @@ const ROLE_LABELS: Record<'en' | 'ru' | 'de', Record<LfgRoleKey, string>> = {
   de: { tank: '🛡️ Tank', healer: '💚 Heiler', dps: '⚔️ DPS', flex: '🔄 Flex', member: '🎮 Gruppe' },
 };
 
-export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord) {
+export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, guildPreferredLocale?: string | null) {
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveLfgLang(settings, guildPreferredLocale, [event.title, event.description]);
   const signups = getLfgSignups(event.id);
   const joined = signups.filter(s => s.status === 'joined');
   const standby = signups.filter(s => s.status === 'standby');
@@ -86,7 +99,9 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord) {
   } else {
     const title = lang === 'ru'
       ? `👥 Участники (${joined.length}/${event.maxSlots})`
-      : `👥 Roster (${joined.length}/${event.maxSlots})`;
+      : lang === 'de'
+        ? `👥 Teilnehmer (${joined.length}/${event.maxSlots})`
+        : `👥 Roster (${joined.length}/${event.maxSlots})`;
     embed.addFields({
       name: title,
       value: joined.length > 0 ? joined.map((s, i) => `${i + 1}. <@${s.userId}>`).join('\n') : '—',
@@ -96,7 +111,11 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord) {
 
   if (standby.length > 0) {
     embed.addFields({
-      name: lang === 'ru' ? `🕒 Запас (${standby.length})` : `🕒 Standby (${standby.length})`,
+      name: lang === 'ru'
+        ? `🕒 Запас (${standby.length})`
+        : lang === 'de'
+          ? `🕒 Reserve (${standby.length})`
+          : `🕒 Standby (${standby.length})`,
       value: standby.map((s, i) => `${i + 1}. <@${s.userId}>`).join('\n'),
       inline: false,
     });
@@ -194,7 +213,7 @@ export async function publishLfgEvent(
     upsertLfgSignup(event.id, input.creatorId, 'member', 'joined');
   }
 
-  const payload = buildLfgMessagePayload(guild.id, event);
+  const payload = buildLfgMessagePayload(guild.id, event, guild.preferredLocale);
   const ping = settings.lfgPingRoleId ? `<@&${settings.lfgPingRoleId}>` : undefined;
   const sent = await channel.send({ content: ping, ...payload });
   setLfgEventMessageId(event.id, sent.id);
@@ -211,7 +230,7 @@ export async function refreshLfgMessage(guild: Guild, eventId: number): Promise<
 
   try {
     const msg = await channel.messages.fetch(event.messageId);
-    await msg.edit(buildLfgMessagePayload(guild.id, event));
+    await msg.edit(buildLfgMessagePayload(guild.id, event, guild.preferredLocale));
   } catch (err) {
     console.error(`[LFG] Failed to refresh message for event ${eventId}:`, err);
   }
@@ -290,12 +309,14 @@ export async function processLfgRemindersTick(client: Client): Promise<void> {
     const channel = guild.channels.cache.get(event.channelId) as TextChannel | undefined;
     const signups = getLfgSignups(event.id).filter(s => s.status === 'joined');
     if (channel && channel.isTextBased() && signups.length > 0) {
-      const lang = getLang(settings.language);
+      const lang = resolveLfgLang(settings, guild.preferredLocale, [event.title, event.description]);
       const unix = Math.floor(event.startsAt / 1000);
       const mentions = signups.map(s => `<@${s.userId}>`).join(' ');
       const text = lang === 'ru'
         ? `⏰ Напоминание: сбор **${event.title}** начинается <t:${unix}:R>!`
-        : `⏰ Reminder: squad **${event.title}** starts <t:${unix}:R>!`;
+        : lang === 'de'
+          ? `⏰ Erinnerung: Gruppe **${event.title}** startet <t:${unix}:R>!`
+          : `⏰ Reminder: squad **${event.title}** starts <t:${unix}:R>!`;
       await channel.send({ content: `${mentions}\n${text}` }).catch(() => {});
     }
 

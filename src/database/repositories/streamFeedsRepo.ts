@@ -20,6 +20,8 @@ export interface StreamFeedRecord {
   customImageUrl: string | null;
   enabled: boolean;
   lastItemId: string | null;
+  lastMessageId: string | null;
+  lastMessageChannelId: string | null;
   isLive: boolean;
   lastCheckedAt: number | null;
   lastError: string | null;
@@ -40,6 +42,8 @@ function mapFeed(row: any): StreamFeedRecord {
     customImageUrl: row.custom_image_url ?? null,
     enabled: row.enabled === 1,
     lastItemId: row.last_item_id ?? null,
+    lastMessageId: row.last_message_id ?? null,
+    lastMessageChannelId: row.last_message_channel_id ?? null,
     isLive: row.is_live === 1,
     lastCheckedAt: row.last_checked_at ?? null,
     lastError: row.last_error ?? null,
@@ -130,16 +134,24 @@ export function updateStreamFeed(
 
 export function updateStreamFeedState(
   id: number,
-  state: { lastItemId?: string | null; isLive?: boolean; lastError?: string | null }
+  state: {
+    lastItemId?: string | null;
+    lastMessageId?: string | null;
+    lastMessageChannelId?: string | null;
+    isLive?: boolean;
+    lastError?: string | null;
+  }
 ): void {
   const current = getStreamFeedById(id);
   if (!current) return;
   getDb().prepare(`
     UPDATE stream_feeds
-    SET last_item_id = ?, is_live = ?, last_checked_at = ?, last_error = ?
+    SET last_item_id = ?, last_message_id = ?, last_message_channel_id = ?, is_live = ?, last_checked_at = ?, last_error = ?
     WHERE id = ?
   `).run(
     state.lastItemId !== undefined ? state.lastItemId : current.lastItemId,
+    state.lastMessageId !== undefined ? state.lastMessageId : current.lastMessageId,
+    state.lastMessageChannelId !== undefined ? state.lastMessageChannelId : current.lastMessageChannelId,
     (state.isLive !== undefined ? state.isLive : current.isLive) ? 1 : 0,
     Date.now(),
     state.lastError !== undefined ? state.lastError : null,

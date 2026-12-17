@@ -5,8 +5,7 @@
 import { ButtonInteraction, ChatInputCommandInteraction, EmbedBuilder, MessageFlags } from 'discord.js';
 import { getLfgEventById, listGuildLfgEvents, updateLfgEventStatus, type LfgRoleKey } from '../../database/repositories/lfgRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { getLang } from '../../birthdays/birthdayService.js';
-import { applyLfgSignupAction, publishLfgEvent, refreshLfgMessage } from '../../lfg/lfgService.js';
+import { applyLfgSignupAction, publishLfgEvent, refreshLfgMessage, resolveLfgLang } from '../../lfg/lfgService.js';
 import { hasAdminPermission } from './utils.js';
 
 export async function handleLfgCommand(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -17,7 +16,7 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
 
   const guildId = interaction.guild.id;
   const settings = getGuildSettings(guildId);
-  const lang = getLang(settings.language);
+  const lang = resolveLfgLang(settings, interaction.guild.preferredLocale);
   const sub = interaction.options.getSubcommand();
 
   if (!settings.enableLfg) {
@@ -109,7 +108,7 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
 export async function handleLfgButton(interaction: ButtonInteraction): Promise<void> {
   if (!interaction.guild) return;
   const guildId = interaction.guild.id;
-  const lang = getLang(getGuildSettings(guildId).language);
+  const lang = resolveLfgLang(getGuildSettings(guildId), interaction.guild.preferredLocale);
 
   if (interaction.customId.startsWith('lfg_join_')) {
     const parts = interaction.customId.split('_');

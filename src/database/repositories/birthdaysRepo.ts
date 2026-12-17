@@ -13,6 +13,7 @@ export interface GuildBirthdayRecord {
   zodiac: string;
   isPublic: boolean;
   lastCelebratedYear: number | null;
+  lastRemindedYear: number | null;
   activeRoleUntil: number | null;
   updatedAt: number;
 }
@@ -37,6 +38,7 @@ function mapBirthday(row: any): GuildBirthdayRecord {
     zodiac: row.zodiac,
     isPublic: row.is_public === 1,
     lastCelebratedYear: row.last_celebrated_year ?? null,
+    lastRemindedYear: row.last_reminded_year ?? null,
     activeRoleUntil: row.active_role_until ?? null,
     updatedAt: row.updated_at,
   };
@@ -122,6 +124,14 @@ export function markBirthdayCelebrated(guildId: string, userId: string, year: nu
     SET last_celebrated_year = ?, active_role_until = ?
     WHERE guild_id = ? AND user_id = ?
   `).run(year, roleUntil, guildId, userId);
+}
+
+export function markBirthdayReminded(guildId: string, userId: string, year: number): void {
+  getDb().prepare(`
+    UPDATE guild_birthdays
+    SET last_reminded_year = ?
+    WHERE guild_id = ? AND user_id = ?
+  `).run(year, guildId, userId);
 }
 
 export function getExpiredBirthdayRoles(nowMs: number): GuildBirthdayRecord[] {

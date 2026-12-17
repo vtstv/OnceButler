@@ -61,6 +61,48 @@ export function isValidLocale(locale: string): locale is Locale {
   return ['en', 'ru', 'de'].includes(locale);
 }
 
+export type ModuleLocaleSetting = 'auto' | Locale;
+
+export function normalizeModuleLocaleSetting(value: unknown): ModuleLocaleSetting {
+  return value === 'en' || value === 'ru' || value === 'de' ? value : 'auto';
+}
+
+export function detectTextLocale(texts: Array<string | null | undefined>): Locale | null {
+  const combined = texts.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).join(' ');
+  if (!combined) return null;
+  if (/[а-яёА-ЯЁ]/.test(combined)) return 'ru';
+  if (/[äöüßÄÖÜ]/.test(combined)) return 'de';
+  return null;
+}
+
+export function resolveModuleLocale(options: {
+  moduleLocale?: string | null;
+  serverLocale?: string | null;
+  guildPreferredLocale?: string | null;
+  hintTexts?: Array<string | null | undefined>;
+}): Locale {
+  if (options.moduleLocale && isValidLocale(options.moduleLocale)) {
+    return options.moduleLocale;
+  }
+
+  const serverLocale: Locale = options.serverLocale && isValidLocale(options.serverLocale)
+    ? options.serverLocale
+    : 'en';
+
+  if (serverLocale !== 'en') {
+    return serverLocale;
+  }
+
+  const textDetected = options.hintTexts ? detectTextLocale(options.hintTexts) : null;
+  if (textDetected) return textDetected;
+
+  const pref = (options.guildPreferredLocale ?? '').toLowerCase();
+  if (pref.startsWith('ru')) return 'ru';
+  if (pref.startsWith('de')) return 'de';
+
+  return serverLocale;
+}
+
 export function getLocaleName(locale: Locale): string {
   const names: Record<Locale, string> = {
     en: 'English',
