@@ -4,6 +4,7 @@
 
 import {
   ActionRowBuilder,
+  ButtonBuilder,
   ButtonInteraction,
   ChatInputCommandInteraction,
   EmbedBuilder,
@@ -22,6 +23,7 @@ import {
 } from '../../database/repositories/birthdaysRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import {
+  buildBirthdayVisibilityButtons,
   getLang,
   getZodiacDef,
   isValidCalendarDate,
@@ -162,23 +164,54 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
   const lang = getLang(settings.language);
 
   if (interaction.isButton()) {
-    if (interaction.customId === 'bday_toggle_vis') {
+    if (
+      interaction.customId === 'bday_toggle_vis' ||
+      interaction.customId === 'bday_vis_public' ||
+      interaction.customId === 'bday_vis_private'
+    ) {
       const existing = getBirthday(guildId, interaction.user.id);
       if (!existing) {
-        await interaction.reply({
-          content: lang === 'ru' ? 'Сначала выберите знак зодиака выше и введите дату.' : 'Select your zodiac sign above and enter your birthday first.',
-          flags: MessageFlags.Ephemeral,
-        });
+        const msg = lang === 'ru'
+          ? 'Сначала выберите знак зодиака выше и введите дату.'
+          : lang === 'de'
+            ? 'Wähle zuerst oben dein Sternzeichen aus und gib dein Datum ein.'
+            : 'Select your zodiac sign above and enter your birthday first.';
+        await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
         return;
       }
-      const updated = setBirthdayVisibility(guildId, interaction.user.id, !existing.isPublic);
+
+      const nextIsPublic =
+        interaction.customId === 'bday_vis_public'
+          ? true
+          : interaction.customId === 'bday_vis_private'
+            ? false
+            : !existing.isPublic;
+
+      const updated = setBirthdayVisibility(guildId, interaction.user.id, nextIsPublic);
       await refreshBirthdayCalendarMessage(interaction.guild);
-      await interaction.reply({
-        content: lang === 'ru'
-          ? `✅ Ваше имя в календаре теперь **${updated?.isPublic ? 'видимо' : 'скрыто'}**.`
-          : `✅ Your name in the calendar is now **${updated?.isPublic ? 'visible' : 'hidden'}**.`,
-        flags: MessageFlags.Ephemeral,
-      });
+
+      const statusText = lang === 'ru'
+        ? (updated?.isPublic ? 'видимо в списке' : 'скрыто (показывается только число)')
+        : lang === 'de'
+          ? (updated?.isPublic ? 'sichtbar' : 'versteckt (nur Anzahl)')
+          : (updated?.isPublic ? 'visible in the list' : 'hidden (count only)');
+
+      const replyContent = lang === 'ru'
+        ? `✅ Видимость обновлена: ваше имя теперь **${statusText}**.`
+        : lang === 'de'
+          ? `✅ Sichtbarkeit aktualisiert: Dein Name ist jetzt **${statusText}**.`
+          : `✅ Visibility updated: your name is now **${statusText}**.`;
+
+      const row = settings.birthdaysPrivacyMode === 'user_choice'
+        ? [new ActionRowBuilder<ButtonBuilder>().addComponents(...buildBirthdayVisibilityButtons(lang, updated?.isPublic ?? true))]
+        : [];
+
+      const isSharedPanel = interaction.message.id === settings.birthdaysPanelMessageId;
+      if (!isSharedPanel && interaction.customId !== 'bday_toggle_vis') {
+        await interaction.update({ content: replyContent, components: row });
+      } else {
+        await interaction.reply({ content: replyContent, components: row, flags: MessageFlags.Ephemeral });
+      }
       return;
     }
 
@@ -187,8 +220,8 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
       if (removed) await refreshBirthdayCalendarMessage(interaction.guild);
       await interaction.reply({
         content: removed
-          ? (lang === 'ru' ? '🗑️ Дата рождения удалена.' : '🗑️ Birthday removed.')
-          : (lang === 'ru' ? 'У вас нет сохранённой даты.' : 'You do not have a saved birthday.'),
+          ? (lang === 'ru' ? '🗑️ Дата рождения удалена.' : lang === 'de' ? '🗑️ Geburtstag entfernt.' : '🗑️ Birthday removed.')
+          : (lang === 'ru' ? 'У вас нет сохранённой даты.' : lang === 'de' ? 'Kein Geburtstag gespeichert.' : 'You do not have a saved birthday.'),
         flags: MessageFlags.Ephemeral,
       });
       return;
@@ -203,11 +236,23 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
         .setCustomId(`bday_modal_${signId}`)
         .setTitle(`${zDef.emoji} ${zDef.names[lang]} (${zDef.range})`.slice(0, 45));
 
+      const dateLabel = lang === 'ru'
+        ? 'Дата рождения (ДД.ММ или ДД.ММ.ГГГГ)'
+        : lang === 'de'
+          ? 'Geburtsdatum (TT.MM oder TT.MM.JJJJ)'
+          : 'Birthday (DD.MM or DD.MM.YYYY)';
+
+      const datePlaceholder = lang === 'ru'
+        ? '15.05 или 15.05.1998'
+        : lang === 'de'
+          ? '15.05 oder 15.05.1998'
+          : '15.05 or 15.05.1998';
+
       const dateInput = new TextInputBuilder()
         .setCustomId('bday_date')
-        .setLabel(lang === 'ru' ? 'Дата (ДД.ММ или ДД.ММ.ГГГГ)' : 'Date (DD.MM or DD.MM.YYYY)')
+        .setLabel(dateLabel)
         .setStyle(TextInputStyle.Short)
-        .setPlaceholder('15.05 or 15.05.1998')
+        .setPlaceholder(datePlaceholder)
         .setRequired(true)
         .setMaxLength(16);
 
@@ -217,18 +262,8 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
         dateInput.setValue(existing.year ? `${dd}.${mm}.${existing.year}` : `${dd}.${mm}`);
       }
 
-      const visInput = new TextInputBuilder()
-        .setCustomId('bday_visibility')
-        .setLabel(lang === 'ru' ? 'Видимость: public или private' : 'Visibility: public or private')
-        .setStyle(TextInputStyle.Short)
-        .setPlaceholder('public')
-        .setValue(existing ? (existing.isPublic ? 'public' : 'private') : 'public')
-        .setRequired(false)
-        .setMaxLength(16);
-
       modal.addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(dateInput),
-        new ActionRowBuilder<TextInputBuilder>().addComponents(visInput)
+        new ActionRowBuilder<TextInputBuilder>().addComponents(dateInput)
       );
 
       await interaction.showModal(modal);
@@ -238,37 +273,55 @@ export async function handleBirthdayInteraction(interaction: ButtonInteraction |
 
   if (interaction.isModalSubmit() && interaction.customId.startsWith('bday_modal_')) {
     const rawDate = interaction.fields.getTextInputValue('bday_date');
-    const rawVis = interaction.fields.getTextInputValue('bday_visibility').trim().toLowerCase();
     const parsed = parseBirthdayDateString(rawDate);
 
     if (!parsed) {
       await interaction.reply({
         content: lang === 'ru'
           ? '❌ Неверный формат даты. Введите `ДД.ММ` или `ДД.ММ.ГГГГ` (например, `15.05` или `15.05.1997`).'
-          : '❌ Invalid date format. Use `DD.MM` or `DD.MM.YYYY` (e.g. `15.05`).',
+          : lang === 'de'
+            ? '❌ Ungültiges Datum. Nutze `TT.MM` oder `TT.MM.JJJJ` (z. B. `15.05`).'
+            : '❌ Invalid date format. Use `DD.MM` or `DD.MM.YYYY` (e.g. `15.05`).',
         flags: MessageFlags.Ephemeral,
       });
       return;
     }
 
-    const isPublic = !['private', 'hidden', 'скрыто', 'нет', 'no', '0'].includes(rawVis);
+    const existing = getBirthday(guildId, interaction.user.id);
     const saved = upsertBirthday({
       guildId,
       userId: interaction.user.id,
       day: parsed.day,
       month: parsed.month,
       year: parsed.year,
-      isPublic,
+      isPublic: existing?.isPublic ?? true,
     });
     await refreshBirthdayCalendarMessage(interaction.guild);
 
     const zDef = getZodiacDef(saved.zodiac);
     const dd = String(saved.day).padStart(2, '0');
     const mm = String(saved.month).padStart(2, '0');
+    const dateStr = `${dd}.${mm}${saved.year ? `.${saved.year}` : ''}`;
+
+    const visLabel = lang === 'ru'
+      ? (saved.isPublic ? 'показывать имя' : 'скрыть имя (только число)')
+      : lang === 'de'
+        ? (saved.isPublic ? 'sichtbar' : 'versteckt')
+        : (saved.isPublic ? 'public (show name)' : 'hidden (count only)');
+
+    const content = lang === 'ru'
+      ? `🎂 Готово! Сохранено **${dateStr}** (${zDef.emoji} ${zDef.names.ru}).\nВидимость в списке: **${visLabel}** — переключите кнопками ниже при желании:`
+      : lang === 'de'
+        ? `🎂 Gespeichert: **${dateStr}** (${zDef.emoji} ${zDef.names.de}).\nSichtbarkeit: **${visLabel}**:`
+        : `🎂 Saved **${dateStr}** (${zDef.emoji} ${zDef.names[lang]}).\nCalendar visibility: **${visLabel}** — toggle below anytime:`;
+
+    const components = settings.birthdaysPrivacyMode === 'user_choice'
+      ? [new ActionRowBuilder<ButtonBuilder>().addComponents(...buildBirthdayVisibilityButtons(lang, saved.isPublic))]
+      : [];
+
     await interaction.reply({
-      content: lang === 'ru'
-        ? `🎂 Готово! Сохранено **${dd}.${mm}${saved.year ? `.${saved.year}` : ''}** (${zDef.emoji} ${zDef.names.ru}), видимость: **${saved.isPublic ? 'открытая' : 'скрытая'}**.`
-        : `🎂 Saved **${dd}.${mm}${saved.year ? `.${saved.year}` : ''}** (${zDef.emoji} ${zDef.names[lang]}), visibility: **${saved.isPublic ? 'public' : 'hidden'}**.`,
+      content,
+      components,
       flags: MessageFlags.Ephemeral,
     });
   }

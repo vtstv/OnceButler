@@ -106,30 +106,73 @@ function parseHexColor(raw: string | null | undefined, fallback: number): number
   return Number.parseInt(cleaned, 16);
 }
 
+export function formatPrivacyModeLabel(mode: 'visible' | 'anonymous' | 'user_choice', lang: 'en' | 'ru' | 'de'): string {
+  const labels = {
+    en: {
+      visible: 'Visible (dates + names)',
+      anonymous: 'Anonymous (dates + counts only)',
+      user_choice: 'User choice',
+    },
+    ru: {
+      visible: 'Открытый список (даты и имена)',
+      anonymous: 'Анонимный (только даты и счётчик)',
+      user_choice: 'На выбор участника',
+    },
+    de: {
+      visible: 'Sichtbar (Datum + Namen)',
+      anonymous: 'Anonym (nur Datum + Anzahl)',
+      user_choice: 'Nutzerwahl',
+    },
+  };
+  return labels[lang][mode] ?? labels[lang].user_choice;
+}
+
+export function buildBirthdayVisibilityButtons(
+  lang: 'en' | 'ru' | 'de',
+  activeIsPublic?: boolean
+): ButtonBuilder[] {
+  const labels = {
+    en: { pub: 'Show My Name', priv: 'Hide Name (Count Only)' },
+    ru: { pub: 'Показывать имя', priv: 'Скрыть имя (только число)' },
+    de: { pub: 'Namen zeigen', priv: 'Namen verbergen' },
+  }[lang];
+
+  return [
+    new ButtonBuilder()
+      .setCustomId('bday_vis_public')
+      .setEmoji('👁️')
+      .setLabel(labels.pub)
+      .setStyle(activeIsPublic === true ? ButtonStyle.Success : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('bday_vis_private')
+      .setEmoji('🙈')
+      .setLabel(labels.priv)
+      .setStyle(activeIsPublic === false ? ButtonStyle.Primary : ButtonStyle.Secondary),
+  ];
+}
+
 export function buildZodiacPanelPayload(guildId: string) {
   const settings = getGuildSettings(guildId);
   const lang = getLang(settings.language);
+  const privacyText = formatPrivacyModeLabel(settings.birthdaysPrivacyMode, lang);
 
   const copy = {
     en: {
       title: '🎂 Server Birthdays & Zodiac Portal',
-      desc: 'Click your zodiac sign below to enter your exact birthday (`DD.MM` or `DD.MM.YYYY`). You can also manage visibility in the server birthday calendar.',
-      privacy: `Calendar Privacy Mode: **${settings.birthdaysPrivacyMode}**`,
-      toggleVis: 'Hide / Show My Name',
+      desc: 'Click your zodiac sign below to enter your exact birthday (`DD.MM` or `DD.MM.YYYY`). Use the buttons below to show or hide your name in the list.',
+      privacy: `Calendar Privacy Mode: **${privacyText}**`,
       remove: 'Remove My Birthday',
     },
     ru: {
       title: '🎂 Дни рождения сервера и Знаки зодиака',
-      desc: 'Нажмите на свой знак зодиака ниже, чтобы указать точную дату рождения (`ДД.ММ` или `ДД.ММ.ГГГГ`). В любой момент можно скрыть или удалить свою дату.',
-      privacy: `Режим списка: **${settings.birthdaysPrivacyMode === 'anonymous' ? 'Только даты и счётчик (анонимно)' : settings.birthdaysPrivacyMode === 'visible' ? 'Открытый список (даты и имена)' : 'На выбор участника'}**`,
-      toggleVis: 'Скрыть / Показать имя',
+      desc: 'Нажмите на свой знак зодиака ниже, чтобы указать точную дату рождения (`ДД.ММ` или `ДД.ММ.ГГГГ`). Видимость имени переключается кнопками ниже.',
+      privacy: `Режим списка: **${privacyText}**`,
       remove: 'Удалить мою дату',
     },
     de: {
       title: '🎂 Server-Geburtstage & Sternzeichen',
       desc: 'Klicke unten auf dein Sternzeichen, um dein genaues Geburtsdatum (`TT.MM` oder `TT.MM.JJJJ`) einzutragen.',
-      privacy: `Kalender-Modus: **${settings.birthdaysPrivacyMode}**`,
-      toggleVis: 'Namen verbergen / zeigen',
+      privacy: `Kalender-Modus: **${privacyText}**`,
       remove: 'Geburtstag entfernen',
     },
   }[lang];
@@ -154,12 +197,11 @@ export function buildZodiacPanelPayload(guildId: string) {
     rows.push(row);
   }
 
-  const controlsRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId('bday_toggle_vis')
-      .setEmoji('🙈')
-      .setLabel(copy.toggleVis)
-      .setStyle(ButtonStyle.Primary),
+  const controlsRow = new ActionRowBuilder<ButtonBuilder>();
+  if (settings.birthdaysPrivacyMode === 'user_choice') {
+    controlsRow.addComponents(...buildBirthdayVisibilityButtons(lang));
+  }
+  controlsRow.addComponents(
     new ButtonBuilder()
       .setCustomId('bday_remove')
       .setEmoji('🗑️')
@@ -206,9 +248,12 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
     byMonth.set(entry.month, list);
   }
 
+  const modeLabel = formatPrivacyModeLabel(settings.birthdaysPrivacyMode, lang);
   const footerLabel = lang === 'ru'
-    ? `Всего записей: ${entries.length} • Режим: ${settings.birthdaysPrivacyMode}`
-    : `Total entries: ${entries.length} • Mode: ${settings.birthdaysPrivacyMode}`;
+    ? `Всего записей: ${entries.length} • ${modeLabel}`
+    : lang === 'de'
+      ? `Einträge: ${entries.length} • ${modeLabel}`
+      : `Total entries: ${entries.length} • ${modeLabel}`;
   embed.setFooter({ text: footerLabel });
 
   for (let m = 1; m <= 12; m++) {
@@ -250,7 +295,9 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
         parts.push(
           lang === 'ru'
             ? (visibleMentions.length > 0 ? `+ ещё ${hiddenCount} (скрыто)` : `🎂 **${hiddenCount}** (скрыто)`)
-            : (visibleMentions.length > 0 ? `+ ${hiddenCount} hidden` : `🎂 **${hiddenCount}** (hidden)`)
+            : lang === 'de'
+              ? (visibleMentions.length > 0 ? `+ ${hiddenCount} versteckt` : `🎂 **${hiddenCount}** (versteckt)`)
+              : (visibleMentions.length > 0 ? `+ ${hiddenCount} hidden` : `🎂 **${hiddenCount}** (hidden)`)
         );
       }
       lines.push(`**${dd}.${mm}** — ${parts.join(' ')}`);
