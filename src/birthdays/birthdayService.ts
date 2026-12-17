@@ -310,9 +310,10 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
     for (const [day, dayEntries] of Array.from(byDay.entries()).sort((a, b) => a[0] - b[0])) {
       const dd = String(day).padStart(2, '0');
       const mm = String(m).padStart(2, '0');
+      const dateTag = `\`${dd}.${mm}\``;
       if (settings.birthdaysPrivacyMode === 'anonymous') {
         const label = lang === 'ru' ? 'чел.' : lang === 'de' ? 'Pers.' : '';
-        lines.push(`**${dd}.${mm}** — 🎂 **${dayEntries.length}** ${label}`.trim());
+        lines.push(`${dateTag} — 🎂 **${dayEntries.length}** ${label}`.trim());
         continue;
       }
 
@@ -327,9 +328,9 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
         }
       }
 
-      const indent = '\u2003\u2003\u2003\u2003\u2003';
+      const indent = '\u2003\u2003\u2003\u2003';
       visibleMentions.forEach((mention, idx) => {
-        lines.push(idx === 0 ? `**${dd}.${mm}** — ${mention}` : `${indent}${mention}`);
+        lines.push(idx === 0 ? `${dateTag} — ${mention}` : `${indent}${mention}`);
       });
 
       if (hiddenCount > 0) {
@@ -338,7 +339,7 @@ export function buildBirthdayCalendarEmbed(guild: Guild): EmbedBuilder {
           : lang === 'de'
             ? (visibleMentions.length > 0 ? `+ ${hiddenCount} versteckt` : `🎂 **${hiddenCount}** (versteckt)`)
             : (visibleMentions.length > 0 ? `+ ${hiddenCount} hidden` : `🎂 **${hiddenCount}** (hidden)`);
-        lines.push(visibleMentions.length > 0 ? `${indent}${hiddenLabel}` : `**${dd}.${mm}** — ${hiddenLabel}`);
+        lines.push(visibleMentions.length > 0 ? `${indent}${hiddenLabel}` : `${dateTag} — ${hiddenLabel}`);
       }
     }
 
