@@ -25,8 +25,10 @@ export {
   processTwitchDropsTick,
   filterCampaignsForGame,
   buildGameEmbed,
+  buildGameEmbeds,
   buildCampaignEmbed,
   testTwitchDropsForGuild,
+  type TwitchDropsTestGameResult,
 } from './twitchDropsService.js';
 
 // Type exports

@@ -15,6 +15,7 @@ import {
 } from '../database/repositories/guildTwitchDropsGamesRepo.js';
 
 let initialized = false;
+let tickInFlight = false;
 const lastGuildCheckMap = new Map<string, number>();
 
 /**
@@ -32,41 +33,47 @@ export function initTwitchDrops(): void {
  */
 export async function processTwitchDropsTick(client: Client): Promise<void> {
   initTwitchDrops();
+  if (tickInFlight) return;
+  tickInFlight = true;
   const now = Date.now();
 
-  for (const guild of client.guilds.cache.values()) {
-    const settings = getGuildSettings(guild.id);
-    if (!settings.enableTwitchDrops || !settings.twitchDropsApiUrl || !settings.twitchDropsApiKey) {
-      continue;
-    }
+  try {
+    for (const guild of client.guilds.cache.values()) {
+      const settings = getGuildSettings(guild.id);
+      if (!settings.enableTwitchDrops || !settings.twitchDropsApiUrl || !settings.twitchDropsApiKey) {
+        continue;
+      }
 
-    const intervalMs = Math.max(5, settings.twitchDropsCheckInterval || 60) * 60_000;
-    const lastCheck = lastGuildCheckMap.get(guild.id) ?? 0;
-    if (now - lastCheck < intervalMs) {
-      continue;
-    }
+      const intervalMs = Math.max(5, settings.twitchDropsCheckInterval || 60) * 60_000;
+      const lastCheck = lastGuildCheckMap.get(guild.id) ?? 0;
+      if (now - lastCheck < intervalMs) {
+        continue;
+      }
 
-    lastGuildCheckMap.set(guild.id, now);
-    const games = getEffectiveGuildTwitchDropsGames(guild.id);
-    if (games.length === 0) {
-      continue;
-    }
+      lastGuildCheckMap.set(guild.id, now);
+      const games = getEffectiveGuildTwitchDropsGames(guild.id);
+      if (games.length === 0) {
+        continue;
+      }
 
-    try {
-      await processDropsForGuild(client, {
-        guildId: guild.id,
-        defaultChannelId: settings.twitchDropsChannelId,
-        customized: settings.twitchDropsCustomized || getGuildTwitchDropsGames(guild.id).length > 0,
-        games,
-        config: {
-          apiUrl: settings.twitchDropsApiUrl,
-          apiKey: settings.twitchDropsApiKey,
-          checkIntervalMinutes: settings.twitchDropsCheckInterval,
-        },
-      });
-    } catch (error) {
-      console.error(`[TWITCH DROPS] Error processing guild ${guild.id}:`, error);
+      try {
+        await processDropsForGuild(client, {
+          guildId: guild.id,
+          defaultChannelId: settings.twitchDropsChannelId,
+          customized: settings.twitchDropsCustomized || getGuildTwitchDropsGames(guild.id).length > 0,
+          games,
+          config: {
+            apiUrl: settings.twitchDropsApiUrl,
+            apiKey: settings.twitchDropsApiKey,
+            checkIntervalMinutes: settings.twitchDropsCheckInterval,
+          },
+        });
+      } catch (error) {
+        console.error(`[TWITCH DROPS] Error processing guild ${guild.id}:`, error);
+      }
     }
+  } finally {
+    tickInFlight = false;
   }
 }
 
@@ -205,8 +212,10 @@ async function postCampaignGroups(
 
   const grouped = groupCampaignsByDisplayName(newCampaigns, fallbackGameName);
   for (const group of grouped) {
-    const embed = buildGameEmbed(group.gameName, group.campaigns);
-    await channel.send({ embeds: [embed] });
+    const embeds = buildGameEmbeds(group.gameName, group.campaigns);
+    for (let i = 0; i < embeds.length; i += 10) {
+      await channel.send({ embeds: embeds.slice(i, i + 10) });
+    }
 
     for (const campaign of group.campaigns) {
       markCampaignPosted(campaign.id, guildId, channelId, campaign.name, group.gameName);
@@ -266,6 +275,9 @@ async function processDropsForGuild(
         }
       } else {
         console.log(`[TWITCH DROPS] Failed fetching "${game.gameName}" for guild ${guildId}: ${res.message}`);
+        if (res.status === 401 || res.status === undefined) {
+          break;
+        }
         continue;
       }
 
@@ -293,6 +305,9 @@ export interface TwitchDropsTestGameResult {
     endAt: string;
     dropsCount: number;
   }>;
+  previewSent?: boolean;
+  previewChannelId?: string | null;
+  previewError?: string;
   error?: string;
 }
 
@@ -319,13 +334,14 @@ export async function testTwitchDropsForGuild(
     checkIntervalMinutes: settings.twitchDropsCheckInterval,
   };
 
+  const allConfiguredGames = getGuildTwitchDropsGames(guildId);
   const configuredGames = getEffectiveGuildTwitchDropsGames(guildId);
   const requestedName = options.gameName?.trim();
   const matchedConfigured = requestedName
-    ? configuredGames.find(g => g.gameName.trim().toLowerCase() === requestedName.toLowerCase())
+    ? allConfiguredGames.find(g => g.gameName.trim().toLowerCase() === requestedName.toLowerCase())
     : undefined;
   const targetGames: Array<{ gameName: string; channelId: string | null }> = requestedName
-    ? [{ gameName: requestedName, channelId: matchedConfigured?.channelId ?? settings.twitchDropsChannelId }]
+    ? [{ gameName: requestedName, channelId: matchedConfigured?.channelId || settings.twitchDropsChannelId }]
     : configuredGames.length > 0
       ? configuredGames
       : [{ gameName: DEFAULT_TWITCH_DROPS_GAME, channelId: settings.twitchDropsChannelId }];
@@ -333,26 +349,42 @@ export async function testTwitchDropsForGuild(
   const results: TwitchDropsTestGameResult[] = [];
   let anySuccess = false;
   let totalCampaigns = 0;
+  let allDropsFallback: TwitchDropsAPIResponse | null | undefined;
 
   for (const target of targetGames) {
     const res = await fetchDropsForGameDetailed(config, target.gameName);
-    if (!res.ok) {
+    let rawCampaigns: TwitchDropsCampaign[] | null = null;
+    let fallbackGameName = target.gameName;
+
+    if (res.ok) {
+      rawCampaigns = res.data.campaigns;
+      fallbackGameName = res.data.gameName || target.gameName;
+    } else if (res.status === 404) {
+      if (allDropsFallback === undefined) {
+        allDropsFallback = await fetchAllDrops(config);
+      }
+      if (allDropsFallback?.success) {
+        rawCampaigns = allDropsFallback.games.flatMap(g => g.campaigns);
+      }
+    }
+
+    if (rawCampaigns === null) {
       results.push({
         gameName: target.gameName,
         hasDrops: false,
         campaignsCount: 0,
         campaigns: [],
-        error: res.message,
+        error: res.ok ? 'Unknown error' : res.message,
       });
       continue;
     }
 
     anySuccess = true;
-    const filtered = filterCampaignsForGame(res.data.campaigns, target.gameName);
+    const filtered = filterCampaignsForGame(rawCampaigns, target.gameName);
     totalCampaigns += filtered.length;
 
-    const resolvedName = filtered[0]?.game?.displayName || res.data.gameName || target.gameName;
-    results.push({
+    const resolvedName = filtered[0]?.game?.displayName || fallbackGameName;
+    const gameResult: TwitchDropsTestGameResult = {
       gameName: target.gameName,
       resolvedGameName: resolvedName,
       hasDrops: filtered.length > 0,
@@ -365,16 +397,40 @@ export async function testTwitchDropsForGuild(
         endAt: c.endAt,
         dropsCount: c.timeBasedDrops?.length ?? 0,
       })),
-    });
+    };
 
-    if (options.sendPreview && filtered.length > 0 && target.channelId) {
-      const ch = await client.channels.fetch(target.channelId).catch(() => null) as TextChannel | null;
-      if (ch && ch.isTextBased()) {
-        const embed = buildGameEmbed(resolvedName, filtered);
-        embed.setFooter({ text: '🧪 Twitch Drops Preview Test' });
-        await ch.send({ embeds: [embed] }).catch(() => {});
+    if (options.sendPreview) {
+      if (filtered.length === 0) {
+        gameResult.previewSent = false;
+        gameResult.previewChannelId = target.channelId;
+      } else if (!target.channelId) {
+        gameResult.previewSent = false;
+        gameResult.previewChannelId = null;
+        gameResult.previewError = 'No target channel configured for this game or server.';
+      } else {
+        const ch = await client.channels.fetch(target.channelId).catch(() => null) as TextChannel | null;
+        if (!ch || !ch.isTextBased()) {
+          gameResult.previewSent = false;
+          gameResult.previewChannelId = target.channelId;
+          gameResult.previewError = `Channel ${target.channelId} not found or is not a text channel.`;
+        } else {
+          try {
+            const embeds = buildGameEmbeds(resolvedName, filtered, '🧪 Twitch Drops Preview Test');
+            for (let i = 0; i < embeds.length; i += 10) {
+              await ch.send({ embeds: embeds.slice(i, i + 10) });
+            }
+            gameResult.previewSent = true;
+            gameResult.previewChannelId = target.channelId;
+          } catch (err) {
+            gameResult.previewSent = false;
+            gameResult.previewChannelId = target.channelId;
+            gameResult.previewError = err instanceof Error ? err.message : 'Failed to send preview embed.';
+          }
+        }
       }
     }
+
+    results.push(gameResult);
   }
 
   if (!anySuccess) {
@@ -404,29 +460,81 @@ function filterNewCampaigns(
   return campaigns.filter(campaign => !isCampaignPosted(campaign.id, guildId, channelId));
 }
 
-/**
- * Build Discord embed for a game's campaigns
- */
-export function buildGameEmbed(gameName: string, campaigns: TwitchDropsCampaign[]): EmbedBuilder {
-  const capped = campaigns.slice(0, 25);
-  const embed = new EmbedBuilder()
-    .setColor(0x9146FF) // Twitch purple
-    .setTitle(`🎮 New Twitch Drops: ${gameName}`)
-    .setDescription(`${campaigns.length} active campaign(s) available!`)
-    .setTimestamp()
-    .setFooter({ text: 'Twitch Drops Notifier' });
+const MAX_EMBED_FIELDS = 25;
+const MAX_EMBED_CHARS = 5500;
 
-  for (const campaign of capped) {
-    const rawValue = buildCampaignFieldValue(campaign);
-    const fieldValue = rawValue.length > 1024 ? `${rawValue.slice(0, 1021)}...` : rawValue;
-    embed.addFields({
-      name: (campaign.name || 'Campaign').slice(0, 256),
-      value: fieldValue || 'Details unavailable',
-      inline: false,
-    });
+/**
+ * Build one or more Discord embeds for a game's campaigns, staying safely within
+ * Discord's 25-field and 6000-character limits per embed.
+ */
+export function buildGameEmbeds(
+  gameName: string,
+  campaigns: TwitchDropsCampaign[],
+  footerText = 'Twitch Drops Notifier'
+): EmbedBuilder[] {
+  const safeGameName = (gameName || 'Twitch Drops').slice(0, 200);
+  const totalCount = campaigns.length;
+
+  const createShell = (partIndex: number): { embed: EmbedBuilder; baseLen: number } => {
+    const title = partIndex === 0
+      ? `🎮 New Twitch Drops: ${safeGameName}`
+      : `🎮 New Twitch Drops: ${safeGameName} (cont.)`;
+    const description = partIndex === 0
+      ? `${totalCount} active campaign(s) available!`
+      : `Continued (${totalCount} total active campaign(s))`;
+    const embed = new EmbedBuilder()
+      .setColor(0x9146FF) // Twitch purple
+      .setTitle(title.slice(0, 256))
+      .setDescription(description)
+      .setTimestamp()
+      .setFooter({ text: footerText.slice(0, 2048) });
+    const baseLen = title.length + description.length + footerText.length + 32;
+    return { embed, baseLen };
+  };
+
+  if (campaigns.length === 0) {
+    return [createShell(0).embed];
   }
 
-  return embed;
+  const embeds: EmbedBuilder[] = [];
+  let current = createShell(0);
+  let currentChars = current.baseLen;
+  let currentFields = 0;
+
+  for (const campaign of campaigns) {
+    const fieldName = (campaign.name || 'Campaign').slice(0, 256);
+    const rawValue = buildCampaignFieldValue(campaign);
+    const fieldValue = (rawValue.length > 1024 ? `${rawValue.slice(0, 1021)}...` : rawValue) || 'Details unavailable';
+    const fieldLen = fieldName.length + fieldValue.length;
+
+    if (
+      currentFields > 0 &&
+      (currentFields >= MAX_EMBED_FIELDS || currentChars + fieldLen > MAX_EMBED_CHARS)
+    ) {
+      embeds.push(current.embed);
+      current = createShell(embeds.length);
+      currentChars = current.baseLen;
+      currentFields = 0;
+    }
+
+    current.embed.addFields({
+      name: fieldName,
+      value: fieldValue,
+      inline: false,
+    });
+    currentChars += fieldLen;
+    currentFields++;
+  }
+
+  embeds.push(current.embed);
+  return embeds;
+}
+
+/**
+ * Build Discord embed for a game's campaigns (returns first embed for compatibility)
+ */
+export function buildGameEmbed(gameName: string, campaigns: TwitchDropsCampaign[]): EmbedBuilder {
+  return buildGameEmbeds(gameName, campaigns)[0];
 }
 
 /**
@@ -435,8 +543,8 @@ export function buildGameEmbed(gameName: string, campaigns: TwitchDropsCampaign[
 export function buildCampaignEmbed(gameName: string, campaign: TwitchDropsCampaign): EmbedBuilder {
   const embed = new EmbedBuilder()
     .setColor(0x9146FF) // Twitch purple
-    .setTitle(`🎮 ${gameName} - Active Drops`)
-    .setDescription(campaign.name)
+    .setTitle(`🎮 ${gameName} - Active Drops`.slice(0, 256))
+    .setDescription((campaign.name || 'Campaign').slice(0, 4096))
     .setTimestamp()
     .setFooter({ text: 'Twitch Drops Notifier' });
 
@@ -457,24 +565,29 @@ export function buildCampaignEmbed(gameName: string, campaign: TwitchDropsCampai
 function buildCampaignFieldValue(campaign: TwitchDropsCampaign): string {
   const lines: string[] = [];
 
-  lines.push(`Status: ${campaign.status}`);
+  lines.push(`Status: ${campaign.status || 'ACTIVE'}`);
 
-  const startDate = new Date(campaign.startAt);
-  const endDate = new Date(campaign.endAt);
-  const formatDate = (date: Date) => {
+  const formatDate = (raw: string | undefined) => {
+    if (!raw) return 'Unknown';
+    const date = new Date(raw);
+    if (Number.isNaN(date.getTime())) return 'Unknown';
     const day = String(date.getDate()).padStart(2, '0');
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const year = date.getFullYear();
     return `${day}/${month}/${year}`;
   };
-  lines.push(`Period: ${formatDate(startDate)} - ${formatDate(endDate)}`);
+  lines.push(`Period: ${formatDate(campaign.startAt)} - ${formatDate(campaign.endAt)}`);
 
   if (campaign.timeBasedDrops && campaign.timeBasedDrops.length > 0) {
     lines.push('Drops:');
 
     for (const drop of campaign.timeBasedDrops) {
-      const rewards = drop.benefitEdges.map(edge => edge.benefit.name).join(', ');
-      lines.push(`⏱️ ${rewards} - Watch ${drop.requiredMinutesWatched} minutes`);
+      const rewards = (drop.benefitEdges ?? [])
+        .map(edge => edge?.benefit?.name)
+        .filter((n): n is string => Boolean(n && n.trim()))
+        .join(', ') || drop.name || 'Reward';
+      const minutes = typeof drop.requiredMinutesWatched === 'number' ? drop.requiredMinutesWatched : 0;
+      lines.push(`⏱️ ${rewards} - Watch ${minutes} minutes`);
     }
   }
 

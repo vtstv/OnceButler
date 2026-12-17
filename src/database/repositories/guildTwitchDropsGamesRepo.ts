@@ -61,6 +61,26 @@ export function getActiveGuildTwitchDropsGames(guildId: string): GuildTwitchDrop
   return getGuildTwitchDropsGames(guildId).filter(g => g.isActive);
 }
 
+/**
+ * Materializes the legacy default 'Once Human' entry into guild_twitch_drops_games
+ * for guilds that already had Twitch Drops enabled before customizing games,
+ * so viewing or adding another game never silently drops Once Human monitoring.
+ */
+export function ensureDefaultTwitchDropsGameMaterialized(guildId: string): void {
+  const settings = getGuildSettings(guildId);
+  if (settings.twitchDropsCustomized) return;
+  if (!settings.enableTwitchDrops || !settings.twitchDropsChannelId) return;
+
+  const existing = getGuildTwitchDropsGames(guildId);
+  if (existing.length > 0) return;
+
+  const db = getDb();
+  db.prepare(`
+    INSERT OR IGNORE INTO guild_twitch_drops_games (guild_id, game_name, channel_id, is_active, created_at)
+    VALUES (?, ?, NULL, 1, ?)
+  `).run(guildId, DEFAULT_TWITCH_DROPS_GAME, Date.now());
+}
+
 export function addGuildTwitchDropsGame(
   guildId: string,
   gameName: string,
@@ -69,6 +89,10 @@ export function addGuildTwitchDropsGame(
   const trimmedName = gameName.trim();
   const db = getDb();
   const now = Date.now();
+
+  if (trimmedName.toLowerCase() !== DEFAULT_TWITCH_DROPS_GAME.toLowerCase()) {
+    ensureDefaultTwitchDropsGameMaterialized(guildId);
+  }
 
   db.prepare(`
     INSERT INTO guild_twitch_drops_games (guild_id, game_name, channel_id, is_active, created_at)

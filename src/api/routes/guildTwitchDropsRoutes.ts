@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import {
   addGuildTwitchDropsGame,
+  ensureDefaultTwitchDropsGameMaterialized,
   getGuildTwitchDropsGameById,
   getGuildTwitchDropsGames,
   removeGuildTwitchDropsGame,
@@ -43,6 +44,7 @@ export function registerGuildTwitchDropsRoutes(
 
   app.get('/api/v1/guilds/:guildId/twitch-drops/games', { preHandler: managerGuard }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
+    ensureDefaultTwitchDropsGameMaterialized(guildId);
     return sendOk(reply, { games: getGuildTwitchDropsGames(guildId) });
   });
 

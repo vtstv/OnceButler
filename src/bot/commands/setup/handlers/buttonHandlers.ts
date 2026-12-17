@@ -876,8 +876,9 @@ async function handleTwitchDropsTest(
       return { shouldReturn: true };
     }
 
-    const foundByGame: Array<{ gameName: string; campaigns: any[] }> = [];
+    const foundByGame: Array<{ gameName: string; campaigns: any[]; error?: string }> = [];
     let anySuccess = false;
+    let saw404 = false;
 
     for (const gameName of gamesToCheck) {
       const res = await fetchDropsForGameDetailed(config, gameName);
@@ -888,22 +889,38 @@ async function handleTwitchDropsTest(
           gameName: filtered[0]?.game?.displayName || res.data.gameName || gameName,
           campaigns: filtered,
         });
+      } else if (res.status === 404) {
+        saw404 = true;
+      } else {
+        foundByGame.push({ gameName, campaigns: [], error: res.message });
       }
     }
 
-    if (!anySuccess) {
+    if (!anySuccess && saw404) {
       const fallback = await fetchAllDrops(config);
       if (!fallback || !fallback.success) {
         await i.editReply({ content: '❌ Failed to connect to API. Check your API URL and key.' });
         return { shouldReturn: true };
       }
-      for (const g of fallback.games) {
-        foundByGame.push({ gameName: g.gameName, campaigns: g.campaigns });
+      anySuccess = true;
+      const allCampaigns = fallback.games.flatMap(g => g.campaigns);
+      for (const gameName of gamesToCheck) {
+        const filtered = filterCampaignsForGame(allCampaigns, gameName);
+        foundByGame.push({
+          gameName: filtered[0]?.game?.displayName || gameName,
+          campaigns: filtered,
+        });
       }
+    } else if (!anySuccess) {
+      const firstErr = foundByGame.find(g => g.error)?.error || 'Check your API URL and key.';
+      await i.editReply({ content: `❌ Failed to connect to API: ${firstErr}` });
+      return { shouldReturn: true };
     }
     
     const totalCampaigns = foundByGame.reduce((sum, game) => sum + game.campaigns.length, 0);
-    const gamesList = foundByGame.map(game => `• ${game.gameName}: ${game.campaigns.length} campaign(s)`).join('\n');
+    const gamesList = foundByGame
+      .map(game => game.error ? `• ${game.gameName}: ❌ ${game.error}` : `• ${game.gameName}: ${game.campaigns.length} campaign(s)`)
+      .join('\n');
     
     await i.editReply({ 
       content: `✅ **API Connection Successful!**\n\n**Monitored Games:** ${foundByGame.length}\n**Active Campaigns:** ${totalCampaigns}\n\n${gamesList || 'No campaigns found'}` 

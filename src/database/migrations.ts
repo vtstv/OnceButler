@@ -892,7 +892,7 @@ export function runMigrations(): void {
   try {
     db.exec(`
       INSERT OR IGNORE INTO guild_twitch_drops_games (guild_id, game_name, channel_id, is_active, created_at)
-      SELECT guildId, 'Once Human', twitchDropsChannelId, 1, strftime('%s', 'now') * 1000
+      SELECT guildId, 'Once Human', NULL, 1, strftime('%s', 'now') * 1000
       FROM guild_settings
       WHERE enableTwitchDrops = 1 AND twitchDropsChannelId IS NOT NULL;
     `);

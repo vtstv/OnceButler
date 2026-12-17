@@ -11,8 +11,9 @@ let db: Database.Database | null = null;
 
 export function getDb(): Database.Database {
   if (!db) {
-    ensureDir(env.dataPath);
-    const dbPath = join(env.dataPath, 'bot.db');
+    const dataPath = process.env.DATA_PATH || env.dataPath;
+    ensureDir(dataPath);
+    const dbPath = join(dataPath, 'bot.db');
     db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
   }
