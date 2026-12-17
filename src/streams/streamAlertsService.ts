@@ -19,6 +19,7 @@ import {
   parseRssOrAtomItems,
   resolveYouTubeChannelFeedUrl,
   safeFetchText,
+  type TwitchLiveStream,
 } from './feedParser.js';
 
 const lastGuildCheckMap = new Map<string, number>();
@@ -33,12 +34,90 @@ function resolveTargetChannel(client: Client, guildId: string, overrideChannelId
   return ch && ch.isTextBased() ? ch : null;
 }
 
-function buildMentionText(feed: StreamFeedRecord, fallback: string): string {
+function buildMentionText(
+  feed: StreamFeedRecord,
+  fallback: string,
+  extra?: { title?: string; game?: string; url?: string }
+): string {
   const roleMention = feed.mentionRoleId ? `<@&${feed.mentionRoleId}> ` : '';
   const body = (feed.customMessage?.trim() || fallback)
     .replace(/\{name\}/g, feed.displayName)
-    .replace(/\{platform\}/g, feed.platform.toUpperCase());
+    .replace(/\{platform\}/g, feed.platform.toUpperCase())
+    .replace(/\{title\}/g, extra?.title ?? '')
+    .replace(/\{game\}/g, extra?.game ?? '')
+    .replace(/\{url\}/g, extra?.url ?? '');
   return `${roleMention}${body}`.trim();
+}
+
+function buildTwitchLivePayload(
+  feed: StreamFeedRecord,
+  stream: TwitchLiveStream,
+  lang: 'en' | 'ru' | 'de',
+  defaultImageUrl: string | null,
+  isPreview = false
+) {
+  const streamUrl = `https://twitch.tv/${encodeURIComponent(stream.userLogin)}`;
+  const copy = {
+    en: {
+      title: `🟣 ${stream.userName} is LIVE on Twitch!`,
+      cat: 'Category',
+      viewers: 'Viewers',
+      fallback: `🔴 **${stream.userName}** is now live on Twitch!`,
+      testFooter: '🧪 Test Twitch Go-Live Alert',
+    },
+    ru: {
+      title: `🟣 ${stream.userName} вышел в эфир на Twitch!`,
+      cat: 'Категория',
+      viewers: 'Зрители',
+      fallback: `🔴 **${stream.userName}** сейчас в прямом эфире!`,
+      testFooter: '🧪 Тестовое оповещение о стриме',
+    },
+    de: {
+      title: `🟣 ${stream.userName} ist LIVE auf Twitch!`,
+      cat: 'Kategorie',
+      viewers: 'Zuschauer',
+      fallback: `🔴 **${stream.userName}** ist jetzt live auf Twitch!`,
+      testFooter: '🧪 Test-Stream-Benachrichtigung',
+    },
+  }[lang];
+
+  const embed = new EmbedBuilder()
+    .setColor(0x9146ff)
+    .setTitle(copy.title)
+    .setURL(streamUrl)
+    .setDescription(stream.title || 'Live Stream')
+    .addFields(
+      { name: copy.cat, value: stream.gameName || 'Just Chatting', inline: true },
+      { name: copy.viewers, value: String(stream.viewerCount ?? 0), inline: true }
+    )
+    .setTimestamp();
+
+  const liveThumb = stream.thumbnailUrl ? `${stream.thumbnailUrl}?t=${Date.now()}` : null;
+  const customImg = [feed.customImageUrl, defaultImageUrl].find(u => u && isSafeExternalHttpUrl(u)) ?? null;
+
+  if (feed.imageMode === 'custom') {
+    if (customImg) {
+      embed.setImage(customImg);
+      if (liveThumb) embed.setThumbnail(liveThumb);
+    } else if (liveThumb) {
+      embed.setImage(liveThumb);
+    }
+  } else if (feed.imageMode !== 'none') {
+    if (liveThumb) {
+      embed.setImage(liveThumb);
+    } else if (customImg) {
+      embed.setImage(customImg);
+    }
+  }
+
+  if (isPreview) {
+    embed.setFooter({ text: copy.testFooter });
+  }
+
+  return {
+    content: `${buildMentionText(feed, copy.fallback, { title: stream.title, game: stream.gameName, url: streamUrl })}\n${streamUrl}`,
+    embeds: [embed],
+  };
 }
 
 async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, previewOnly = false): Promise<{ posted: number; error?: string }> {
@@ -149,26 +228,10 @@ async function processGuildTwitchFeeds(client: Client, guildId: string, feeds: S
 
     const ch = resolveTargetChannel(client, guildId, feed.channelId);
     if (ch) {
-      const streamUrl = `https://twitch.tv/${encodeURIComponent(stream.userLogin)}`;
-      const embed = new EmbedBuilder()
-        .setColor(0x9146ff)
-        .setTitle(`🟣 ${stream.userName} is LIVE on Twitch!`)
-        .setURL(streamUrl)
-        .setDescription(stream.title)
-        .addFields(
-          { name: 'Category', value: stream.gameName, inline: true },
-          { name: 'Viewers', value: String(stream.viewerCount), inline: true }
-        )
-        .setTimestamp();
-
-      if (stream.thumbnailUrl) {
-        embed.setImage(`${stream.thumbnailUrl}?t=${Date.now()}`);
-      }
-
-      await ch.send({
-        content: `${buildMentionText(feed, `🔴 **${stream.userName}** is now live!`)}\n${streamUrl}`,
-        embeds: [embed],
-      }).catch(() => {});
+      const settings = getGuildSettings(guildId);
+      const lang = settings.language === 'ru' || settings.language === 'de' ? settings.language : 'en';
+      const payload = buildTwitchLivePayload(feed, stream, lang, settings.streamAlertsDefaultImageUrl, false);
+      await ch.send(payload).catch(() => {});
     }
 
     updateStreamFeedState(feed.id, { isLive: true, lastItemId: stream.id, lastError: null });
@@ -204,7 +267,11 @@ export async function runStreamAlertsForGuild(client: Client, guildId: string): 
   return { checked: feeds.length, errors };
 }
 
-export async function testSingleStreamFeed(client: Client, feed: StreamFeedRecord): Promise<{ ok: boolean; message: string }> {
+export async function testSingleStreamFeed(
+  client: Client,
+  feed: StreamFeedRecord,
+  sendPreview = false
+): Promise<{ ok: boolean; message: string }> {
   try {
     if (feed.platform === 'twitch') {
       const { clientId, clientSecret } = resolveTwitchCredentials(feed.guildId);
@@ -213,6 +280,29 @@ export async function testSingleStreamFeed(client: Client, feed: StreamFeedRecor
       }
       const live = await fetchTwitchLiveStreams(clientId, clientSecret, [feed.sourceId]);
       const stream = live.get(feed.sourceId.toLowerCase());
+      if (sendPreview) {
+        const ch = resolveTargetChannel(client, feed.guildId, feed.channelId);
+        if (!ch) {
+          return { ok: false, message: 'No target channel configured' };
+        }
+        const settings = getGuildSettings(feed.guildId);
+        const lang = settings.language === 'ru' || settings.language === 'de' ? settings.language : 'en';
+        const sampleStream: TwitchLiveStream = stream ?? {
+          id: 'preview',
+          userLogin: feed.sourceId,
+          userName: feed.displayName,
+          gameName: 'Just Chatting',
+          title: 'Test Stream Notification Preview',
+          viewerCount: 1,
+          startedAt: new Date().toISOString(),
+          thumbnailUrl: '',
+        };
+        await ch.send(buildTwitchLivePayload(feed, sampleStream, lang, settings.streamAlertsDefaultImageUrl, !stream));
+        return {
+          ok: true,
+          message: `Posted Twitch ${stream ? 'live' : 'sample'} alert to #${ch.name}.`,
+        };
+      }
       return {
         ok: true,
         message: stream ? `Live now: "${stream.title}" (${stream.viewerCount} viewers)` : 'Credentials valid; channel is currently offline.',

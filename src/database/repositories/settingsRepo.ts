@@ -133,6 +133,7 @@ export interface GuildSettings {
   streamAlertsCheckInterval: number;
   streamAlertsTwitchClientId: string | null;
   streamAlertsTwitchClientSecret: string | null;
+  streamAlertsDefaultImageUrl: string | null;
   // Birthdays & Member Cards module
   enableBirthdays: boolean;
   birthdaysPanelChannelId: string | null;
@@ -280,6 +281,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   streamAlertsCheckInterval: 10,
   streamAlertsTwitchClientId: null,
   streamAlertsTwitchClientSecret: null,
+  streamAlertsDefaultImageUrl: null,
   // Birthdays & Member Cards module
   enableBirthdays: false,
   birthdaysPanelChannelId: null,
@@ -326,7 +328,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
            ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
            enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
-           enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret,
+           enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl,
            enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
            birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor
@@ -451,6 +453,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     streamAlertsCheckInterval: row.streamAlertsCheckInterval ?? 10,
     streamAlertsTwitchClientId: row.streamAlertsTwitchClientId ?? null,
     streamAlertsTwitchClientSecret: row.streamAlertsTwitchClientSecret ?? null,
+    streamAlertsDefaultImageUrl: row.streamAlertsDefaultImageUrl ?? null,
     enableBirthdays: row.enableBirthdays === 1,
     birthdaysPanelChannelId: row.birthdaysPanelChannelId ?? null,
     birthdaysPanelMessageId: row.birthdaysPanelMessageId ?? null,
@@ -516,11 +519,11 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
            ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
                                 enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
-                                enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret,
+                                enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl,
                                 enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -633,6 +636,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       streamAlertsCheckInterval = excluded.streamAlertsCheckInterval,
       streamAlertsTwitchClientId = excluded.streamAlertsTwitchClientId,
       streamAlertsTwitchClientSecret = excluded.streamAlertsTwitchClientSecret,
+      streamAlertsDefaultImageUrl = excluded.streamAlertsDefaultImageUrl,
       enableBirthdays = excluded.enableBirthdays,
       birthdaysPanelChannelId = excluded.birthdaysPanelChannelId,
       birthdaysPanelMessageId = excluded.birthdaysPanelMessageId,
@@ -763,6 +767,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.streamAlertsCheckInterval,
     merged.streamAlertsTwitchClientId,
     merged.streamAlertsTwitchClientSecret,
+    merged.streamAlertsDefaultImageUrl,
     merged.enableBirthdays ? 1 : 0,
     merged.birthdaysPanelChannelId,
     merged.birthdaysPanelMessageId,

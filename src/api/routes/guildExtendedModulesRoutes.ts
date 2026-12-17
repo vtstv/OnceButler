@@ -36,7 +36,7 @@ import { testSingleStreamFeed } from '../../streams/streamAlertsService.js';
 import { closeTicketById, publishTicketPanel } from '../../tickets/ticketsService.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import { assertGuildOwnership, parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
-import { nullableSnowflakeSchema, SNOWFLAKE_REGEX, snowflakeSchema } from '../utils/validators.js';
+import { externalHttpUrlSchema, isSafeExternalHttpUrl, nullableSnowflakeSchema, SNOWFLAKE_REGEX, snowflakeSchema } from '../utils/validators.js';
 
 const createLfgSchema = z.object({
   title: z.string().min(1).max(100),
@@ -62,6 +62,8 @@ const createStreamFeedSchema = z.object({
   channelId: nullableSnowflakeSchema,
   mentionRoleId: nullableSnowflakeSchema,
   customMessage: z.string().max(300).nullable().optional(),
+  imageMode: z.enum(['auto', 'custom', 'none']).default('auto'),
+  customImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
 }).strict();
 
 const patchStreamFeedSchema = z.object({
@@ -69,6 +71,8 @@ const patchStreamFeedSchema = z.object({
   channelId: nullableSnowflakeSchema,
   mentionRoleId: nullableSnowflakeSchema,
   customMessage: z.string().max(300).nullable().optional(),
+  imageMode: z.enum(['auto', 'custom', 'none']).optional(),
+  customImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
   enabled: z.boolean().optional(),
 }).strict();
 
@@ -191,7 +195,11 @@ export function registerGuildExtendedModulesRoutes(
     if (!parsed.success) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid stream feed payload', parsed.error.flatten());
     }
-    const { platform, displayName, channelId, mentionRoleId, customMessage } = parsed.data;
+    const { platform, displayName, channelId, mentionRoleId, customMessage, imageMode, customImageUrl } = parsed.data;
+    const normalizedImageUrl = customImageUrl && customImageUrl.trim() !== '' ? customImageUrl.trim() : null;
+    if (normalizedImageUrl && !isSafeExternalHttpUrl(normalizedImageUrl)) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Custom image URL must be a public http(s) URL');
+    }
     let sourceId = parsed.data.sourceId.trim();
 
     try {
@@ -214,6 +222,8 @@ export function registerGuildExtendedModulesRoutes(
         channelId: channelId ?? null,
         mentionRoleId: mentionRoleId ?? null,
         customMessage: customMessage ?? null,
+        imageMode,
+        customImageUrl: normalizedImageUrl,
       });
       return sendOk(reply, { feed }, 201);
     } catch (err) {
@@ -233,7 +243,15 @@ export function registerGuildExtendedModulesRoutes(
     if (!parsed.success) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid feed update payload', parsed.error.flatten());
     }
-    const updated = updateStreamFeed(id, parsed.data);
+    const patchPayload = { ...parsed.data };
+    if (patchPayload.customImageUrl !== undefined) {
+      const trimmedImg = patchPayload.customImageUrl ? patchPayload.customImageUrl.trim() : '';
+      if (trimmedImg && !isSafeExternalHttpUrl(trimmedImg)) {
+        return sendError(reply, 400, 'VALIDATION_ERROR', 'Custom image URL must be a public http(s) URL');
+      }
+      patchPayload.customImageUrl = trimmedImg || null;
+    }
+    const updated = updateStreamFeed(id, patchPayload);
     return sendOk(reply, { feed: updated });
   });
 
@@ -243,7 +261,8 @@ export function registerGuildExtendedModulesRoutes(
     if (id === null) return;
     const existing = getStreamFeedById(id);
     if (!assertGuildOwnership(existing, guildId, reply, 'Stream feed')) return;
-    const result = await testSingleStreamFeed(client, existing);
+    const body = (req.body ?? {}) as { sendPreview?: boolean };
+    const result = await testSingleStreamFeed(client, existing, Boolean(body.sendPreview));
     return sendOk(reply, result);
   });
 

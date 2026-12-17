@@ -5,6 +5,7 @@
 import { getDb } from '../db.js';
 
 export type StreamPlatform = 'twitch' | 'youtube' | 'rss';
+export type StreamAlertImageMode = 'auto' | 'custom' | 'none';
 
 export interface StreamFeedRecord {
   id: number;
@@ -15,6 +16,8 @@ export interface StreamFeedRecord {
   channelId: string | null;
   mentionRoleId: string | null;
   customMessage: string | null;
+  imageMode: StreamAlertImageMode;
+  customImageUrl: string | null;
   enabled: boolean;
   lastItemId: string | null;
   isLive: boolean;
@@ -33,6 +36,8 @@ function mapFeed(row: any): StreamFeedRecord {
     channelId: row.channel_id ?? null,
     mentionRoleId: row.mention_role_id ?? null,
     customMessage: row.custom_message ?? null,
+    imageMode: (row.image_mode === 'custom' || row.image_mode === 'none' ? row.image_mode : 'auto') as StreamAlertImageMode,
+    customImageUrl: row.custom_image_url ?? null,
     enabled: row.enabled === 1,
     lastItemId: row.last_item_id ?? null,
     isLive: row.is_live === 1,
@@ -50,11 +55,13 @@ export function createStreamFeed(input: {
   channelId?: string | null;
   mentionRoleId?: string | null;
   customMessage?: string | null;
+  imageMode?: StreamAlertImageMode;
+  customImageUrl?: string | null;
 }): StreamFeedRecord {
   const db = getDb();
   const result = db.prepare(`
-    INSERT INTO stream_feeds (guild_id, platform, source_id, display_name, channel_id, mention_role_id, custom_message, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+    INSERT INTO stream_feeds (guild_id, platform, source_id, display_name, channel_id, mention_role_id, custom_message, image_mode, custom_image_url, enabled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
   `).run(
     input.guildId,
     input.platform,
@@ -63,6 +70,8 @@ export function createStreamFeed(input: {
     input.channelId ?? null,
     input.mentionRoleId ?? null,
     input.customMessage ?? null,
+    input.imageMode ?? 'auto',
+    input.customImageUrl ?? null,
     Date.now()
   );
   return getStreamFeedById(Number(result.lastInsertRowid))!;
@@ -94,6 +103,8 @@ export function updateStreamFeed(
     channelId: string | null;
     mentionRoleId: string | null;
     customMessage: string | null;
+    imageMode: StreamAlertImageMode;
+    customImageUrl: string | null;
     enabled: boolean;
   }>
 ): StreamFeedRecord | null {
@@ -102,13 +113,15 @@ export function updateStreamFeed(
 
   getDb().prepare(`
     UPDATE stream_feeds
-    SET display_name = ?, channel_id = ?, mention_role_id = ?, custom_message = ?, enabled = ?
+    SET display_name = ?, channel_id = ?, mention_role_id = ?, custom_message = ?, image_mode = ?, custom_image_url = ?, enabled = ?
     WHERE id = ?
   `).run(
     updates.displayName ?? current.displayName,
     updates.channelId !== undefined ? updates.channelId : current.channelId,
     updates.mentionRoleId !== undefined ? updates.mentionRoleId : current.mentionRoleId,
     updates.customMessage !== undefined ? updates.customMessage : current.customMessage,
+    updates.imageMode ?? current.imageMode,
+    updates.customImageUrl !== undefined ? updates.customImageUrl : current.customImageUrl,
     (updates.enabled ?? current.enabled) ? 1 : 0,
     id
   );

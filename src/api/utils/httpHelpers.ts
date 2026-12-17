@@ -69,7 +69,7 @@ export function applyValidatedSettingsPatch(
 ): { ok: true; settings: ReturnType<typeof toMaskedGuildSettings> } | { ok: false; message: string } {
   const current = getGuildSettings(guildId);
 
-  for (const field of ['twitchDropsApiUrl', 'welcomeImageUrl', 'leaveImageUrl', 'birthdaysGreetingImageUrl'] as const) {
+  for (const field of ['twitchDropsApiUrl', 'welcomeImageUrl', 'leaveImageUrl', 'birthdaysGreetingImageUrl', 'streamAlertsDefaultImageUrl'] as const) {
     const urlVal = patch[field];
     if (typeof urlVal === 'string' && urlVal !== '' && !isSafeExternalHttpUrl(urlVal)) {
       return { ok: false, message: `${field} must be a public http(s) URL` };
@@ -89,6 +89,9 @@ export function applyValidatedSettingsPatch(
       : {}),
     ...(patch.birthdaysGreetingImageUrl !== undefined
       ? { birthdaysGreetingImageUrl: patch.birthdaysGreetingImageUrl === '' ? null : patch.birthdaysGreetingImageUrl }
+      : {}),
+    ...(patch.streamAlertsDefaultImageUrl !== undefined
+      ? { streamAlertsDefaultImageUrl: patch.streamAlertsDefaultImageUrl === '' ? null : patch.streamAlertsDefaultImageUrl }
       : {}),
     ...(patch.ticketsPanelColor !== undefined
       ? { ticketsPanelColor: patch.ticketsPanelColor === '' ? null : patch.ticketsPanelColor }

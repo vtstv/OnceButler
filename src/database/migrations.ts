@@ -696,6 +696,7 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN streamAlertsCheckInterval INTEGER DEFAULT 10',
     'ALTER TABLE guild_settings ADD COLUMN streamAlertsTwitchClientId TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN streamAlertsTwitchClientSecret TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN streamAlertsDefaultImageUrl TEXT DEFAULT NULL',
     // Birthdays & Member Cards
     'ALTER TABLE guild_settings ADD COLUMN enableBirthdays INTEGER DEFAULT 0',
     'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelChannelId TEXT DEFAULT NULL',
@@ -828,4 +829,16 @@ export function runMigrations(): void {
       PRIMARY KEY(guild_id, user_id)
     );
   `);
+
+  const streamFeedColumns = [
+    "ALTER TABLE stream_feeds ADD COLUMN image_mode TEXT NOT NULL DEFAULT 'auto'",
+    'ALTER TABLE stream_feeds ADD COLUMN custom_image_url TEXT DEFAULT NULL',
+  ];
+  for (const sql of streamFeedColumns) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
 }

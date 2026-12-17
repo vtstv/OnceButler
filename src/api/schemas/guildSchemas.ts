@@ -132,6 +132,7 @@ export const guildSettingsPatchSchema = z
     streamAlertsCheckInterval: z.number().int().min(2).max(1440).optional(),
     streamAlertsTwitchClientId: z.string().max(128).nullable().optional(),
     streamAlertsTwitchClientSecret: optionalSecretSchema,
+    streamAlertsDefaultImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
     // Birthdays
     enableBirthdays: z.boolean().optional(),
     birthdaysPanelChannelId: nullableSnowflakeSchema,
