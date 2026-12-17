@@ -9,6 +9,7 @@ export const SECRET_SETTING_KEYS = [
   'aiApiKey',
   'imageGenApiKey',
   'twitchDropsApiKey',
+  'streamAlertsTwitchClientSecret',
 ] as const;
 
 export type SecretSettingKey = (typeof SECRET_SETTING_KEYS)[number];
@@ -42,6 +43,7 @@ export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSetti
     aiApiKey,
     imageGenApiKey,
     twitchDropsApiKey,
+    streamAlertsTwitchClientSecret,
     ...publicFields
   } = settings;
 
@@ -52,6 +54,7 @@ export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSetti
       aiApiKey: maskSecret(aiApiKey),
       imageGenApiKey: maskSecret(imageGenApiKey),
       twitchDropsApiKey: maskSecret(twitchDropsApiKey),
+      streamAlertsTwitchClientSecret: maskSecret(streamAlertsTwitchClientSecret),
     },
   };
 }

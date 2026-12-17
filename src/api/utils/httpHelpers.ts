@@ -69,7 +69,7 @@ export function applyValidatedSettingsPatch(
 ): { ok: true; settings: ReturnType<typeof toMaskedGuildSettings> } | { ok: false; message: string } {
   const current = getGuildSettings(guildId);
 
-  for (const field of ['twitchDropsApiUrl', 'welcomeImageUrl', 'leaveImageUrl'] as const) {
+  for (const field of ['twitchDropsApiUrl', 'welcomeImageUrl', 'leaveImageUrl', 'birthdaysGreetingImageUrl'] as const) {
     const urlVal = patch[field];
     if (typeof urlVal === 'string' && urlVal !== '' && !isSafeExternalHttpUrl(urlVal)) {
       return { ok: false, message: `${field} must be a public http(s) URL` };
@@ -87,10 +87,23 @@ export function applyValidatedSettingsPatch(
     ...(patch.leaveImageUrl !== undefined
       ? { leaveImageUrl: patch.leaveImageUrl === '' ? null : patch.leaveImageUrl }
       : {}),
+    ...(patch.birthdaysGreetingImageUrl !== undefined
+      ? { birthdaysGreetingImageUrl: patch.birthdaysGreetingImageUrl === '' ? null : patch.birthdaysGreetingImageUrl }
+      : {}),
+    ...(patch.ticketsPanelColor !== undefined
+      ? { ticketsPanelColor: patch.ticketsPanelColor === '' ? null : patch.ticketsPanelColor }
+      : {}),
+    ...(patch.birthdaysColor !== undefined
+      ? { birthdaysColor: patch.birthdaysColor === '' ? null : patch.birthdaysColor }
+      : {}),
     steamNewsGeminiKey: resolveSecretUpdate(patch.steamNewsGeminiKey, current.steamNewsGeminiKey),
     aiApiKey: resolveSecretUpdate(patch.aiApiKey, current.aiApiKey),
     imageGenApiKey: resolveSecretUpdate(patch.imageGenApiKey, current.imageGenApiKey),
     twitchDropsApiKey: resolveSecretUpdate(patch.twitchDropsApiKey, current.twitchDropsApiKey),
+    streamAlertsTwitchClientSecret: resolveSecretUpdate(
+      patch.streamAlertsTwitchClientSecret,
+      current.streamAlertsTwitchClientSecret
+    ),
   };
 
   updateGuildSettings(guildId, sanitized);

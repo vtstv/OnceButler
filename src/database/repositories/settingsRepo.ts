@@ -102,6 +102,53 @@ export interface GuildSettings {
   // Event Notifications module
   enableEventNotifications: boolean;
   eventNotificationsKeepOldMessages: number;
+  // Tickets / Support module
+  enableTickets: boolean;
+  ticketsMode: 'thread' | 'channel';
+  ticketsPanelChannelId: string | null;
+  ticketsPanelMessageId: string | null;
+  ticketsCategoryId: string | null;
+  ticketsLogChannelId: string | null;
+  ticketsSupportRoleIds: string[];
+  ticketsPanelTitle: string | null;
+  ticketsPanelDescription: string | null;
+  ticketsWelcomeMessage: string | null;
+  ticketsMaxOpenPerUser: number;
+  ticketsCounter: number;
+  ticketsPanelButtonLabel: string | null;
+  ticketsPanelButtonEmoji: string | null;
+  ticketsPanelColor: string | null;
+  ticketsChannelNameTemplate: string | null;
+  ticketsAllowUserClose: boolean;
+  // LFG / Squad Signups module
+  enableLfg: boolean;
+  lfgChannelId: string | null;
+  lfgPingRoleId: string | null;
+  lfgDefaultMaxSlots: number;
+  lfgAllowMemberCreate: boolean;
+  lfgReminderMinutes: number;
+  // Stream & Feed Alerts module
+  enableStreamAlerts: boolean;
+  streamAlertsChannelId: string | null;
+  streamAlertsCheckInterval: number;
+  streamAlertsTwitchClientId: string | null;
+  streamAlertsTwitchClientSecret: string | null;
+  // Birthdays & Member Cards module
+  enableBirthdays: boolean;
+  birthdaysPanelChannelId: string | null;
+  birthdaysPanelMessageId: string | null;
+  birthdaysListMessageId: string | null;
+  birthdaysAnnounceChannelId: string | null;
+  birthdaysPrivacyMode: 'visible' | 'anonymous' | 'user_choice';
+  birthdaysGreetingMessage: string | null;
+  birthdaysGreetingImageUrl: string | null;
+  birthdaysRoleId: string | null;
+  birthdaysRewardCoins: number;
+  birthdaysTimezone: string;
+  birthdaysPanelTitle: string | null;
+  birthdaysPanelDescription: string | null;
+  birthdaysCalendarTitle: string | null;
+  birthdaysColor: string | null;
 }
 
 const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
@@ -201,6 +248,53 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   // Event Notifications module
   enableEventNotifications: false,
   eventNotificationsKeepOldMessages: 1,
+  // Tickets / Support module
+  enableTickets: false,
+  ticketsMode: 'thread',
+  ticketsPanelChannelId: null,
+  ticketsPanelMessageId: null,
+  ticketsCategoryId: null,
+  ticketsLogChannelId: null,
+  ticketsSupportRoleIds: [],
+  ticketsPanelTitle: null,
+  ticketsPanelDescription: null,
+  ticketsWelcomeMessage: null,
+  ticketsMaxOpenPerUser: 1,
+  ticketsCounter: 0,
+  ticketsPanelButtonLabel: null,
+  ticketsPanelButtonEmoji: null,
+  ticketsPanelColor: null,
+  ticketsChannelNameTemplate: null,
+  ticketsAllowUserClose: true,
+  // LFG / Squad Signups module
+  enableLfg: false,
+  lfgChannelId: null,
+  lfgPingRoleId: null,
+  lfgDefaultMaxSlots: 4,
+  lfgAllowMemberCreate: true,
+  lfgReminderMinutes: 15,
+  // Stream & Feed Alerts module
+  enableStreamAlerts: false,
+  streamAlertsChannelId: null,
+  streamAlertsCheckInterval: 10,
+  streamAlertsTwitchClientId: null,
+  streamAlertsTwitchClientSecret: null,
+  // Birthdays & Member Cards module
+  enableBirthdays: false,
+  birthdaysPanelChannelId: null,
+  birthdaysPanelMessageId: null,
+  birthdaysListMessageId: null,
+  birthdaysAnnounceChannelId: null,
+  birthdaysPrivacyMode: 'user_choice',
+  birthdaysGreetingMessage: null,
+  birthdaysGreetingImageUrl: null,
+  birthdaysRoleId: null,
+  birthdaysRewardCoins: 0,
+  birthdaysTimezone: 'UTC',
+  birthdaysPanelTitle: null,
+  birthdaysPanelDescription: null,
+  birthdaysCalendarTitle: null,
+  birthdaysColor: null,
 };
 
 export function getGuildSettings(guildId: string): GuildSettings {
@@ -225,7 +319,15 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
            enableDynamicRoles,
            enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval,
-           enableEventNotifications, eventNotificationsKeepOldMessages
+           enableEventNotifications, eventNotificationsKeepOldMessages,
+           enableTickets, ticketsMode, ticketsPanelChannelId, ticketsPanelMessageId, ticketsCategoryId, ticketsLogChannelId,
+           ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
+           ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
+           enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
+           enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret,
+           enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
+           birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysColor
     FROM guild_settings WHERE guildId = ?
   `).get(guildId) as any;
 
@@ -319,6 +421,51 @@ export function getGuildSettings(guildId: string): GuildSettings {
     twitchDropsCheckInterval: row.twitchDropsCheckInterval ?? 60,
     enableEventNotifications: row.enableEventNotifications === 1,
     eventNotificationsKeepOldMessages: row.eventNotificationsKeepOldMessages ?? 1,
+    enableTickets: row.enableTickets === 1,
+    ticketsMode: (row.ticketsMode === 'channel' ? 'channel' : 'thread') as 'thread' | 'channel',
+    ticketsPanelChannelId: row.ticketsPanelChannelId ?? null,
+    ticketsPanelMessageId: row.ticketsPanelMessageId ?? null,
+    ticketsCategoryId: row.ticketsCategoryId ?? null,
+    ticketsLogChannelId: row.ticketsLogChannelId ?? null,
+    ticketsSupportRoleIds: row.ticketsSupportRoleIds ? (() => { try { return JSON.parse(row.ticketsSupportRoleIds); } catch { return []; } })() : [],
+    ticketsPanelTitle: row.ticketsPanelTitle ?? null,
+    ticketsPanelDescription: row.ticketsPanelDescription ?? null,
+    ticketsWelcomeMessage: row.ticketsWelcomeMessage ?? null,
+    ticketsMaxOpenPerUser: row.ticketsMaxOpenPerUser ?? 1,
+    ticketsCounter: row.ticketsCounter ?? 0,
+    ticketsPanelButtonLabel: row.ticketsPanelButtonLabel ?? null,
+    ticketsPanelButtonEmoji: row.ticketsPanelButtonEmoji ?? null,
+    ticketsPanelColor: row.ticketsPanelColor ?? null,
+    ticketsChannelNameTemplate: row.ticketsChannelNameTemplate ?? null,
+    ticketsAllowUserClose: row.ticketsAllowUserClose !== 0,
+    enableLfg: row.enableLfg === 1,
+    lfgChannelId: row.lfgChannelId ?? null,
+    lfgPingRoleId: row.lfgPingRoleId ?? null,
+    lfgDefaultMaxSlots: row.lfgDefaultMaxSlots ?? 4,
+    lfgAllowMemberCreate: row.lfgAllowMemberCreate !== 0,
+    lfgReminderMinutes: row.lfgReminderMinutes ?? 15,
+    enableStreamAlerts: row.enableStreamAlerts === 1,
+    streamAlertsChannelId: row.streamAlertsChannelId ?? null,
+    streamAlertsCheckInterval: row.streamAlertsCheckInterval ?? 10,
+    streamAlertsTwitchClientId: row.streamAlertsTwitchClientId ?? null,
+    streamAlertsTwitchClientSecret: row.streamAlertsTwitchClientSecret ?? null,
+    enableBirthdays: row.enableBirthdays === 1,
+    birthdaysPanelChannelId: row.birthdaysPanelChannelId ?? null,
+    birthdaysPanelMessageId: row.birthdaysPanelMessageId ?? null,
+    birthdaysListMessageId: row.birthdaysListMessageId ?? null,
+    birthdaysAnnounceChannelId: row.birthdaysAnnounceChannelId ?? null,
+    birthdaysPrivacyMode: (row.birthdaysPrivacyMode === 'visible' || row.birthdaysPrivacyMode === 'anonymous'
+      ? row.birthdaysPrivacyMode
+      : 'user_choice') as 'visible' | 'anonymous' | 'user_choice',
+    birthdaysGreetingMessage: row.birthdaysGreetingMessage ?? null,
+    birthdaysGreetingImageUrl: row.birthdaysGreetingImageUrl ?? null,
+    birthdaysRoleId: row.birthdaysRoleId ?? null,
+    birthdaysRewardCoins: row.birthdaysRewardCoins ?? 0,
+    birthdaysTimezone: row.birthdaysTimezone ?? 'UTC',
+    birthdaysPanelTitle: row.birthdaysPanelTitle ?? null,
+    birthdaysPanelDescription: row.birthdaysPanelDescription ?? null,
+    birthdaysCalendarTitle: row.birthdaysCalendarTitle ?? null,
+    birthdaysColor: row.birthdaysColor ?? null,
   };
 }
 
@@ -361,8 +508,16 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
                                 enableDynamicRoles,
                                 enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval,
-                                enableEventNotifications, eventNotificationsKeepOldMessages)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                enableEventNotifications, eventNotificationsKeepOldMessages,
+                                enableTickets, ticketsMode, ticketsPanelChannelId, ticketsPanelMessageId, ticketsCategoryId, ticketsLogChannelId,
+                                ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
+           ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
+                                enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
+                                enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret,
+                                enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
+                                birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
+           birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysColor)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -446,7 +601,50 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       twitchDropsApiKey = excluded.twitchDropsApiKey,
       twitchDropsCheckInterval = excluded.twitchDropsCheckInterval,
       enableEventNotifications = excluded.enableEventNotifications,
-      eventNotificationsKeepOldMessages = excluded.eventNotificationsKeepOldMessages
+      eventNotificationsKeepOldMessages = excluded.eventNotificationsKeepOldMessages,
+      enableTickets = excluded.enableTickets,
+      ticketsMode = excluded.ticketsMode,
+      ticketsPanelChannelId = excluded.ticketsPanelChannelId,
+      ticketsPanelMessageId = excluded.ticketsPanelMessageId,
+      ticketsCategoryId = excluded.ticketsCategoryId,
+      ticketsLogChannelId = excluded.ticketsLogChannelId,
+      ticketsSupportRoleIds = excluded.ticketsSupportRoleIds,
+      ticketsPanelTitle = excluded.ticketsPanelTitle,
+      ticketsPanelDescription = excluded.ticketsPanelDescription,
+      ticketsWelcomeMessage = excluded.ticketsWelcomeMessage,
+      ticketsMaxOpenPerUser = excluded.ticketsMaxOpenPerUser,
+      ticketsCounter = excluded.ticketsCounter,
+      ticketsPanelButtonLabel = excluded.ticketsPanelButtonLabel,
+      ticketsPanelButtonEmoji = excluded.ticketsPanelButtonEmoji,
+      ticketsPanelColor = excluded.ticketsPanelColor,
+      ticketsChannelNameTemplate = excluded.ticketsChannelNameTemplate,
+      ticketsAllowUserClose = excluded.ticketsAllowUserClose,
+      enableLfg = excluded.enableLfg,
+      lfgChannelId = excluded.lfgChannelId,
+      lfgPingRoleId = excluded.lfgPingRoleId,
+      lfgDefaultMaxSlots = excluded.lfgDefaultMaxSlots,
+      lfgAllowMemberCreate = excluded.lfgAllowMemberCreate,
+      lfgReminderMinutes = excluded.lfgReminderMinutes,
+      enableStreamAlerts = excluded.enableStreamAlerts,
+      streamAlertsChannelId = excluded.streamAlertsChannelId,
+      streamAlertsCheckInterval = excluded.streamAlertsCheckInterval,
+      streamAlertsTwitchClientId = excluded.streamAlertsTwitchClientId,
+      streamAlertsTwitchClientSecret = excluded.streamAlertsTwitchClientSecret,
+      enableBirthdays = excluded.enableBirthdays,
+      birthdaysPanelChannelId = excluded.birthdaysPanelChannelId,
+      birthdaysPanelMessageId = excluded.birthdaysPanelMessageId,
+      birthdaysListMessageId = excluded.birthdaysListMessageId,
+      birthdaysAnnounceChannelId = excluded.birthdaysAnnounceChannelId,
+      birthdaysPrivacyMode = excluded.birthdaysPrivacyMode,
+      birthdaysGreetingMessage = excluded.birthdaysGreetingMessage,
+      birthdaysGreetingImageUrl = excluded.birthdaysGreetingImageUrl,
+      birthdaysRoleId = excluded.birthdaysRoleId,
+      birthdaysRewardCoins = excluded.birthdaysRewardCoins,
+      birthdaysTimezone = excluded.birthdaysTimezone,
+      birthdaysPanelTitle = excluded.birthdaysPanelTitle,
+      birthdaysPanelDescription = excluded.birthdaysPanelDescription,
+      birthdaysCalendarTitle = excluded.birthdaysCalendarTitle,
+      birthdaysColor = excluded.birthdaysColor
   `).run(
     guildId,
     merged.language,
@@ -532,7 +730,50 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.twitchDropsApiKey,
     merged.twitchDropsCheckInterval,
     merged.enableEventNotifications ? 1 : 0,
-    merged.eventNotificationsKeepOldMessages
+    merged.eventNotificationsKeepOldMessages,
+    merged.enableTickets ? 1 : 0,
+    merged.ticketsMode,
+    merged.ticketsPanelChannelId,
+    merged.ticketsPanelMessageId,
+    merged.ticketsCategoryId,
+    merged.ticketsLogChannelId,
+    JSON.stringify(merged.ticketsSupportRoleIds ?? []),
+    merged.ticketsPanelTitle,
+    merged.ticketsPanelDescription,
+    merged.ticketsWelcomeMessage,
+    merged.ticketsMaxOpenPerUser,
+    merged.ticketsCounter,
+    merged.ticketsPanelButtonLabel,
+    merged.ticketsPanelButtonEmoji,
+    merged.ticketsPanelColor,
+    merged.ticketsChannelNameTemplate,
+    merged.ticketsAllowUserClose ? 1 : 0,
+    merged.enableLfg ? 1 : 0,
+    merged.lfgChannelId,
+    merged.lfgPingRoleId,
+    merged.lfgDefaultMaxSlots,
+    merged.lfgAllowMemberCreate ? 1 : 0,
+    merged.lfgReminderMinutes,
+    merged.enableStreamAlerts ? 1 : 0,
+    merged.streamAlertsChannelId,
+    merged.streamAlertsCheckInterval,
+    merged.streamAlertsTwitchClientId,
+    merged.streamAlertsTwitchClientSecret,
+    merged.enableBirthdays ? 1 : 0,
+    merged.birthdaysPanelChannelId,
+    merged.birthdaysPanelMessageId,
+    merged.birthdaysListMessageId,
+    merged.birthdaysAnnounceChannelId,
+    merged.birthdaysPrivacyMode,
+    merged.birthdaysGreetingMessage,
+    merged.birthdaysGreetingImageUrl,
+    merged.birthdaysRoleId,
+    merged.birthdaysRewardCoins,
+    merged.birthdaysTimezone,
+    merged.birthdaysPanelTitle,
+    merged.birthdaysPanelDescription,
+    merged.birthdaysCalendarTitle,
+    merged.birthdaysColor
   );
 }
 

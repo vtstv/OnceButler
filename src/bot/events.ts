@@ -16,6 +16,10 @@ import { handleGuildMemberAdd, handleGuildMemberRemove } from './events/welcomeE
 import { handleReactionAdd, handleReactionRemove } from './events/reactionRolesEvents.js';
 import { handleMessageXp } from './events/levelingEvents.js';
 import { handleAIReplyMessage } from './commands/ai.js';
+import { handleTicketInteraction } from './commands/tickets.js';
+import { handleLfgButton } from './commands/lfg.js';
+import { handleBirthdayInteraction } from './commands/birthdays.js';
+import { handleProfileModalSubmit } from './commands/profile.js';
 import { updateGuildSettings, getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { handleAdminDM } from './adminCommands.js';
 import { isBlacklisted } from '../database/repositories/blacklistRepo.js';
@@ -111,6 +115,18 @@ export function registerEvents(client: Client): void {
         await handleCasinoInteraction(interaction);
         return;
       }
+      if (interaction.customId.startsWith('ticket_')) {
+        await handleTicketInteraction(interaction);
+        return;
+      }
+      if (interaction.customId.startsWith('lfg_')) {
+        await handleLfgButton(interaction);
+        return;
+      }
+      if (interaction.customId.startsWith('bday_')) {
+        await handleBirthdayInteraction(interaction);
+        return;
+      }
     }
 
     if (interaction.isStringSelectMenu()) {
@@ -123,6 +139,18 @@ export function registerEvents(client: Client): void {
     if (interaction.isModalSubmit()) {
       if (interaction.customId === 'casino_custom_bet_modal') {
         await handleCasinoModal(interaction);
+        return;
+      }
+      if (interaction.customId === 'ticket_open_modal') {
+        await handleTicketInteraction(interaction);
+        return;
+      }
+      if (interaction.customId.startsWith('bday_modal_')) {
+        await handleBirthdayInteraction(interaction);
+        return;
+      }
+      if (interaction.customId === 'profile_edit_modal') {
+        await handleProfileModalSubmit(interaction);
         return;
       }
       if (interaction.customId === 'setup_giveaway_custom_winners_modal') {

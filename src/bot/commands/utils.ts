@@ -2,17 +2,20 @@
 // OnceButler Discord Bot - Command Utilities
 // Licensed under MIT License
 
-import { ChatInputCommandInteraction, GuildMember, PermissionFlagsBits } from 'discord.js';
+import { Guild, GuildMember, PermissionFlagsBits, type APIInteractionGuildMember } from 'discord.js';
 import { getGuildLanguage, isManager } from '../../database/repositories/settingsRepo.js';
 import { isValidLocale, type Locale } from '../../utils/i18n.js';
 
-export function getLocale(interaction: ChatInputCommandInteraction): Locale {
+export function getLocale(interaction: { guildId: string | null }): Locale {
   if (!interaction.guildId) return 'en';
   const lang = getGuildLanguage(interaction.guildId);
   return isValidLocale(lang) ? lang : 'en';
 }
 
-export function hasAdminPermission(interaction: ChatInputCommandInteraction): boolean {
+export function hasAdminPermission(interaction: {
+  guild: Guild | null;
+  member: GuildMember | APIInteractionGuildMember | null;
+}): boolean {
   if (!interaction.guild || !interaction.member) return false;
   const member = interaction.member as GuildMember;
   

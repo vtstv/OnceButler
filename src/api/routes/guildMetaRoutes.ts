@@ -14,6 +14,12 @@ import {
 import { getEventNotifications } from '../../database/repositories/eventNotificationsRepo.js';
 import { getActiveGuildSteamGames } from '../../database/repositories/guildSteamGamesRepo.js';
 import { getCustomRoleRules } from '../../database/repositories/customRolesRepo.js';
+import { listGuildTickets } from '../../database/repositories/ticketsRepo.js';
+import { listGuildLfgEvents } from '../../database/repositories/lfgRepo.js';
+import { listGuildStreamFeeds } from '../../database/repositories/streamFeedsRepo.js';
+import { listGuildBirthdays } from '../../database/repositories/birthdaysRepo.js';
+import { publishBirthdayPanelAndList, refreshBirthdayCalendarMessage } from '../../birthdays/birthdayService.js';
+import { publishTicketPanel } from '../../tickets/ticketsService.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import {
   guildSettingsPatchSchema,
@@ -61,12 +67,20 @@ export function registerGuildMetaRoutes(
         ai: settings.enableAI,
         twitchDrops: settings.enableTwitchDrops,
         eventNotifications: settings.enableEventNotifications,
+        tickets: settings.enableTickets,
+        lfg: settings.enableLfg,
+        streamAlerts: settings.enableStreamAlerts,
+        birthdays: settings.enableBirthdays,
       },
       counts: {
         events: getEventNotifications(guildId).length,
         steamGames: getActiveGuildSteamGames(guildId).length,
         customRoleRules: getCustomRoleRules(guildId).length,
         managerRoles: settings.managerRoles.length,
+        tickets: listGuildTickets(guildId, 'open', 100).length,
+        lfgEvents: listGuildLfgEvents(guildId, false, 100).length,
+        streamFeeds: listGuildStreamFeeds(guildId).length,
+        birthdays: listGuildBirthdays(guildId).length,
       },
     });
   });
@@ -125,6 +139,37 @@ export function registerGuildMetaRoutes(
     const result = applyValidatedSettingsPatch(guildId, parsed.data);
     if (!result.ok) {
       return sendError(reply, 400, 'VALIDATION_ERROR', result.message);
+    }
+
+    if (
+      parsed.data.birthdaysPrivacyMode !== undefined ||
+      parsed.data.enableBirthdays !== undefined ||
+      parsed.data.birthdaysPanelTitle !== undefined ||
+      parsed.data.birthdaysPanelDescription !== undefined ||
+      parsed.data.birthdaysCalendarTitle !== undefined ||
+      parsed.data.birthdaysColor !== undefined
+    ) {
+      const guild = client.guilds.cache.get(guildId);
+      if (guild && result.settings.birthdaysPanelChannelId && result.settings.enableBirthdays) {
+        if (result.settings.birthdaysPanelMessageId) {
+          await publishBirthdayPanelAndList(guild).catch(() => {});
+        } else {
+          await refreshBirthdayCalendarMessage(guild).catch(() => {});
+        }
+      }
+    }
+
+    if (
+      parsed.data.ticketsPanelTitle !== undefined ||
+      parsed.data.ticketsPanelDescription !== undefined ||
+      parsed.data.ticketsPanelButtonLabel !== undefined ||
+      parsed.data.ticketsPanelButtonEmoji !== undefined ||
+      parsed.data.ticketsPanelColor !== undefined
+    ) {
+      const guild = client.guilds.cache.get(guildId);
+      if (guild && result.settings.ticketsPanelChannelId && result.settings.ticketsPanelMessageId && result.settings.enableTickets) {
+        await publishTicketPanel(guild).catch(() => {});
+      }
     }
 
     return sendOk(reply, result.settings);

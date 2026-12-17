@@ -1,0 +1,275 @@
+// Copyright (c) 2026 Murr (https://github.com/vtstv)
+// OnceButler Discord Bot - Birthdays Command & Zodiac Interaction Handlers
+// Licensed under MIT License
+
+import {
+  ActionRowBuilder,
+  ButtonInteraction,
+  ChatInputCommandInteraction,
+  EmbedBuilder,
+  MessageFlags,
+  ModalBuilder,
+  ModalSubmitInteraction,
+  TextInputBuilder,
+  TextInputStyle,
+} from 'discord.js';
+import {
+  deleteBirthday,
+  getBirthday,
+  listGuildBirthdays,
+  setBirthdayVisibility,
+  upsertBirthday,
+} from '../../database/repositories/birthdaysRepo.js';
+import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
+import {
+  getLang,
+  getZodiacDef,
+  isValidCalendarDate,
+  parseBirthdayDateString,
+  publishBirthdayPanelAndList,
+  refreshBirthdayCalendarMessage,
+} from '../../birthdays/birthdayService.js';
+import { hasAdminPermission } from './utils.js';
+
+export async function handleBirthdayCommand(interaction: ChatInputCommandInteraction): Promise<void> {
+  if (!interaction.guild) {
+    await interaction.reply({ content: 'Server only.', flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  const guildId = interaction.guild.id;
+  const settings = getGuildSettings(guildId);
+  const lang = getLang(settings.language);
+  const sub = interaction.options.getSubcommand();
+
+  if (!settings.enableBirthdays && sub !== 'panel') {
+    await interaction.reply({
+      content: lang === 'ru' ? 'Модуль дней рождения отключён на этом сервере.' : 'Birthdays module is disabled on this server.',
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (sub === 'set') {
+    const day = interaction.options.getInteger('day', true);
+    const month = interaction.options.getInteger('month', true);
+    const year = interaction.options.getInteger('year');
+    const isPrivate = interaction.options.getBoolean('private') ?? false;
+
+    if (!isValidCalendarDate(day, month, year)) {
+      await interaction.reply({
+        content: lang === 'ru' ? '❌ Некорректная дата (проверьте день, месяц или год).' : '❌ Invalid calendar date.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const record = upsertBirthday({
+      guildId,
+      userId: interaction.user.id,
+      day,
+      month,
+      year,
+      isPublic: !isPrivate,
+    });
+    await refreshBirthdayCalendarMessage(interaction.guild);
+
+    const zDef = getZodiacDef(record.zodiac);
+    const dateStr = `${String(day).padStart(2, '0')}.${String(month).padStart(2, '0')}${year ? `.${year}` : ''}`;
+    await interaction.reply({
+      content: lang === 'ru'
+        ? `🎂 Сохранено: **${dateStr}** (${zDef.emoji} ${zDef.names.ru}). Видимость: **${record.isPublic ? 'открытая' : 'скрытая'}**.`
+        : `🎂 Saved birthday **${dateStr}** (${zDef.emoji} ${zDef.names[lang]}). Visibility: **${record.isPublic ? 'public' : 'hidden'}**.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (sub === 'remove') {
+    const removed = deleteBirthday(guildId, interaction.user.id);
+    if (removed) await refreshBirthdayCalendarMessage(interaction.guild);
+    await interaction.reply({
+      content: removed
+        ? (lang === 'ru' ? '🗑️ Ваш день рождения удалён из списка.' : '🗑️ Your birthday has been removed.')
+        : (lang === 'ru' ? 'У вас не было сохранённой даты.' : 'No birthday entry found.'),
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (sub === 'visibility') {
+    const mode = interaction.options.getString('mode', true);
+    const existing = getBirthday(guildId, interaction.user.id);
+    if (!existing) {
+      await interaction.reply({
+        content: lang === 'ru' ? 'Сначала укажите дату рождения через `/birthday set`.' : 'Set your birthday first with `/birthday set`.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const isPublic = mode === 'public';
+    setBirthdayVisibility(guildId, interaction.user.id, isPublic);
+    await refreshBirthdayCalendarMessage(interaction.guild);
+    await interaction.reply({
+      content: lang === 'ru'
+        ? `✅ Видимость в календаре: **${isPublic ? 'показывать имя' : 'скрыть имя'}**.`
+        : `✅ Calendar visibility updated to **${isPublic ? 'public' : 'hidden'}**.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (sub === 'list') {
+    const entries = listGuildBirthdays(guildId).slice(0, 25);
+    const embed = new EmbedBuilder()
+      .setColor(0xa855f7)
+      .setTitle(lang === 'ru' ? '🎂 Дни рождения (ближайшие 25)' : '🎂 Birthdays')
+      .setDescription(
+        entries.length === 0
+          ? (lang === 'ru' ? 'Список пока пуст.' : 'No birthdays set yet.')
+          : entries.map(e => {
+              const dd = String(e.day).padStart(2, '0');
+              const mm = String(e.month).padStart(2, '0');
+              if (settings.birthdaysPrivacyMode === 'anonymous' || (settings.birthdaysPrivacyMode === 'user_choice' && !e.isPublic)) {
+                return `**${dd}.${mm}** — 🎂 ${lang === 'ru' ? 'скрыто' : 'hidden'}`;
+              }
+              return `**${dd}.${mm}** — ${getZodiacDef(e.zodiac).emoji} <@${e.userId}>`;
+            }).join('\n')
+      );
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  if (sub === 'panel') {
+    if (!hasAdminPermission(interaction)) {
+      await interaction.reply({ content: '❌ Admin or manager permission required.', flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const res = await publishBirthdayPanelAndList(interaction.guild);
+    await interaction.editReply({
+      content: res.ok
+        ? (lang === 'ru' ? '✅ Панель зодиаков и календарь опубликованы/обновлены!' : '✅ Zodiac panel and calendar published/updated!')
+        : `❌ ${res.error}`,
+    });
+  }
+}
+
+export async function handleBirthdayInteraction(interaction: ButtonInteraction | ModalSubmitInteraction): Promise<void> {
+  if (!interaction.guild) return;
+  const guildId = interaction.guild.id;
+  const settings = getGuildSettings(guildId);
+  const lang = getLang(settings.language);
+
+  if (interaction.isButton()) {
+    if (interaction.customId === 'bday_toggle_vis') {
+      const existing = getBirthday(guildId, interaction.user.id);
+      if (!existing) {
+        await interaction.reply({
+          content: lang === 'ru' ? 'Сначала выберите знак зодиака выше и введите дату.' : 'Select your zodiac sign above and enter your birthday first.',
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      const updated = setBirthdayVisibility(guildId, interaction.user.id, !existing.isPublic);
+      await refreshBirthdayCalendarMessage(interaction.guild);
+      await interaction.reply({
+        content: lang === 'ru'
+          ? `✅ Ваше имя в календаре теперь **${updated?.isPublic ? 'видимо' : 'скрыто'}**.`
+          : `✅ Your name in the calendar is now **${updated?.isPublic ? 'visible' : 'hidden'}**.`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (interaction.customId === 'bday_remove') {
+      const removed = deleteBirthday(guildId, interaction.user.id);
+      if (removed) await refreshBirthdayCalendarMessage(interaction.guild);
+      await interaction.reply({
+        content: removed
+          ? (lang === 'ru' ? '🗑️ Дата рождения удалена.' : '🗑️ Birthday removed.')
+          : (lang === 'ru' ? 'У вас нет сохранённой даты.' : 'You do not have a saved birthday.'),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (interaction.customId.startsWith('bday_zodiac_')) {
+      const signId = interaction.customId.replace('bday_zodiac_', '');
+      const zDef = getZodiacDef(signId);
+      const existing = getBirthday(guildId, interaction.user.id);
+
+      const modal = new ModalBuilder()
+        .setCustomId(`bday_modal_${signId}`)
+        .setTitle(`${zDef.emoji} ${zDef.names[lang]} (${zDef.range})`.slice(0, 45));
+
+      const dateInput = new TextInputBuilder()
+        .setCustomId('bday_date')
+        .setLabel(lang === 'ru' ? 'Дата (ДД.ММ или ДД.ММ.ГГГГ)' : 'Date (DD.MM or DD.MM.YYYY)')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder('15.05 or 15.05.1998')
+        .setRequired(true)
+        .setMaxLength(16);
+
+      if (existing) {
+        const dd = String(existing.day).padStart(2, '0');
+        const mm = String(existing.month).padStart(2, '0');
+        dateInput.setValue(existing.year ? `${dd}.${mm}.${existing.year}` : `${dd}.${mm}`);
+      }
+
+      const visInput = new TextInputBuilder()
+        .setCustomId('bday_visibility')
+        .setLabel(lang === 'ru' ? 'Видимость: public или private' : 'Visibility: public or private')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder('public')
+        .setValue(existing ? (existing.isPublic ? 'public' : 'private') : 'public')
+        .setRequired(false)
+        .setMaxLength(16);
+
+      modal.addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(dateInput),
+        new ActionRowBuilder<TextInputBuilder>().addComponents(visInput)
+      );
+
+      await interaction.showModal(modal);
+      return;
+    }
+  }
+
+  if (interaction.isModalSubmit() && interaction.customId.startsWith('bday_modal_')) {
+    const rawDate = interaction.fields.getTextInputValue('bday_date');
+    const rawVis = interaction.fields.getTextInputValue('bday_visibility').trim().toLowerCase();
+    const parsed = parseBirthdayDateString(rawDate);
+
+    if (!parsed) {
+      await interaction.reply({
+        content: lang === 'ru'
+          ? '❌ Неверный формат даты. Введите `ДД.ММ` или `ДД.ММ.ГГГГ` (например, `15.05` или `15.05.1997`).'
+          : '❌ Invalid date format. Use `DD.MM` or `DD.MM.YYYY` (e.g. `15.05`).',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    const isPublic = !['private', 'hidden', 'скрыто', 'нет', 'no', '0'].includes(rawVis);
+    const saved = upsertBirthday({
+      guildId,
+      userId: interaction.user.id,
+      day: parsed.day,
+      month: parsed.month,
+      year: parsed.year,
+      isPublic,
+    });
+    await refreshBirthdayCalendarMessage(interaction.guild);
+
+    const zDef = getZodiacDef(saved.zodiac);
+    const dd = String(saved.day).padStart(2, '0');
+    const mm = String(saved.month).padStart(2, '0');
+    await interaction.reply({
+      content: lang === 'ru'
+        ? `🎂 Готово! Сохранено **${dd}.${mm}${saved.year ? `.${saved.year}` : ''}** (${zDef.emoji} ${zDef.names.ru}), видимость: **${saved.isPublic ? 'открытая' : 'скрытая'}**.`
+        : `🎂 Saved **${dd}.${mm}${saved.year ? `.${saved.year}` : ''}** (${zDef.emoji} ${zDef.names[lang]}), visibility: **${saved.isPublic ? 'public' : 'hidden'}**.`,
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+}

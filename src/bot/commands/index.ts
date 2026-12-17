@@ -23,6 +23,11 @@ import { handleInventory } from './inventory/index.js';
 import * as imagine from './imagine.js';
 import { handleVoice } from './voice.js';
 import { handleAICommand, handleTranslateCommand } from './ai.js';
+import { handleTicketCommand } from './tickets.js';
+import { handleLfgCommand } from './lfg.js';
+import { handleStreamsCommand } from './streams.js';
+import { handleBirthdayCommand } from './birthdays.js';
+import { handleProfileCommand } from './profile.js';
 
 export { commands };
 export { handleGiveawayButton, handleBlackjackButton, handleCasinoInteraction, handleCasinoModal, handleBlackjackCasinoButton };
@@ -108,6 +113,21 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
         await handleSteamAdminCommand(interaction);
         break;
       }
+      case 'ticket':
+        await handleTicketCommand(interaction);
+        break;
+      case 'lfg':
+        await handleLfgCommand(interaction);
+        break;
+      case 'streams':
+        await handleStreamsCommand(interaction);
+        break;
+      case 'birthday':
+        await handleBirthdayCommand(interaction);
+        break;
+      case 'profile':
+        await handleProfileCommand(interaction);
+        break;
     }
     console.log(`[CMD] /${interaction.commandName} completed successfully`);
   } catch (error) {

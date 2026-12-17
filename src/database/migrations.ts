@@ -662,4 +662,169 @@ export function runMigrations(): void {
       if (!e.message.includes('duplicate column')) throw e;
     }
   }
+
+  // v1.5 Modules: Tickets, LFG, Stream & RSS Alerts, Birthdays & Profile Cards
+  const v15ModuleColumns = [
+    // Tickets / Support
+    'ALTER TABLE guild_settings ADD COLUMN enableTickets INTEGER DEFAULT 0',
+    "ALTER TABLE guild_settings ADD COLUMN ticketsMode TEXT DEFAULT 'thread'",
+    'ALTER TABLE guild_settings ADD COLUMN ticketsPanelChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsPanelMessageId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsCategoryId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsLogChannelId TEXT DEFAULT NULL',
+    "ALTER TABLE guild_settings ADD COLUMN ticketsSupportRoleIds TEXT DEFAULT '[]'",
+    'ALTER TABLE guild_settings ADD COLUMN ticketsPanelTitle TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsPanelDescription TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsWelcomeMessage TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsMaxOpenPerUser INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsCounter INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsPanelButtonLabel TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsPanelButtonEmoji TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsPanelColor TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsChannelNameTemplate TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN ticketsAllowUserClose INTEGER DEFAULT 1',
+    // LFG / Squad Signups
+    'ALTER TABLE guild_settings ADD COLUMN enableLfg INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN lfgChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN lfgPingRoleId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN lfgDefaultMaxSlots INTEGER DEFAULT 4',
+    'ALTER TABLE guild_settings ADD COLUMN lfgAllowMemberCreate INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN lfgReminderMinutes INTEGER DEFAULT 15',
+    // Stream & Feed Alerts
+    'ALTER TABLE guild_settings ADD COLUMN enableStreamAlerts INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN streamAlertsChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN streamAlertsCheckInterval INTEGER DEFAULT 10',
+    'ALTER TABLE guild_settings ADD COLUMN streamAlertsTwitchClientId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN streamAlertsTwitchClientSecret TEXT DEFAULT NULL',
+    // Birthdays & Member Cards
+    'ALTER TABLE guild_settings ADD COLUMN enableBirthdays INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelMessageId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysListMessageId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysAnnounceChannelId TEXT DEFAULT NULL',
+    "ALTER TABLE guild_settings ADD COLUMN birthdaysPrivacyMode TEXT DEFAULT 'user_choice'",
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysGreetingMessage TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysGreetingImageUrl TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysRoleId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysRewardCoins INTEGER DEFAULT 0',
+    "ALTER TABLE guild_settings ADD COLUMN birthdaysTimezone TEXT DEFAULT 'UTC'",
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelTitle TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysPanelDescription TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysCalendarTitle TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN birthdaysColor TEXT DEFAULT NULL',
+  ];
+
+  for (const sql of v15ModuleColumns) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tickets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      ticket_number INTEGER NOT NULL,
+      channel_id TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'thread',
+      creator_id TEXT NOT NULL,
+      claimed_by TEXT DEFAULT NULL,
+      topic TEXT NOT NULL DEFAULT 'Support',
+      status TEXT NOT NULL DEFAULT 'open',
+      close_reason TEXT DEFAULT NULL,
+      transcript_url TEXT DEFAULT NULL,
+      created_at INTEGER NOT NULL,
+      closed_at INTEGER DEFAULT NULL,
+      closed_by TEXT DEFAULT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tickets_guild_status ON tickets(guild_id, status);
+    CREATE INDEX IF NOT EXISTS idx_tickets_channel ON tickets(channel_id);
+
+    CREATE TABLE IF NOT EXISTS lfg_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT DEFAULT NULL,
+      creator_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      game TEXT DEFAULT NULL,
+      description TEXT DEFAULT NULL,
+      activity_type TEXT NOT NULL DEFAULT 'raid',
+      max_slots INTEGER NOT NULL DEFAULT 4,
+      starts_at INTEGER DEFAULT NULL,
+      roles_config TEXT DEFAULT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      reminder_sent INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lfg_events_guild_status ON lfg_events(guild_id, status);
+    CREATE INDEX IF NOT EXISTS idx_lfg_events_message ON lfg_events(message_id);
+
+    CREATE TABLE IF NOT EXISTS lfg_signups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id INTEGER NOT NULL,
+      user_id TEXT NOT NULL,
+      role_key TEXT NOT NULL DEFAULT 'member',
+      status TEXT NOT NULL DEFAULT 'joined',
+      joined_at INTEGER NOT NULL,
+      UNIQUE(event_id, user_id),
+      FOREIGN KEY(event_id) REFERENCES lfg_events(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_lfg_signups_event ON lfg_signups(event_id);
+
+    CREATE TABLE IF NOT EXISTS stream_feeds (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      channel_id TEXT DEFAULT NULL,
+      mention_role_id TEXT DEFAULT NULL,
+      custom_message TEXT DEFAULT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      last_item_id TEXT DEFAULT NULL,
+      is_live INTEGER NOT NULL DEFAULT 0,
+      last_checked_at INTEGER DEFAULT NULL,
+      last_error TEXT DEFAULT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE(guild_id, platform, source_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stream_feeds_guild ON stream_feeds(guild_id, enabled);
+
+    CREATE TABLE IF NOT EXISTS stream_feed_seen (
+      feed_id INTEGER NOT NULL,
+      item_key TEXT NOT NULL,
+      seen_at INTEGER NOT NULL,
+      PRIMARY KEY(feed_id, item_key),
+      FOREIGN KEY(feed_id) REFERENCES stream_feeds(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_birthdays (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      month INTEGER NOT NULL,
+      day INTEGER NOT NULL,
+      year INTEGER DEFAULT NULL,
+      zodiac TEXT NOT NULL,
+      is_public INTEGER NOT NULL DEFAULT 1,
+      last_celebrated_year INTEGER DEFAULT NULL,
+      active_role_until INTEGER DEFAULT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY(guild_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_guild_birthdays_month_day ON guild_birthdays(month, day);
+
+    CREATE TABLE IF NOT EXISTS member_profiles (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      in_game_name TEXT DEFAULT NULL,
+      favorite_game TEXT DEFAULT NULL,
+      timezone TEXT DEFAULT NULL,
+      bio TEXT DEFAULT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY(guild_id, user_id)
+    );
+  `);
 }

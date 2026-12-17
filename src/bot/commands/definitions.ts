@@ -572,4 +572,123 @@ export const commands = [
           opt.setName('name')
             .setDescription('Gemini model name (e.g. gemini-2.5-flash)')
             .setRequired(false))),
+
+  // Tickets / Support
+  new SlashCommandBuilder()
+    .setName('ticket')
+    .setDescription('Support tickets management')
+    .addSubcommand(sub =>
+      sub.setName('open')
+        .setDescription('Open a new support ticket')
+        .addStringOption(opt => opt.setName('topic').setDescription('Short subject').setMaxLength(200)))
+    .addSubcommand(sub => sub.setName('claim').setDescription('Claim current ticket (support staff)'))
+    .addSubcommand(sub =>
+      sub.setName('close')
+        .setDescription('Close current ticket')
+        .addStringOption(opt => opt.setName('reason').setDescription('Closing reason').setMaxLength(300)))
+    .addSubcommand(sub =>
+      sub.setName('add')
+        .setDescription('Add a member to current ticket')
+        .addUserOption(opt => opt.setName('user').setDescription('Member to add').setRequired(true)))
+    .addSubcommand(sub => sub.setName('panel').setDescription('Publish or refresh the ticket panel (Admin/Manager)')),
+
+  // LFG / Squad Signups
+  new SlashCommandBuilder()
+    .setName('lfg')
+    .setDescription('Squad signups and raid group finder')
+    .addSubcommand(sub =>
+      sub.setName('create')
+        .setDescription('Create a new LFG / Raid signup')
+        .addStringOption(opt => opt.setName('title').setDescription('Event title').setRequired(true).setMaxLength(100))
+        .addStringOption(opt => opt.setName('game').setDescription('Game name').setMaxLength(80))
+        .addStringOption(opt =>
+          opt.setName('activity')
+            .setDescription('Activity type')
+            .addChoices(
+              { name: 'Raid / Boss', value: 'raid' },
+              { name: 'Dungeon / Silo', value: 'dungeon' },
+              { name: 'PvP / War', value: 'pvp' },
+              { name: 'Co-op / Chill', value: 'coop' }
+            ))
+        .addIntegerOption(opt => opt.setName('slots').setDescription('Max slots (2-50)').setMinValue(2).setMaxValue(50))
+        .addIntegerOption(opt => opt.setName('in_minutes').setDescription('Starts in X minutes').setMinValue(5).setMaxValue(20160))
+        .addStringOption(opt =>
+          opt.setName('mode')
+            .setDescription('Signup style')
+            .addChoices(
+              { name: 'Open Squad Slots', value: 'squad' },
+              { name: 'Role-Based (Tank / Healer / DPS / Flex)', value: 'roles' }
+            ))
+        .addStringOption(opt => opt.setName('description').setDescription('Extra details or requirements').setMaxLength(400)))
+    .addSubcommand(sub => sub.setName('list').setDescription('List active LFG events'))
+    .addSubcommand(sub =>
+      sub.setName('close')
+        .setDescription('Close an active LFG event')
+        .addIntegerOption(opt => opt.setName('id').setDescription('LFG event ID').setRequired(true))),
+
+  // Stream & Feed Alerts
+  new SlashCommandBuilder()
+    .setName('streams')
+    .setDescription('Manage Twitch, YouTube, and RSS feed alerts (Admin/Manager)')
+    .addSubcommand(sub =>
+      sub.setName('add')
+        .setDescription('Add a Twitch, YouTube, or RSS alert source')
+        .addStringOption(opt =>
+          opt.setName('platform')
+            .setDescription('Source platform')
+            .setRequired(true)
+            .addChoices(
+              { name: 'Twitch Live', value: 'twitch' },
+              { name: 'YouTube Channel', value: 'youtube' },
+              { name: 'RSS / Atom Feed', value: 'rss' }
+            ))
+        .addStringOption(opt => opt.setName('source').setDescription('Twitch login, YouTube channel/handle, or RSS URL').setRequired(true))
+        .addStringOption(opt => opt.setName('name').setDescription('Display name').setMaxLength(80))
+        .addChannelOption(opt => opt.setName('channel').setDescription('Override alert channel'))
+        .addRoleOption(opt => opt.setName('role').setDescription('Role to mention')))
+    .addSubcommand(sub => sub.setName('list').setDescription('List configured stream & feed alerts'))
+    .addSubcommand(sub =>
+      sub.setName('remove')
+        .setDescription('Remove an alert feed')
+        .addIntegerOption(opt => opt.setName('id').setDescription('Feed ID').setRequired(true)))
+    .addSubcommand(sub =>
+      sub.setName('test')
+        .setDescription('Test a configured stream/RSS feed')
+        .addIntegerOption(opt => opt.setName('id').setDescription('Feed ID').setRequired(true))),
+
+  // Birthdays
+  new SlashCommandBuilder()
+    .setName('birthday')
+    .setDescription('Server birthday calendar and zodiac sign')
+    .addSubcommand(sub =>
+      sub.setName('set')
+        .setDescription('Set your birthday')
+        .addIntegerOption(opt => opt.setName('day').setDescription('Day (1-31)').setRequired(true).setMinValue(1).setMaxValue(31))
+        .addIntegerOption(opt => opt.setName('month').setDescription('Month (1-12)').setRequired(true).setMinValue(1).setMaxValue(12))
+        .addIntegerOption(opt => opt.setName('year').setDescription('Optional birth year').setMinValue(1920).setMaxValue(2026))
+        .addBooleanOption(opt => opt.setName('private').setDescription('Hide your name in the server calendar list')))
+    .addSubcommand(sub => sub.setName('remove').setDescription('Remove your saved birthday'))
+    .addSubcommand(sub =>
+      sub.setName('visibility')
+        .setDescription('Choose whether your name appears in the birthday list')
+        .addStringOption(opt =>
+          opt.setName('mode')
+            .setDescription('Visibility mode')
+            .setRequired(true)
+            .addChoices(
+              { name: 'Public (show my name)', value: 'public' },
+              { name: 'Hidden (count only)', value: 'private' }
+            )))
+    .addSubcommand(sub => sub.setName('list').setDescription('View server birthdays list'))
+    .addSubcommand(sub => sub.setName('panel').setDescription('Publish or refresh the zodiac birthday panel & calendar (Admin/Manager)')),
+
+  // Gaming & Community Member Card
+  new SlashCommandBuilder()
+    .setName('profile')
+    .setDescription('View or edit gaming & community member profile card')
+    .addSubcommand(sub =>
+      sub.setName('view')
+        .setDescription('View your or another member profile card')
+        .addUserOption(opt => opt.setName('user').setDescription('Target member')))
+    .addSubcommand(sub => sub.setName('edit').setDescription('Edit your in-game name, favorite game, timezone, and bio')),
 ];

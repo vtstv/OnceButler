@@ -14,6 +14,7 @@ import { registerAdminRoutes } from './routes/adminRoutes.js';
 import { registerGuildCommunityRoutes } from './routes/guildCommunityRoutes.js';
 import { registerGuildMetaRoutes } from './routes/guildMetaRoutes.js';
 import { registerGuildModulesRoutes } from './routes/guildModulesRoutes.js';
+import { registerGuildExtendedModulesRoutes } from './routes/guildExtendedModulesRoutes.js';
 import { registerHealthRoutes } from './routes/healthRoutes.js';
 
 export interface ControlApiOptions {
@@ -42,6 +43,7 @@ export async function createControlApiServer(
         'req.body.aiApiKey',
         'req.body.imageGenApiKey',
         'req.body.twitchDropsApiKey',
+        'req.body.streamAlertsTwitchClientSecret',
       ],
     },
     bodyLimit: 256 * 1024, // 256 KB strict cap
@@ -106,6 +108,7 @@ export async function createControlApiServer(
   registerGuildMetaRoutes(app, client, botAdminIds);
   registerGuildModulesRoutes(app, client, botAdminIds);
   registerGuildCommunityRoutes(app, client, botAdminIds);
+  registerGuildExtendedModulesRoutes(app, client, botAdminIds);
   registerAdminRoutes(app, client, botAdminIds);
 
   return app;

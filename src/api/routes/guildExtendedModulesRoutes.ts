@@ -1,0 +1,314 @@
+// Copyright (c) 2026 Murr (https://github.com/vtstv)
+// OnceButler Control API - Extended Modules Routes (Tickets, LFG, Stream Alerts, Birthdays)
+// Licensed under MIT License
+
+import type { Client } from 'discord.js';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { env } from '../../config/env.js';
+import { deleteBirthday, listGuildBirthdays } from '../../database/repositories/birthdaysRepo.js';
+import {
+  deleteLfgEvent,
+  getLfgEventById,
+  getLfgSignups,
+  listGuildLfgEvents,
+  updateLfgEventStatus,
+} from '../../database/repositories/lfgRepo.js';
+import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
+import {
+  createStreamFeed,
+  deleteStreamFeed,
+  getStreamFeedById,
+  listGuildStreamFeeds,
+  updateStreamFeed,
+  type StreamPlatform,
+} from '../../database/repositories/streamFeedsRepo.js';
+import { listGuildTickets } from '../../database/repositories/ticketsRepo.js';
+import {
+  getZodiacDef,
+  publishBirthdayPanelAndList,
+  refreshBirthdayCalendarMessage,
+} from '../../birthdays/birthdayService.js';
+import { publishLfgEvent, refreshLfgMessage } from '../../lfg/lfgService.js';
+import { assertSafePublicUrl, resolveYouTubeChannelFeedUrl } from '../../streams/feedParser.js';
+import { testSingleStreamFeed } from '../../streams/streamAlertsService.js';
+import { closeTicketById, publishTicketPanel } from '../../tickets/ticketsService.js';
+import { requireGuildRole } from '../auth/rbac.js';
+import { assertGuildOwnership, parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
+import { nullableSnowflakeSchema, SNOWFLAKE_REGEX } from '../utils/validators.js';
+
+const createLfgSchema = z.object({
+  title: z.string().min(1).max(100),
+  game: z.string().max(80).nullable().optional(),
+  description: z.string().max(500).nullable().optional(),
+  activityType: z.enum(['raid', 'dungeon', 'pvp', 'coop']).default('raid'),
+  channelId: nullableSnowflakeSchema,
+  maxSlots: z.number().int().min(2).max(50).default(4),
+  startsAt: z.number().int().nullable().optional(),
+  roleBased: z.boolean().default(false),
+  rolesConfig: z.object({
+    tank: z.number().int().min(0).max(20).optional(),
+    healer: z.number().int().min(0).max(20).optional(),
+    dps: z.number().int().min(0).max(40).optional(),
+    flex: z.number().int().min(0).max(20).optional(),
+  }).strict().nullable().optional(),
+}).strict();
+
+const createStreamFeedSchema = z.object({
+  platform: z.enum(['twitch', 'youtube', 'rss']),
+  sourceId: z.string().min(1).max(300),
+  displayName: z.string().min(1).max(80),
+  channelId: nullableSnowflakeSchema,
+  mentionRoleId: nullableSnowflakeSchema,
+  customMessage: z.string().max(300).nullable().optional(),
+}).strict();
+
+const patchStreamFeedSchema = z.object({
+  displayName: z.string().min(1).max(80).optional(),
+  channelId: nullableSnowflakeSchema,
+  mentionRoleId: nullableSnowflakeSchema,
+  customMessage: z.string().max(300).nullable().optional(),
+  enabled: z.boolean().optional(),
+}).strict();
+
+const closeTicketSchema = z.object({
+  reason: z.string().max(300).nullable().optional(),
+}).strict();
+
+export function registerGuildExtendedModulesRoutes(
+  app: FastifyInstance,
+  client: Client,
+  botAdminIds: string[] = env.botAdminIds
+): void {
+  const managerGuard = requireGuildRole(client, 'guild_manager', botAdminIds);
+
+  // ==================== TICKETS ====================
+  app.get('/api/v1/guilds/:guildId/tickets', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const tickets = listGuildTickets(guildId, undefined, 100);
+    return sendOk(reply, { tickets });
+  });
+
+  app.post('/api/v1/guilds/:guildId/tickets/panel', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const guild = client.guilds.cache.get(guildId)!;
+    const res = await publishTicketPanel(guild);
+    if (!res.ok) return sendError(reply, 400, 'BAD_REQUEST', res.error || 'Failed to publish ticket panel');
+    return sendOk(reply, { published: true });
+  });
+
+  app.post('/api/v1/guilds/:guildId/tickets/:ticketId/close', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId, ticketId } = req.params as { guildId: string; ticketId: string };
+    const id = parseIntIdOrReply(ticketId, reply, 'ticket ID');
+    if (id === null) return;
+    const parsed = closeTicketSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid close payload', parsed.error.flatten());
+    }
+    const guild = client.guilds.cache.get(guildId)!;
+    const actorId = req.obUserId || client.user?.id || '0';
+    const res = await closeTicketById(guild, id, actorId, parsed.data.reason ?? null);
+    if (!res.ok) return sendError(reply, 400, 'BAD_REQUEST', res.error);
+    return sendOk(reply, { ticket: res.ticket });
+  });
+
+  // ==================== LFG / SQUAD SIGNUPS ====================
+  app.get('/api/v1/guilds/:guildId/lfg', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const events = listGuildLfgEvents(guildId, true, 50).map(ev => ({
+      ...ev,
+      signups: getLfgSignups(ev.id),
+    }));
+    return sendOk(reply, { events });
+  });
+
+  app.post('/api/v1/guilds/:guildId/lfg', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const parsed = createLfgSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid LFG payload', parsed.error.flatten());
+    }
+    const guild = client.guilds.cache.get(guildId)!;
+    const d = parsed.data;
+    const rolesConfig = d.rolesConfig
+      ? d.rolesConfig
+      : d.roleBased
+        ? { tank: 1, healer: 1, dps: Math.max(1, d.maxSlots - 2) }
+        : null;
+
+    const res = await publishLfgEvent(guild, {
+      channelId: d.channelId ?? null,
+      creatorId: req.obUserId || client.user?.id || guild.ownerId,
+      title: d.title,
+      game: d.game ?? null,
+      description: d.description ?? null,
+      activityType: d.activityType,
+      maxSlots: d.maxSlots,
+      startsAt: d.startsAt ?? null,
+      rolesConfig,
+    });
+
+    if (!res.ok) return sendError(reply, 400, 'BAD_REQUEST', res.error);
+    return sendOk(reply, { event: { ...res.event, signups: getLfgSignups(res.event.id) } }, 201);
+  });
+
+  app.post('/api/v1/guilds/:guildId/lfg/:eventId/close', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId, eventId } = req.params as { guildId: string; eventId: string };
+    const id = parseIntIdOrReply(eventId, reply, 'LFG event ID');
+    if (id === null) return;
+    const existing = getLfgEventById(id);
+    if (!assertGuildOwnership(existing, guildId, reply, 'LFG event')) return;
+    const updated = updateLfgEventStatus(id, 'closed')!;
+    const guild = client.guilds.cache.get(guildId)!;
+    await refreshLfgMessage(guild, id);
+    return sendOk(reply, { event: updated });
+  });
+
+  app.delete('/api/v1/guilds/:guildId/lfg/:eventId', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId, eventId } = req.params as { guildId: string; eventId: string };
+    const id = parseIntIdOrReply(eventId, reply, 'LFG event ID');
+    if (id === null) return;
+    const existing = getLfgEventById(id);
+    if (!assertGuildOwnership(existing, guildId, reply, 'LFG event')) return;
+    deleteLfgEvent(id);
+    return sendOk(reply, { deleted: true });
+  });
+
+  // ==================== STREAM & RSS ALERTS ====================
+  app.get('/api/v1/guilds/:guildId/stream-feeds', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    return sendOk(reply, { feeds: listGuildStreamFeeds(guildId) });
+  });
+
+  app.post('/api/v1/guilds/:guildId/stream-feeds', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const parsed = createStreamFeedSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid stream feed payload', parsed.error.flatten());
+    }
+    const { platform, displayName, channelId, mentionRoleId, customMessage } = parsed.data;
+    let sourceId = parsed.data.sourceId.trim();
+
+    try {
+      if (platform === 'rss') {
+        await assertSafePublicUrl(sourceId);
+      } else if (platform === 'youtube') {
+        const resolved = await resolveYouTubeChannelFeedUrl(sourceId);
+        sourceId = resolved.channelId;
+      } else if (platform === 'twitch') {
+        sourceId = sourceId.replace(/^https?:\/\/(www\.)?twitch\.tv\//i, '').replace(/\/.*$/, '').toLowerCase();
+        if (!/^[a-z0-9_]{2,32}$/.test(sourceId)) {
+          return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid Twitch username');
+        }
+      }
+      const feed = createStreamFeed({
+        guildId,
+        platform: platform as StreamPlatform,
+        sourceId,
+        displayName,
+        channelId: channelId ?? null,
+        mentionRoleId: mentionRoleId ?? null,
+        customMessage: customMessage ?? null,
+      });
+      return sendOk(reply, { feed }, 201);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to create feed';
+      const status = msg.includes('UNIQUE constraint') ? 409 : 400;
+      return sendError(reply, status, status === 409 ? 'CONFLICT' : 'BAD_REQUEST', msg);
+    }
+  });
+
+  app.patch('/api/v1/guilds/:guildId/stream-feeds/:feedId', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId, feedId } = req.params as { guildId: string; feedId: string };
+    const id = parseIntIdOrReply(feedId, reply, 'feed ID');
+    if (id === null) return;
+    const existing = getStreamFeedById(id);
+    if (!assertGuildOwnership(existing, guildId, reply, 'Stream feed')) return;
+    const parsed = patchStreamFeedSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid feed update payload', parsed.error.flatten());
+    }
+    const updated = updateStreamFeed(id, parsed.data);
+    return sendOk(reply, { feed: updated });
+  });
+
+  app.post('/api/v1/guilds/:guildId/stream-feeds/:feedId/test', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId, feedId } = req.params as { guildId: string; feedId: string };
+    const id = parseIntIdOrReply(feedId, reply, 'feed ID');
+    if (id === null) return;
+    const existing = getStreamFeedById(id);
+    if (!assertGuildOwnership(existing, guildId, reply, 'Stream feed')) return;
+    const result = await testSingleStreamFeed(client, existing);
+    return sendOk(reply, result);
+  });
+
+  app.delete('/api/v1/guilds/:guildId/stream-feeds/:feedId', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId, feedId } = req.params as { guildId: string; feedId: string };
+    const id = parseIntIdOrReply(feedId, reply, 'feed ID');
+    if (id === null) return;
+    const existing = getStreamFeedById(id);
+    if (!assertGuildOwnership(existing, guildId, reply, 'Stream feed')) return;
+    deleteStreamFeed(id);
+    return sendOk(reply, { deleted: true });
+  });
+
+  // ==================== BIRTHDAYS ====================
+  app.get('/api/v1/guilds/:guildId/birthdays', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const guild = client.guilds.cache.get(guildId)!;
+    const settings = getGuildSettings(guildId);
+    const records = listGuildBirthdays(guildId);
+
+    const entries = records.map(r => {
+      const z = getZodiacDef(r.zodiac);
+      const hidden =
+        settings.birthdaysPrivacyMode === 'anonymous' ||
+        (settings.birthdaysPrivacyMode === 'user_choice' && !r.isPublic);
+      const member = !hidden ? guild.members.cache.get(r.userId) : undefined;
+      return {
+        month: r.month,
+        day: r.day,
+        zodiac: r.zodiac,
+        zodiacEmoji: z.emoji,
+        isPublic: !hidden,
+        userId: hidden ? null : r.userId,
+        displayName: hidden ? null : (member?.displayName ?? r.userId),
+      };
+    });
+
+    return sendOk(reply, {
+      privacyMode: settings.birthdaysPrivacyMode,
+      totalCount: records.length,
+      entries,
+    });
+  });
+
+  app.post('/api/v1/guilds/:guildId/birthdays/panel', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const guild = client.guilds.cache.get(guildId)!;
+    const res = await publishBirthdayPanelAndList(guild);
+    if (!res.ok) return sendError(reply, 400, 'BAD_REQUEST', res.error || 'Failed to publish birthday panel');
+    return sendOk(reply, { published: true });
+  });
+
+  app.post('/api/v1/guilds/:guildId/birthdays/refresh-list', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const guild = client.guilds.cache.get(guildId)!;
+    await refreshBirthdayCalendarMessage(guild);
+    return sendOk(reply, { refreshed: true });
+  });
+
+  app.delete('/api/v1/guilds/:guildId/birthdays/:userId', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId, userId } = req.params as { guildId: string; userId: string };
+    if (!SNOWFLAKE_REGEX.test(userId)) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid user ID');
+    }
+    const deleted = deleteBirthday(guildId, userId);
+    if (!deleted) {
+      return sendError(reply, 404, 'NOT_FOUND', 'Birthday entry not found');
+    }
+    const guild = client.guilds.cache.get(guildId)!;
+    await refreshBirthdayCalendarMessage(guild).catch(() => {});
+    return sendOk(reply, { deleted: true });
+  });
+}
