@@ -158,6 +158,16 @@ export function addLevelRole(guildId: string, level: number, roleId: string): nu
   return result.lastInsertRowid as number;
 }
 
+export function getLevelRoleById(id: number): LevelRole | null {
+  const db = getDb();
+  const row = db.prepare(`
+    SELECT id, guild_id as guildId, level, role_id as roleId, created_at as createdAt
+    FROM level_roles
+    WHERE id = ?
+  `).get(id) as LevelRole | undefined;
+  return row ?? null;
+}
+
 export function removeLevelRole(id: number): void {
   const db = getDb();
   db.prepare(`DELETE FROM level_roles WHERE id = ?`).run(id);

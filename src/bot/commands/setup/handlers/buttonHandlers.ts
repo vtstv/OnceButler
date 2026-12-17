@@ -128,6 +128,7 @@ async function handleToggleButtons(
     'setup_toggle_achievements': 'enableAchievements',
     'setup_toggle_autoleaderboard': 'enableAutoLeaderboard',
     'setup_toggle_welcome': 'enableWelcome',
+    'setup_welcome_toggle_leave': 'enableLeaveMessages',
     'setup_toggle_economy': 'enableEconomy',
     'setup_toggle_giveaways': 'enableGiveaways',
     'setup_toggle_giveaway_dm': 'giveawayDmWinners',
@@ -141,6 +142,7 @@ async function handleToggleButtons(
     'setup_ai_toggle': 'enableAI',
     'setup_ai_allchannels': 'aiAllowAllChannels',
     'setup_ai_dms': 'aiAllowDMs',
+    'setup_ai_replytrigger': 'aiAllowReplyTrigger',
   };
 
   const settingKey = toggleMappings[i.customId];

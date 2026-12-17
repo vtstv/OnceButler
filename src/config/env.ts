@@ -11,10 +11,20 @@ function requireEnv(key: string): string {
   return value;
 }
 
+function parseAdminIds(): string[] {
+  const combined = [process.env.ADMIN || '', process.env.BOT_ADMIN_IDS || '']
+    .join(',')
+    .split(',')
+    .map(id => id.trim())
+    .filter(id => /^\d{17,20}$/.test(id));
+  return Array.from(new Set(combined));
+}
+
 export const env = {
   discordToken: requireEnv('DISCORD_TOKEN'),
   clientId: requireEnv('DISCORD_CLIENT_ID'),
   adminId: process.env.ADMIN || '',
+  botAdminIds: parseAdminIds(),
   dataPath: process.env.DATA_PATH || './data',
   tickIntervalMs: 60_000,
   roleUpdateCooldownMs: 30_000,
@@ -23,4 +33,14 @@ export const env = {
   chaosChance: 0.05,
   // Gemini image model (configurable)
   geminiImageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image',
+  // Remote HTTP Control API
+  apiEnabled: process.env.API_ENABLED === 'true',
+  apiPort: Number.parseInt(process.env.API_PORT || '8787', 10) || 8787,
+  apiBindHost: process.env.API_BIND_HOST || '127.0.0.1',
+  apiHmacSecret: process.env.API_HMAC_SECRET || '',
+  apiAllowedOrigins: (process.env.API_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(o => o.trim())
+    .filter(Boolean),
+  disableSchedulers: process.env.DISABLE_SCHEDULERS === 'true',
 };

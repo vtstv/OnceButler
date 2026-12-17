@@ -9,6 +9,7 @@ import { loadRoles } from './roles/roleStore.js';
 import { closeDb } from './database/db.js';
 import { stopTickScheduler } from './scheduler/tickScheduler.js';
 import { initLocales } from './utils/i18n.js';
+import { startControlApi, stopControlApi } from './api/server.js';
 
 async function main(): Promise<void> {
   console.log('Starting OnceButler...');
@@ -24,14 +25,16 @@ async function main(): Promise<void> {
   const client = createClient();
   registerEvents(client);
 
+  await startControlApi(client);
   await loginClient(client);
 
-  process.on('SIGINT', () => shutdown(client));
-  process.on('SIGTERM', () => shutdown(client));
+  process.on('SIGINT', () => void shutdown(client));
+  process.on('SIGTERM', () => void shutdown(client));
 }
 
-function shutdown(client: { destroy: () => void }): void {
+async function shutdown(client: { destroy: () => void }): Promise<void> {
   console.log('Shutting down...');
+  await stopControlApi();
   stopTickScheduler();
   client.destroy();
   closeDb();

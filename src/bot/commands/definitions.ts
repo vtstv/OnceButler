@@ -168,6 +168,8 @@ export const commands = [
               { name: 'Custom', value: 'custom' },
             ))
         .addIntegerOption(opt => opt.setName('custom_duration').setDescription('Custom duration in minutes (if custom selected)'))
+        .addIntegerOption(opt => opt.setName('days').setDescription('Duration in days (1-365)').setMinValue(1).setMaxValue(365))
+        .addStringOption(opt => opt.setName('end_date').setDescription('Exact UTC end date/time (e.g. 2026-12-31 20:00)'))
         .addIntegerOption(opt => opt.setName('custom_winners').setDescription('Custom number of winners (if custom selected)'))
         .addRoleOption(opt => opt.setName('required_role').setDescription('Only this role can participate (optional)'))
         .addChannelOption(opt => opt.setName('channel').setDescription('Channel for giveaway (default: current)')))

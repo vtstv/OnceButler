@@ -68,12 +68,36 @@ async function handleGiveawayStart(interaction: ChatInputCommandInteraction, loc
   const durationChoice = interaction.options.getString('duration', true);
   const winnersChoice = interaction.options.getString('winners', true);
   const customDuration = interaction.options.getInteger('custom_duration');
+  const days = interaction.options.getInteger('days');
+  const endDateRaw = interaction.options.getString('end_date');
   const customWinners = interaction.options.getInteger('custom_winners');
   const channel = interaction.options.getChannel('channel') ?? interaction.channel;
 
-  const durationMinutes = durationChoice === 'custom' 
-    ? (customDuration ?? 60) 
-    : parseInt(durationChoice, 10);
+  let endsAt: Date;
+  if (endDateRaw) {
+    const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(endDateRaw.trim())
+      ? `${endDateRaw.trim().replace(/\s+/, 'T')}:00Z`
+      : endDateRaw.trim();
+    const parsedDate = new Date(normalized);
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now() + 30_000) {
+      await interaction.reply({ content: t(locale, 'giveaway.durationPositive'), flags: MessageFlags.Ephemeral });
+      return;
+    }
+    endsAt = parsedDate;
+  } else {
+    const durationMinutes = days
+      ? days * 1440
+      : durationChoice === 'custom'
+        ? (customDuration ?? 60)
+        : parseInt(durationChoice, 10);
+    const durationMs = durationMinutes * 60 * 1000;
+    if (durationMs <= 0) {
+      await interaction.reply({ content: t(locale, 'giveaway.durationPositive'), flags: MessageFlags.Ephemeral });
+      return;
+    }
+    endsAt = new Date(Date.now() + durationMs);
+  }
+
   const winners = winnersChoice === 'custom' 
     ? (customWinners ?? 1) 
     : parseInt(winnersChoice, 10);
@@ -82,15 +106,6 @@ async function handleGiveawayStart(interaction: ChatInputCommandInteraction, loc
     await interaction.reply({ content: t(locale, 'giveaway.invalidChannel'), flags: MessageFlags.Ephemeral });
     return;
   }
-
-  // Duration in minutes
-  const durationMs = durationMinutes * 60 * 1000;
-  if (durationMs <= 0) {
-    await interaction.reply({ content: t(locale, 'giveaway.durationPositive'), flags: MessageFlags.Ephemeral });
-    return;
-  }
-
-  const endsAt = new Date(Date.now() + durationMs);
 
   // Create giveaway embed
   const embed = createGiveawayEmbed(prize, endsAt, winners, interaction.user.id, 0, false, undefined, locale);
@@ -331,7 +346,7 @@ function parseDuration(input: string): number | null {
   return value * multipliers[unit];
 }
 
-function createGiveawayEmbed(
+export function createGiveawayEmbed(
   prize: string,
   endsAt: Date,
   winnersCount: number,
@@ -366,7 +381,7 @@ function createGiveawayEmbed(
   return embed;
 }
 
-function createGiveawayButton(disabled: boolean = false, locale: Locale = 'en' as Locale): ActionRowBuilder<ButtonBuilder> {
+export function createGiveawayButton(disabled: boolean = false, locale: Locale = 'en' as Locale): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>()
     .addComponents(
       new ButtonBuilder()

@@ -1,0 +1,44 @@
+# Local development and Docker test overlay for OnceButler
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm bot-test
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build bot
+
+services:
+  bot:
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "127.0.0.1:${API_PORT:-8787}:${API_PORT:-8787}"
+    environment:
+      - NODE_ENV=development
+      - API_ENABLED=${API_ENABLED:-true}
+      - API_PORT=${API_PORT:-8787}
+      - API_BIND_HOST=0.0.0.0
+      - DISABLE_SCHEDULERS=${DISABLE_SCHEDULERS:-true}
+
+  bot-test:
+    image: node:20-alpine
+    working_dir: /app
+    profiles: ["test"]
+    volumes:
+      - .:/app
+      - test_node_modules:/app/node_modules
+    environment:
+      - NODE_ENV=test
+      - DISCORD_TOKEN=test_token
+      - DISCORD_CLIENT_ID=123456789012345678
+      - DATA_PATH=/tmp/oncebutler-test-data
+      - API_ENABLED=false
+    command: >
+      sh -c "apk add --no-cache python3 make g++ >/dev/null &&
+      mkdir -p /tmp/oncebutler-test-data &&
+      cp -f data/roles*.json /tmp/oncebutler-test-data/ &&
+      npm ci &&
+      npm run build &&
+      rm -rf dist/locales &&
+      cp -r src/locales dist/locales &&
+      npm test"
+
+volumes:
+  test_node_modules:

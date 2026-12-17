@@ -646,4 +646,20 @@ export function runMigrations(): void {
   } catch (e: any) {
     console.error('[MIGRATION] Error migrating existing Once Human channels to guild_steam_games:', e);
   }
+
+  // Welcome leave toggle & image URLs + AI reply-to-message trigger
+  const panelFeatureColumns = [
+    { name: 'enableLeaveMessages', sql: 'ALTER TABLE guild_settings ADD COLUMN enableLeaveMessages INTEGER DEFAULT 1' },
+    { name: 'welcomeImageUrl', sql: 'ALTER TABLE guild_settings ADD COLUMN welcomeImageUrl TEXT DEFAULT NULL' },
+    { name: 'leaveImageUrl', sql: 'ALTER TABLE guild_settings ADD COLUMN leaveImageUrl TEXT DEFAULT NULL' },
+    { name: 'aiAllowReplyTrigger', sql: 'ALTER TABLE guild_settings ADD COLUMN aiAllowReplyTrigger INTEGER DEFAULT 1' },
+  ];
+
+  for (const col of panelFeatureColumns) {
+    try {
+      db.exec(col.sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
 }

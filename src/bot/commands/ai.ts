@@ -2,9 +2,12 @@
 // OnceButler Discord Bot - AI Commands (/ai and /translate)
 // Licensed under MIT License
 
-import { ChatInputCommandInteraction, MessageFlags, Guild } from 'discord.js';
+import { ChatInputCommandInteraction, Message, MessageFlags } from 'discord.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { chat, translate, isProviderConfigured, AIConfig, LANGUAGE_CODES } from '../../ai/index.js';
+
+const AI_SYSTEM_PROMPT =
+  'You are a helpful AI assistant on a Discord server. Be concise but friendly. Format your responses for Discord when appropriate (use markdown, emojis, etc.).';
 
 function splitMessage(content: string, maxLength = 2000): string[] {
   const messages: string[] = [];
@@ -111,7 +114,7 @@ export async function handleAICommand(interaction: ChatInputCommandInteraction):
   try {
     const response = await chat(config, {
       prompt,
-      systemPrompt: 'You are a helpful AI assistant on a Discord server. Be concise but friendly. Format your responses for Discord when appropriate (use markdown, emojis, etc.).',
+      systemPrompt: AI_SYSTEM_PROMPT,
       maxTokens: 2048,
     });
     
@@ -208,5 +211,110 @@ export async function handleTranslateCommand(interaction: ChatInputCommandIntera
   } catch (error) {
     console.error('[TRANSLATE CMD] Error:', error);
     await interaction.editReply('❌ An error occurred while translating.');
+  }
+}
+
+export function parseAiReplyCommand(content: string): { matched: boolean; extraPrompt: string } {
+  const match = content.match(/^\s*\/ai(?:\s+([\s\S]*))?$/i);
+  if (!match) {
+    return { matched: false, extraPrompt: '' };
+  }
+  return { matched: true, extraPrompt: (match[1] ?? '').trim() };
+}
+
+export function buildReplyPromptFromReferenced(referenced: Message, extraPrompt: string): string | null {
+  const parts: string[] = [];
+  if (referenced.content?.trim()) {
+    parts.push(referenced.content.trim());
+  }
+  for (const embed of referenced.embeds ?? []) {
+    const embedText = [embed.title, embed.description].filter(Boolean).join('\n').trim();
+    if (embedText) {
+      parts.push(embedText);
+    }
+  }
+  const quotedText = parts.join('\n\n').trim();
+  if (!quotedText) {
+    return extraPrompt || null;
+  }
+  return extraPrompt ? `${extraPrompt}\n\nQuoted message:\n${quotedText}` : quotedText;
+}
+
+export async function handleAIReplyMessage(message: Message): Promise<void> {
+  if (!message.guild || message.author.bot || !message.reference?.messageId) {
+    return;
+  }
+
+  const parsed = parseAiReplyCommand(message.content);
+  if (!parsed.matched) {
+    return;
+  }
+
+  const guildId = message.guild.id;
+  const settings = getGuildSettings(guildId);
+  if (!settings.enableAI || !settings.aiAllowReplyTrigger) {
+    return;
+  }
+
+  if (!isChannelAllowed(guildId, message.channelId, 'ai')) {
+    return;
+  }
+
+  const config = await getAIConfig(guildId);
+  if (!config) {
+    return;
+  }
+
+  const referenced = await message.fetchReference().catch(() => null);
+  if (!referenced) {
+    return;
+  }
+
+  const prompt = buildReplyPromptFromReferenced(referenced, parsed.extraPrompt);
+  if (!prompt) {
+    await message.reply({
+      content: '❌ Quoted message has no readable text content.',
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
+    return;
+  }
+
+  if ('sendTyping' in message.channel) {
+    await message.channel.sendTyping().catch(() => {});
+  }
+
+  try {
+    const response = await chat(config, {
+      prompt,
+      systemPrompt: AI_SYSTEM_PROMPT,
+      maxTokens: 2048,
+    });
+
+    if (!response.success) {
+      await message.reply({
+        content: `❌ AI Error: ${response.error}`,
+        allowedMentions: { repliedUser: false },
+      });
+      return;
+    }
+
+    const content = response.content ?? 'No response generated.';
+    const messages = splitMessage(content);
+    await message.reply({
+      content: messages[0],
+      allowedMentions: { repliedUser: false },
+    });
+
+    if ('send' in message.channel) {
+      for (let i = 1; i < messages.length; i++) {
+        await message.channel.send(messages[i]);
+      }
+    }
+  } catch (error) {
+    console.error('[AI REPLY] Error:', error);
+    await message.reply({
+      content: '❌ An error occurred while processing your request.',
+      allowedMentions: { repliedUser: false },
+    }).catch(() => {});
   }
 }

@@ -58,9 +58,9 @@ async function postLeaderboard(channel: TextChannel, guildId: string, existingMe
 
   if (allStats.length === 0) return;
 
-  // Sort by activity
+  // Sort by activity, then mood and energy as deterministic tie-breakers
   const sorted = allStats
-    .sort((a, b) => b.activity - a.activity)
+    .sort((a, b) => (b.activity - a.activity) || (b.mood - a.mood) || (b.energy - a.energy))
     .slice(0, 10);
 
   const medals = ['🥇', '🥈', '🥉'];
@@ -71,7 +71,9 @@ async function postLeaderboard(channel: TextChannel, guildId: string, existingMe
 
   for (let i = 0; i < sorted.length; i++) {
     const s = sorted[i];
-    const member = channel.guild.members.cache.get(s.userId);
+    const member =
+      channel.guild.members.cache.get(s.userId) ??
+      (await channel.guild.members.fetch(s.userId).catch(() => null));
     const name = member?.displayName ?? `User ${s.userId.slice(-4)}`;
     const rank = i < 3 ? medals[i] : `\`${(i + 1).toString().padStart(2)}.\``;
     
@@ -84,8 +86,9 @@ async function postLeaderboard(channel: TextChannel, guildId: string, existingMe
     if (i < sorted.length - 1) lines.push(''); // Add spacing between entries
   }
 
+  const nowUnix = Math.floor(Date.now() / 1000);
   lines.push('');
-  lines.push(`-# ${t(locale, 'leaderboard.autoFooter')} • <t:${Math.floor(Date.now() / 1000)}:t>`);
+  lines.push(`-# ${t(locale, 'leaderboard.autoFooter')} • <t:${nowUnix}:f> (<t:${nowUnix}:R>)`);
 
   const content = lines.join('\n');
 

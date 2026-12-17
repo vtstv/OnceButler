@@ -15,9 +15,12 @@ import { chance, randomInt } from '../utils/random.js';
 import { handleGuildMemberAdd, handleGuildMemberRemove } from './events/welcomeEvents.js';
 import { handleReactionAdd, handleReactionRemove } from './events/reactionRolesEvents.js';
 import { handleMessageXp } from './events/levelingEvents.js';
+import { handleAIReplyMessage } from './commands/ai.js';
 import { updateGuildSettings, getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { handleAdminDM } from './adminCommands.js';
 import { isBlacklisted } from '../database/repositories/blacklistRepo.js';
+import { invalidateGuildRbacCache } from '../api/auth/rbac.js';
+import { env } from '../config/env.js';
 
 export function registerEvents(client: Client): void {
   client.once(Events.ClientReady, async (c) => {
@@ -25,8 +28,12 @@ export function registerEvents(client: Client): void {
 
     initTempVoiceService();
 
-    startTickScheduler(client);
-    startEventScheduler(client);
+    if (!env.disableSchedulers) {
+      startTickScheduler(client);
+      startEventScheduler(client);
+    } else {
+      console.log('[DEV] Schedulers disabled via DISABLE_SCHEDULERS=true');
+    }
   });
 
   client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
@@ -40,8 +47,17 @@ export function registerEvents(client: Client): void {
   });
 
   client.on(Events.GuildMemberRemove, async (member) => {
+    invalidateGuildRbacCache(member.guild.id, member.id);
     if (member.partial) return;
     await handleGuildMemberRemove(member);
+  });
+
+  client.on(Events.GuildMemberUpdate, (_oldMember, newMember) => {
+    invalidateGuildRbacCache(newMember.guild.id, newMember.id);
+  });
+
+  client.on(Events.GuildDelete, (guild) => {
+    invalidateGuildRbacCache(guild.id);
   });
 
   client.on(Events.MessageCreate, async (message) => {
@@ -55,6 +71,7 @@ export function registerEvents(client: Client): void {
     boostActivityOnMessage(message.guild.id, message.author.id, 2.0);
     
     await handleMessageXp(message);
+    await handleAIReplyMessage(message);
   });
 
   client.on(Events.MessageReactionAdd, async (reaction, user) => {

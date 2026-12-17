@@ -23,8 +23,17 @@ export function loadPreset(preset: string): RoleStore {
   
   const path = rolesFilePath(preset);
   if (!fileExists(path)) {
-    // Fall back to English preset
-    return loadPreset('en');
+    if (preset !== 'en') {
+      // Fall back to English preset
+      return loadPreset('en');
+    }
+    const defaultStore: RoleStore = {
+      roles: getDefaultRoles(),
+      mapping: getDefaultMapping(),
+      achievements: getDefaultAchievements(),
+    };
+    presetCache.set(preset, defaultStore);
+    return defaultStore;
   }
   
   const data = readJson<RoleStore>(path);

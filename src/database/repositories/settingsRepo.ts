@@ -22,10 +22,13 @@ export interface GuildSettings {
   statDrainMultiplier: number;
   // Welcome/Leave module
   enableWelcome: boolean;
+  enableLeaveMessages: boolean;
   welcomeChannelId: string | null;
   welcomeRoleId: string | null;
   welcomeMessage: string | null;
   leaveMessage: string | null;
+  welcomeImageUrl: string | null;
+  leaveImageUrl: string | null;
   // Economy module
   enableEconomy: boolean;
   economyCurrencyName: string;
@@ -86,6 +89,7 @@ export interface GuildSettings {
   aiChannelId: string | null;
   aiAllowAllChannels: boolean;
   aiAllowDMs: boolean;
+  aiAllowReplyTrigger: boolean;
   aiDefaultTranslateLanguage: string;
   // Dynamic Roles module
   enableDynamicRoles: boolean;
@@ -117,10 +121,13 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   statDrainMultiplier: 0.5,
   // Welcome/Leave module
   enableWelcome: false,
+  enableLeaveMessages: true,
   welcomeChannelId: null,
   welcomeRoleId: null,
   welcomeMessage: null,
   leaveMessage: null,
+  welcomeImageUrl: null,
+  leaveImageUrl: null,
   // Economy module
   enableEconomy: false,
   economyCurrencyName: 'coins',
@@ -181,6 +188,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   aiChannelId: null,
   aiAllowAllChannels: false,
   aiAllowDMs: false,
+  aiAllowReplyTrigger: true,
   aiDefaultTranslateLanguage: 'ru',
   // Dynamic Roles module
   enableDynamicRoles: false,
@@ -202,7 +210,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableRoleColors, enableChaosRoles, enableAchievements, maxRolesPerUser,
            enableAutoLeaderboard, leaderboardChannelId, leaderboardIntervalMinutes, leaderboardMessageId,
            statGainMultiplier, statDrainMultiplier,
-           enableWelcome, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage,
+           enableWelcome, enableLeaveMessages, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage, welcomeImageUrl, leaveImageUrl,
            enableEconomy, economyCurrencyName, economyCurrencyEmoji, economyDailyAmount, economyWorkMin, economyWorkMax,
            economyDailyReward, economyWorkCooldown, economyBankInterest, economyTransferFee,
            enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
@@ -214,7 +222,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableTempVoice, tempVoiceTriggerChannelId, tempVoiceCategoryId, tempVoiceNameTemplate, tempVoiceUserLimit,
            tempVoiceControlChannelId, tempVoiceControlMessageId,
            enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode,
-           enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiDefaultTranslateLanguage,
+           enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
            enableDynamicRoles,
            enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval,
            enableEventNotifications, eventNotificationsKeepOldMessages
@@ -242,10 +250,13 @@ export function getGuildSettings(guildId: string): GuildSettings {
     statGainMultiplier: row.statGainMultiplier ?? 1.0,
     statDrainMultiplier: row.statDrainMultiplier ?? 0.5,
     enableWelcome: row.enableWelcome === 1,
+    enableLeaveMessages: row.enableLeaveMessages !== 0,
     welcomeChannelId: row.welcomeChannelId ?? null,
     welcomeRoleId: row.welcomeRoleId ?? null,
     welcomeMessage: row.welcomeMessage ?? null,
     leaveMessage: row.leaveMessage ?? null,
+    welcomeImageUrl: row.welcomeImageUrl ?? null,
+    leaveImageUrl: row.leaveImageUrl ?? null,
     enableEconomy: row.enableEconomy === 1,
     economyCurrencyName: row.economyCurrencyName ?? 'coins',
     economyCurrencyEmoji: row.economyCurrencyEmoji ?? '🪙',
@@ -298,6 +309,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     aiChannelId: row.aiChannelId ?? null,
     aiAllowAllChannels: row.aiAllowAllChannels === 1,
     aiAllowDMs: row.aiAllowDMs === 1,
+    aiAllowReplyTrigger: row.aiAllowReplyTrigger !== 0,
     aiDefaultTranslateLanguage: row.aiDefaultTranslateLanguage ?? 'ru',
     enableDynamicRoles: row.enableDynamicRoles === 1,
     enableTwitchDrops: row.enableTwitchDrops === 1,
@@ -334,7 +346,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableRoleColors, enableChaosRoles, enableAchievements, maxRolesPerUser,
                                 enableAutoLeaderboard, leaderboardChannelId, leaderboardIntervalMinutes, leaderboardMessageId,
                                 statGainMultiplier, statDrainMultiplier,
-                                enableWelcome, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage,
+                                enableWelcome, enableLeaveMessages, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage, welcomeImageUrl, leaveImageUrl,
                                 enableEconomy, economyCurrencyName, economyCurrencyEmoji, economyDailyAmount, economyWorkMin, economyWorkMax,
                                 economyDailyReward, economyWorkCooldown, economyBankInterest, economyTransferFee,
                                 enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
@@ -346,11 +358,11 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableTempVoice, tempVoiceTriggerChannelId, tempVoiceCategoryId, tempVoiceNameTemplate, tempVoiceUserLimit,
                                 tempVoiceControlChannelId, tempVoiceControlMessageId,
                                 enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode,
-                                enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiDefaultTranslateLanguage,
+                                enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
                                 enableDynamicRoles,
                                 enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval,
                                 enableEventNotifications, eventNotificationsKeepOldMessages)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -366,10 +378,13 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       statGainMultiplier = excluded.statGainMultiplier,
       statDrainMultiplier = excluded.statDrainMultiplier,
       enableWelcome = excluded.enableWelcome,
+      enableLeaveMessages = excluded.enableLeaveMessages,
       welcomeChannelId = excluded.welcomeChannelId,
       welcomeRoleId = excluded.welcomeRoleId,
       welcomeMessage = excluded.welcomeMessage,
       leaveMessage = excluded.leaveMessage,
+      welcomeImageUrl = excluded.welcomeImageUrl,
+      leaveImageUrl = excluded.leaveImageUrl,
       enableEconomy = excluded.enableEconomy,
       economyCurrencyName = excluded.economyCurrencyName,
       economyCurrencyEmoji = excluded.economyCurrencyEmoji,
@@ -422,6 +437,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       aiChannelId = excluded.aiChannelId,
       aiAllowAllChannels = excluded.aiAllowAllChannels,
       aiAllowDMs = excluded.aiAllowDMs,
+      aiAllowReplyTrigger = excluded.aiAllowReplyTrigger,
       aiDefaultTranslateLanguage = excluded.aiDefaultTranslateLanguage,
       enableDynamicRoles = excluded.enableDynamicRoles,
       enableTwitchDrops = excluded.enableTwitchDrops,
@@ -448,10 +464,13 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.statGainMultiplier,
     merged.statDrainMultiplier,
     merged.enableWelcome ? 1 : 0,
+    merged.enableLeaveMessages ? 1 : 0,
     merged.welcomeChannelId,
     merged.welcomeRoleId,
     merged.welcomeMessage,
     merged.leaveMessage,
+    merged.welcomeImageUrl,
+    merged.leaveImageUrl,
     merged.enableEconomy ? 1 : 0,
     merged.economyCurrencyName,
     merged.economyCurrencyEmoji,
@@ -504,6 +523,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.aiChannelId,
     merged.aiAllowAllChannels ? 1 : 0,
     merged.aiAllowDMs ? 1 : 0,
+    merged.aiAllowReplyTrigger ? 1 : 0,
     merged.aiDefaultTranslateLanguage,
     merged.enableDynamicRoles ? 1 : 0,
     merged.enableTwitchDrops ? 1 : 0,

@@ -1,0 +1,136 @@
+// Copyright (c) 2026 Murr (https://github.com/vtstv)
+// OnceButler Control API - Guild Zod Schemas
+// Licensed under MIT License
+
+import { z } from 'zod';
+import {
+  externalHttpUrlSchema,
+  nullableSnowflakeSchema,
+  optionalSecretSchema,
+  snowflakeSchema,
+} from '../utils/validators.js';
+
+export const guildSettingsPatchSchema = z
+  .object({
+    language: z.enum(['en', 'ru', 'de']).optional(),
+    rolePreset: z.enum(['en', 'ru']).optional(),
+    setupComplete: z.boolean().optional(),
+    enableRoleColors: z.boolean().optional(),
+    enableChaosRoles: z.boolean().optional(),
+    enableAchievements: z.boolean().optional(),
+    maxRolesPerUser: z.number().int().min(1).max(20).optional(),
+    enableAutoLeaderboard: z.boolean().optional(),
+    leaderboardChannelId: nullableSnowflakeSchema,
+    leaderboardIntervalMinutes: z.number().int().min(5).max(1440).optional(),
+    statGainMultiplier: z.number().min(0.1).max(10).optional(),
+    statDrainMultiplier: z.number().min(0.1).max(10).optional(),
+    enableDynamicRoles: z.boolean().optional(),
+    // Welcome/Leave
+    enableWelcome: z.boolean().optional(),
+    enableLeaveMessages: z.boolean().optional(),
+    welcomeChannelId: nullableSnowflakeSchema,
+    welcomeRoleId: nullableSnowflakeSchema,
+    welcomeMessage: z.string().max(1500).nullable().optional(),
+    leaveMessage: z.string().max(1500).nullable().optional(),
+    welcomeImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
+    leaveImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
+    // Economy
+    enableEconomy: z.boolean().optional(),
+    economyCurrencyName: z.string().min(1).max(32).optional(),
+    economyCurrencyEmoji: z.string().min(1).max(32).optional(),
+    economyDailyAmount: z.number().int().min(1).max(1_000_000).optional(),
+    economyWorkMin: z.number().int().min(1).max(1_000_000).optional(),
+    economyWorkMax: z.number().int().min(1).max(1_000_000).optional(),
+    economyDailyReward: z.number().int().min(1).max(1_000_000).optional(),
+    economyWorkCooldown: z.number().int().min(1).max(1440).optional(),
+    economyBankInterest: z.number().min(0).max(1).optional(),
+    economyTransferFee: z.number().min(0).max(0.5).optional(),
+    // Giveaways
+    enableGiveaways: z.boolean().optional(),
+    giveawayMinDuration: z.number().int().min(1).max(43200).optional(),
+    giveawayMaxDuration: z.number().int().min(1).max(43200).optional(),
+    giveawayMaxWinners: z.number().int().min(1).max(50).optional(),
+    giveawayDmWinners: z.boolean().optional(),
+    // Reaction Roles
+    enableReactionRoles: z.boolean().optional(),
+    reactionRolesChannelId: nullableSnowflakeSchema,
+    // Leveling
+    enableLeveling: z.boolean().optional(),
+    levelingXpPerMessage: z.number().int().min(1).max(1000).optional(),
+    levelingXpPerVoiceMinute: z.number().int().min(0).max(1000).optional(),
+    levelingXpCooldown: z.number().int().min(5).max(3600).optional(),
+    levelingAnnouncementChannelId: nullableSnowflakeSchema,
+    levelingAnnounceLevelUp: z.boolean().optional(),
+    levelingStackRoles: z.boolean().optional(),
+    // Image Gen
+    enableImageGen: z.boolean().optional(),
+    imageGenProvider: z.enum(['cloudflare', 'together', 'gemini']).optional(),
+    imageGenApiKey: optionalSecretSchema,
+    imageGenAccountId: z.string().max(128).nullable().optional(),
+    imageGenChannelId: nullableSnowflakeSchema,
+    imageGenUserDailyLimit: z.number().int().min(1).max(500).optional(),
+    imageGenGuildDailyLimit: z.number().int().min(1).max(5000).optional(),
+    imageGenGeminiMethod: z.enum(['api', 'vertex']).optional(),
+    // Temp Voice
+    enableTempVoice: z.boolean().optional(),
+    tempVoiceTriggerChannelId: nullableSnowflakeSchema,
+    tempVoiceCategoryId: nullableSnowflakeSchema,
+    tempVoiceNameTemplate: z.string().min(1).max(100).optional(),
+    tempVoiceUserLimit: z.number().int().min(0).max(99).optional(),
+    tempVoiceControlChannelId: nullableSnowflakeSchema,
+    // Steam News
+    enableSteamNews: z.boolean().optional(),
+    steamNewsChannelId: nullableSnowflakeSchema,
+    steamNewsGeminiKey: optionalSecretSchema,
+    steamNewsCheckInterval: z.number().int().min(5).max(1440).optional(),
+    steamNewsMode: z.enum(['localized', 'original']).optional(),
+    // AI
+    enableAI: z.boolean().optional(),
+    aiProvider: z.enum(['cloudflare', 'gemini']).optional(),
+    aiApiKey: optionalSecretSchema,
+    aiAccountId: z.string().max(128).nullable().optional(),
+    aiChannelId: nullableSnowflakeSchema,
+    aiAllowAllChannels: z.boolean().optional(),
+    aiAllowDMs: z.boolean().optional(),
+    aiAllowReplyTrigger: z.boolean().optional(),
+    aiDefaultTranslateLanguage: z.string().min(2).max(10).optional(),
+    // Twitch Drops
+    enableTwitchDrops: z.boolean().optional(),
+    twitchDropsChannelId: nullableSnowflakeSchema,
+    twitchDropsApiUrl: z.union([externalHttpUrlSchema, z.literal('')]).optional(),
+    twitchDropsApiKey: optionalSecretSchema,
+    twitchDropsCheckInterval: z.number().int().min(5).max(1440).optional(),
+    // Event Notifications
+    enableEventNotifications: z.boolean().optional(),
+    eventNotificationsKeepOldMessages: z.number().int().min(0).max(10).optional(),
+  })
+  .strict();
+
+export const managerRoleBodySchema = z.object({
+  roleId: snowflakeSchema,
+}).strict();
+
+export const eventScheduleSchema = z.object({
+  hours: z.array(z.number().int().min(0).max(23)).max(24).optional(),
+  minutes: z.number().int().min(0).max(59).optional(),
+  intervalMinutes: z.number().int().min(1).max(10080).optional(),
+  timezone: z.string().min(1).max(32).default('GMT'),
+}).strict();
+
+export const createEventSchema = z.object({
+  eventType: z.string().min(1).max(64),
+  eventName: z.string().min(1).max(120),
+  channelId: snowflakeSchema,
+  roleId: nullableSnowflakeSchema,
+  messageTemplate: z.string().min(1).max(2000),
+  schedule: eventScheduleSchema,
+}).strict();
+
+export const updateEventSchema = z.object({
+  eventName: z.string().min(1).max(120).optional(),
+  channelId: snowflakeSchema.optional(),
+  roleId: nullableSnowflakeSchema,
+  messageTemplate: z.string().min(1).max(2000).optional(),
+  schedule: eventScheduleSchema.optional(),
+  enabled: z.boolean().optional(),
+}).strict();

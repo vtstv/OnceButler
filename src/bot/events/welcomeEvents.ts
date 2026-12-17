@@ -4,7 +4,14 @@
 
 import { GuildMember, TextChannel, EmbedBuilder } from 'discord.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
+import { isSafeExternalHttpUrl } from '../../api/utils/validators.js';
 import { formatWelcomeMessage, DEFAULT_WELCOME_MESSAGES, DEFAULT_LEAVE_MESSAGES } from '../commands/setup/welcomeBuilder.js';
+
+function applyEmbedImage(embed: EmbedBuilder, url: string | null | undefined): void {
+  if (url && isSafeExternalHttpUrl(url)) {
+    embed.setImage(url);
+  }
+}
 
 export async function handleGuildMemberAdd(member: GuildMember): Promise<void> {
   const settings = getGuildSettings(member.guild.id);
@@ -57,6 +64,7 @@ export async function handleGuildMemberAdd(member: GuildMember): Promise<void> {
     .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
     .setTimestamp()
     .setFooter({ text: `Member #${member.guild.memberCount}` });
+  applyEmbedImage(embed, settings.welcomeImageUrl);
 
   try {
     await channel.send({ embeds: [embed] });
@@ -68,7 +76,7 @@ export async function handleGuildMemberAdd(member: GuildMember): Promise<void> {
 export async function handleGuildMemberRemove(member: GuildMember): Promise<void> {
   const settings = getGuildSettings(member.guild.id);
   
-  if (!settings.enableWelcome || !settings.welcomeChannelId) {
+  if (!settings.enableWelcome || !settings.enableLeaveMessages || !settings.welcomeChannelId) {
     return;
   }
 
@@ -97,6 +105,7 @@ export async function handleGuildMemberRemove(member: GuildMember): Promise<void
     .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
     .setTimestamp()
     .setFooter({ text: `Members: ${member.guild.memberCount}` });
+  applyEmbedImage(embed, settings.leaveImageUrl);
 
   try {
     await channel.send({ embeds: [embed] });

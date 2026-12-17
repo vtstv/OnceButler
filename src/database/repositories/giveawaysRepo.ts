@@ -62,6 +62,16 @@ export function getGiveawayByMessage(messageId: string): Giveaway | null {
   return row ? mapRowToGiveaway(row) : null;
 }
 
+export function getGuildGiveaways(guildId: string, limit = 30): Giveaway[] {
+  const db = getDb();
+  const rows = db.prepare(
+    `SELECT id, guild_id, channel_id, message_id, host_id, prize, winners_count, ends_at, ended, winners, created_at
+     FROM giveaways WHERE guild_id = ?
+     ORDER BY created_at DESC LIMIT ?`
+  ).all(guildId, limit) as any[];
+  return rows.map(mapRowToGiveaway);
+}
+
 export function getActiveGiveaways(guildId?: string): Giveaway[] {
   const db = getDb();
   let query = `SELECT id, guild_id, channel_id, message_id, host_id, prize, winners_count, ends_at, ended, winners, created_at

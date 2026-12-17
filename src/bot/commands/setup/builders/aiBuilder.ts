@@ -12,6 +12,7 @@ export function buildAISettingsEmbed(settings: GuildSettings): EmbedBuilder {
   const channelText = settings.aiChannelId ? `<#${settings.aiChannelId}>` : 'Not set';
   const allChannelsText = settings.aiAllowAllChannels ? '✅ Yes' : '❌ No';
   const dmText = settings.aiAllowDMs ? '✅ Yes' : '❌ No';
+  const replyTriggerText = settings.aiAllowReplyTrigger ? '✅ Yes' : '❌ No';
   const langName = LANGUAGE_CODES[settings.aiDefaultTranslateLanguage] ?? settings.aiDefaultTranslateLanguage;
   
   const apiConfigured = settings.aiApiKey ? '✅ Configured' : '❌ Not set';
@@ -33,6 +34,7 @@ export function buildAISettingsEmbed(settings: GuildSettings): EmbedBuilder {
       { name: 'AI Channel', value: channelText, inline: true },
       { name: 'Allow All Channels', value: allChannelsText, inline: true },
       { name: 'Allow DMs', value: dmText, inline: true },
+      { name: 'Reply /ai Trigger', value: replyTriggerText, inline: true },
       { name: 'Default Translation', value: `🌐 ${langName}`, inline: true },
     )
     .setFooter({ text: 'Use /ai to chat • /translate to translate text' });
@@ -74,6 +76,11 @@ export function buildAISettingsButtons(settings: GuildSettings): ActionRowBuilde
       .setLabel(settings.aiAllowDMs ? 'Disable DMs' : 'Enable DMs')
       .setStyle(settings.aiAllowDMs ? ButtonStyle.Secondary : ButtonStyle.Primary)
       .setEmoji('💬'),
+    new ButtonBuilder()
+      .setCustomId('setup_ai_replytrigger')
+      .setLabel(settings.aiAllowReplyTrigger ? 'Disable Reply /ai' : 'Enable Reply /ai')
+      .setStyle(settings.aiAllowReplyTrigger ? ButtonStyle.Secondary : ButtonStyle.Primary)
+      .setEmoji('↩️'),
     new ButtonBuilder()
       .setCustomId('setup_ai_test')
       .setLabel('Test AI')

@@ -138,6 +138,18 @@ export function getReactionRole(guildId: string, messageId: string, emoji: strin
   return row || null;
 }
 
+export function getReactionRoleById(id: number): (ReactionRole & { panelId: number }) | null {
+  const db = getDb();
+  const row = db.prepare(`
+    SELECT rr.id, rr.guild_id as guildId, p.channel_id as channelId, p.message_id as messageId,
+           rr.emoji, rr.role_id as roleId, rr.created_at as createdAt, rr.panel_id as panelId
+    FROM reaction_roles rr
+    JOIN reaction_role_panels p ON rr.panel_id = p.id
+    WHERE rr.id = ?
+  `).get(id) as (ReactionRole & { panelId: number }) | undefined;
+  return row || null;
+}
+
 export function removeReactionRole(id: number): void {
   const db = getDb();
   db.prepare(`DELETE FROM reaction_roles WHERE id = ?`).run(id);

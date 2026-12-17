@@ -7,13 +7,19 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 Media/
-# Sensitive files
+# Sensitive files & internal docs/scripts
 .env
 .env.*
 !.env.example
 deploy.ps1
 docs/
 scripts/
+*.key
+*.pem
+
+# AI Agent local rules & generated artifacts
+.agents/
+.gemini/
 
 # IDE
 .idea/
@@ -25,8 +31,9 @@ scripts/
 Thumbs.db
 *.bak
 
-# Build artifacts
+# Build artifacts & coverage
 *.tsbuildinfo
+coverage/
 
-# Tests
+# Tests (never commit to Git)
 tests/

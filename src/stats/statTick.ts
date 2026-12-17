@@ -25,8 +25,10 @@ export async function processGuildTick(client: Client): Promise<void> {
   for (const guild of client.guilds.cache.values()) {
     const settings = getGuildSettings(guild.id);
     
-    // Skip guilds that haven't enabled dynamic roles
-    if (!settings.enableDynamicRoles) continue;
+    // Track member stats when Dynamic Roles, Auto Leaderboard, or Achievements are enabled
+    if (!settings.enableDynamicRoles && !settings.enableAutoLeaderboard && !settings.enableAchievements) {
+      continue;
+    }
 
     const rates: StatRates = {
       gainMultiplier: settings.statGainMultiplier,
@@ -53,7 +55,9 @@ export async function processGuildTick(client: Client): Promise<void> {
       
       // Apply drain to offline members
       applyBaseDrain(stats, rates);
-      clearExpiredChaosRole(stats);
+      if (settings.enableDynamicRoles) {
+        clearExpiredChaosRole(stats);
+      }
       upsertMemberStats(stats);
     }
   }
@@ -77,11 +81,13 @@ async function processMemberTick(member: GuildMember): Promise<void> {
   };
 
   processTick(stats, modifiers, rates);
-  clearExpiredChaosRole(stats);
-  
-  // Only apply chaos events if enabled
-  if (settings.enableChaosRoles) {
-    applyChaosEvent(stats, settings.rolePreset);
+
+  // Only apply chaos events if Dynamic Roles & Chaos Roles are enabled
+  if (settings.enableDynamicRoles) {
+    clearExpiredChaosRole(stats);
+    if (settings.enableChaosRoles) {
+      applyChaosEvent(stats, settings.rolePreset);
+    }
   }
   
   upsertMemberStats(stats);
@@ -103,8 +109,10 @@ async function processMemberTick(member: GuildMember): Promise<void> {
   if (settings.enableAchievements) {
     await checkAndGrantAchievements(member);
   }
-  
-  await syncMemberRoles(member, stats);
+
+  if (settings.enableDynamicRoles) {
+    await syncMemberRoles(member, stats);
+  }
 }
 
 function isOnline(member: GuildMember): boolean {

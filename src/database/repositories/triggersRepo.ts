@@ -56,6 +56,27 @@ export function getActiveTriggers(guildId: string): CustomTrigger[] {
   }));
 }
 
+export function getTriggerById(triggerId: number): CustomTrigger | null {
+  const db = getDb();
+  const row = db.prepare(`
+    SELECT id, guild_id, name, stat_type, modifier, active, created_at, expires_at
+    FROM custom_triggers
+    WHERE id = ?
+  `).get(triggerId) as any;
+
+  if (!row) return null;
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    name: row.name,
+    statType: row.stat_type,
+    modifier: row.modifier,
+    active: !!row.active,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  };
+}
+
 export function deactivateTrigger(triggerId: number): boolean {
   const db = getDb();
   const result = db.prepare(`

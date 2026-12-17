@@ -97,12 +97,19 @@ docker run -d \
 
 ### Environment Variables
 
-| Variable            | Description                             | Required |
-| ------------------- | --------------------------------------- | -------- |
-| `DISCORD_TOKEN`     | Bot token from Discord Developer Portal | Yes      |
-| `DISCORD_CLIENT_ID` | Application client ID                   | Yes      |
-| `ADMIN`             | Admin user ID for DM commands           | No       |
-| `DATA_PATH`         | Database storage path (default: ./data) | No       |
+| Variable              | Description                                                      | Required |
+| --------------------- | ---------------------------------------------------------------- | -------- |
+| `DISCORD_TOKEN`       | Bot token from Discord Developer Portal                          | Yes      |
+| `DISCORD_CLIENT_ID`   | Application client ID                                            | Yes      |
+| `ADMIN`               | Primary Bot Owner Discord user ID for DM & API admin access      | No       |
+| `BOT_ADMIN_IDS`       | Comma-separated global Bot Admin Discord user IDs                | No       |
+| `DATA_PATH`           | Database storage path (default: `./data`)                        | No       |
+| `GEMINI_IMAGE_MODEL`  | Default Gemini image model (default: `gemini-3.1-flash-image`)   | No       |
+| `API_ENABLED`         | Enable HTTP Control API (`true`/`false`, default: `false`)       | No       |
+| `API_PORT`            | HTTP Control API port (default: `8787`)                          | No       |
+| `API_BIND_HOST`       | HTTP Control API bind host (default: `127.0.0.1`)                | No       |
+| `API_HMAC_SECRET`     | Shared HMAC-SHA256 secret (32+ chars) for cross-host web BFF     | If API   |
+| `API_ALLOWED_ORIGINS` | Allowed web dashboard origin(s) for CORS/origin checks           | No       |
 
 ### Module Configuration
 
@@ -137,12 +144,27 @@ src/
 # Run in development mode with hot reload
 npm run dev
 
-# Build TypeScript
+# Type-check and build TypeScript
+npx tsc --noEmit
 npm run build
 
 # Register/update slash commands
 npm run register
+
+# Run local test suite inside Docker (node:20-alpine)
+docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm bot-test
 ```
+
+## Control API & Web Dashboard
+
+Specifications for the upcoming HTTP Control API (consumed by the external web panel at `oncebutler.murr.li` with 3-tier RBAC: Bot Admin, Guild Admin, Guild Manager):
+
+- [API Roadmap](specs/00_api_roadmap.md)
+- [Control API Specification](specs/01_control_api_spec.md)
+- [RBAC & Cross-Host Security](specs/02_rbac_and_security.md)
+- [Local Docker Testing Guide](specs/03_docker_testing.md)
+
+See also [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 

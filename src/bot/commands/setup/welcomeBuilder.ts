@@ -37,8 +37,11 @@ export function buildWelcomeSettings(settings: GuildSettings, guild: any): Setup
     .setColor(0x5865F2)
     .addFields(
       { name: '📊 Status', value: settings.enableWelcome ? '✅ Enabled' : '❌ Disabled', inline: true },
+      { name: '🚪 Leave Alerts', value: settings.enableLeaveMessages ? '✅ Enabled' : '❌ Disabled', inline: true },
       { name: '📢 Channel', value: settings.welcomeChannelId ? `#${welcomeChannelName}` : '❌ Not set', inline: true },
       { name: '🎭 Auto-Role', value: settings.welcomeRoleId ? `@${roleName}` : '➖ None (Optional)', inline: true },
+      { name: '🖼️ Welcome Image', value: settings.welcomeImageUrl ? '✅ Set' : '➖ None', inline: true },
+      { name: '🖼️ Leave Image', value: settings.leaveImageUrl ? '✅ Set' : '➖ None', inline: true },
       { 
         name: '👋 Welcome Message', 
         value: settings.welcomeMessage ? `\`\`\`${settings.welcomeMessage.slice(0, 100)}${settings.welcomeMessage.length > 100 ? '...' : ''}\`\`\`` : '`Default message`', 
@@ -57,6 +60,11 @@ export function buildWelcomeSettings(settings: GuildSettings, guild: any): Setup
         .setCustomId('setup_toggle_welcome')
         .setLabel(settings.enableWelcome ? '👋 Disable Welcome' : '👋 Enable Welcome')
         .setStyle(settings.enableWelcome ? ButtonStyle.Danger : ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId('setup_welcome_toggle_leave')
+        .setLabel(settings.enableLeaveMessages ? '🚪 Disable Leave' : '🚪 Enable Leave')
+        .setStyle(settings.enableLeaveMessages ? ButtonStyle.Secondary : ButtonStyle.Success)
+        .setDisabled(!settings.enableWelcome),
       new ButtonBuilder()
         .setCustomId('setup_welcome_test')
         .setLabel('🧪 Test Messages')
