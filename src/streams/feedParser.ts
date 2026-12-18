@@ -34,7 +34,14 @@ export interface TwitchGameCategory {
 }
 
 const MAX_FEED_BYTES = 256 * 1024;
+const MAX_YOUTUBE_HTML_BYTES = 2 * 1024 * 1024;
+const YOUTUBE_CONSENT_COOKIE = 'CONSENT=YES+cb; SOCS=CAI';
 const twitchTokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+function isYouTubeHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'youtube.com' || host.endsWith('.youtube.com');
+}
 
 function isPrivateIpAddress(ip: string): boolean {
   const clean = ip.replace(/^\[|\]$/g, '').toLowerCase();
@@ -83,7 +90,7 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
   return url;
 }
 
-export async function safeFetchText(rawUrl: string, maxRedirects = 2): Promise<string> {
+export async function safeFetchText(rawUrl: string, maxRedirects = 3): Promise<string> {
   let currentUrl = rawUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     await assertSafePublicUrl(currentUrl);
@@ -98,6 +105,7 @@ export async function safeFetchText(rawUrl: string, maxRedirects = 2): Promise<s
     });
 
     if (resp.status >= 300 && resp.status < 400) {
+      await resp.body?.cancel().catch(() => {});
       const location = resp.headers.get('location');
       if (!location || hop === maxRedirects) {
         throw new Error(`Too many or empty redirects (${resp.status})`);
@@ -107,6 +115,7 @@ export async function safeFetchText(rawUrl: string, maxRedirects = 2): Promise<s
     }
 
     if (!resp.ok) {
+      await resp.body?.cancel().catch(() => {});
       throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
     }
 
@@ -127,6 +136,87 @@ export async function safeFetchText(rawUrl: string, maxRedirects = 2): Promise<s
       }
     }
     return Buffer.concat(chunks).toString('utf8');
+  }
+  throw new Error('Exceeded max redirects');
+}
+
+export function extractYouTubeChannelIdFromHtml(html: string): string | null {
+  const patterns = [
+    /rel=["']canonical["']\s+href=["']https?:\/\/(?:www\.)?youtube\.com\/channel\/(UC[a-zA-Z0-9_-]{20,30})["']/i,
+    /feeds\/videos\.xml\?channel_id=(UC[a-zA-Z0-9_-]{20,30})/i,
+    /itemprop=["']channelId["']\s+content=["'](UC[a-zA-Z0-9_-]{20,30})["']/i,
+    /"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{20,30})"/,
+  ];
+  for (const re of patterns) {
+    const match = html.match(re);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+async function fetchYouTubeChannelId(rawUrl: string, maxRedirects = 5): Promise<string | null> {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const parsed = await assertSafePublicUrl(currentUrl);
+    if (!isYouTubeHost(parsed.hostname)) {
+      throw new Error('YouTube redirect left youtube.com domain');
+    }
+
+    const resp = await fetch(currentUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'OnceButler/1.5 (+https://oncebutler.murr.li)',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Cookie': YOUTUBE_CONSENT_COOKIE,
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      await resp.body?.cancel().catch(() => {});
+      const location = resp.headers.get('location');
+      if (!location || hop === maxRedirects) {
+        throw new Error(`Too many or empty redirects (${resp.status})`);
+      }
+      currentUrl = new URL(location, currentUrl).toString();
+      continue;
+    }
+
+    if (!resp.ok) {
+      await resp.body?.cancel().catch(() => {});
+      throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
+    }
+
+    const reader = resp.body?.getReader();
+    if (!reader) {
+      return extractYouTubeChannelIdFromHtml(await resp.text());
+    }
+
+    const decoder = new TextDecoder('utf-8');
+    let total = 0;
+    let tail = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        const window = tail + decoder.decode(value, { stream: true });
+        const found = extractYouTubeChannelIdFromHtml(window);
+        if (found) {
+          await reader.cancel().catch(() => {});
+          return found;
+        }
+        if (total >= MAX_YOUTUBE_HTML_BYTES) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        tail = window.length > 512 ? window.slice(-512) : window;
+      }
+    }
+    const finalText = tail + decoder.decode();
+    return extractYouTubeChannelIdFromHtml(finalText);
   }
   throw new Error('Exceeded max redirects');
 }
@@ -207,27 +297,30 @@ export function parseRssOrAtomItems(xml: string, limit = 10): ParsedFeedItem[] {
 
 export async function resolveYouTubeChannelFeedUrl(sourceInput: string): Promise<{ channelId: string; feedUrl: string }> {
   const trimmed = sourceInput.trim();
-  const ucDirect = trimmed.match(/(?:youtube\.com\/channel\/|^)(UC[a-zA-Z0-9_-]{20,30})/);
+  const ucDirect = trimmed.match(/(?:youtube\.com\/channel\/|channel_id=)(UC[a-zA-Z0-9_-]{20,30})|^(UC[a-zA-Z0-9_-]{20,30})$/);
   if (ucDirect) {
-    const channelId = ucDirect[1];
+    const channelId = ucDirect[1] || ucDirect[2];
     return { channelId, feedUrl: `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}` };
   }
 
   // Attempt handle resolution from public YouTube page (@handle or URL)
-  const targetUrl = trimmed.startsWith('http')
-    ? trimmed
-    : `https://www.youtube.com/${trimmed.startsWith('@') ? trimmed : `@${trimmed}`}`;
+  let targetUrl: string;
+  if (/^https?:\/\//i.test(trimmed)) {
+    targetUrl = trimmed;
+  } else if (/^(?:www\.|m\.)?youtube\.com\//i.test(trimmed)) {
+    targetUrl = `https://${trimmed}`;
+  } else {
+    targetUrl = `https://www.youtube.com/${trimmed.startsWith('@') ? trimmed : `@${trimmed}`}`;
+  }
+
   const parsed = await assertSafePublicUrl(targetUrl);
-  if (!parsed.hostname.endsWith('youtube.com')) {
+  if (!isYouTubeHost(parsed.hostname)) {
     throw new Error('YouTube source must be a channel ID (UC...) or youtube.com URL');
   }
-  const html = await safeFetchText(targetUrl, 1);
-  const metaMatch = html.match(/itemprop=["']channelId["']\s+content=["'](UC[a-zA-Z0-9_-]{20,30})["']/i)
-    || html.match(/"externalId":"(UC[a-zA-Z0-9_-]{20,30})"/);
-  if (!metaMatch) {
+  const channelId = await fetchYouTubeChannelId(targetUrl, 5);
+  if (!channelId) {
     throw new Error('Could not resolve YouTube channel ID; please provide the UC... channel ID directly.');
   }
-  const channelId = metaMatch[1];
   return { channelId, feedUrl: `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}` };
 }
 

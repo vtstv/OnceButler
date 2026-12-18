@@ -212,7 +212,7 @@ async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, p
             : `📰 New update from **${feed.displayName}**!`);
 
     await ch.send({
-      content: `${buildMentionText(feed, fallbackMsg)}${item.link ? `\n${item.link}` : ''}`,
+      content: `${buildMentionText(feed, fallbackMsg, { title: item.title, url: item.link })}${item.link ? `\n${item.link}` : ''}`,
       embeds: [embed],
     });
 
@@ -222,7 +222,11 @@ async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, p
     posted++;
   }
 
-  updateStreamFeedState(feed.id, { lastItemId: items[0].id, lastError: null });
+  if (!previewOnly) {
+    updateStreamFeedState(feed.id, { lastItemId: items[0].id, lastError: null });
+  } else {
+    updateStreamFeedState(feed.id, { lastError: null });
+  }
   return { posted };
 }
 
