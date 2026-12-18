@@ -693,8 +693,9 @@ async function handleSteamNewsTest(
     const contentWithTimestamps = replaceDatesWithTimestamps(cleaned, latest.date);
     
     const mode = settings.steamNewsMode ?? 'localized';
+    const useAi = settings.steamNewsUseAi !== false;
     let translated: string | null = null;
-    if (settings.steamNewsGeminiKey) {
+    if (useAi && settings.steamNewsGeminiKey) {
       translated = await translateAndSummarize(
         contentWithTimestamps,
         settings.steamNewsGeminiKey,
@@ -703,11 +704,11 @@ async function handleSteamNewsTest(
         undefined,
         mode
       );
-    } else if (mode === 'localized') {
+    } else if (useAi && mode === 'localized') {
       await i.editReply({ content: '❌ Gemini API key not set (required for localized mode).' });
       return { shouldReturn: true };
     }
-    if (!translated && mode === 'original') {
+    if (!translated && (!useAi || mode === 'original')) {
       const { formatOriginalNewsBody } = await import('../../../../steamnews/steamNewsService.js');
       translated = formatOriginalNewsBody(contentWithTimestamps);
     }
@@ -779,8 +780,9 @@ async function handleSteamNewsForce(
   
   try {
     const mode = settings.steamNewsMode ?? 'localized';
-    if (!settings.steamNewsChannelId || (mode === 'localized' && !settings.steamNewsGeminiKey)) {
-      await i.editReply({ content: '❌ Steam News is not fully configured. Set channel (and Gemini API key for localized mode) first.' });
+    const useAi = settings.steamNewsUseAi !== false;
+    if (!settings.steamNewsChannelId || (useAi && mode === 'localized' && !settings.steamNewsGeminiKey)) {
+      await i.editReply({ content: '❌ Steam News is not fully configured. Set channel (and Gemini API key for AI localized mode) first.' });
       return { shouldReturn: true };
     }
     

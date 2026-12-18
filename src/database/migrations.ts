@@ -895,6 +895,12 @@ export function runMigrations(): void {
     if (!e.message.includes('duplicate column')) throw e;
   }
 
+  try {
+    db.exec('ALTER TABLE guild_settings ADD COLUMN steamNewsUseAi INTEGER DEFAULT 1');
+  } catch (e: any) {
+    if (!e.message.includes('duplicate column')) throw e;
+  }
+
   // One-time migration for legacy guilds with Twitch Drops enabled (before multi-game customization)
   try {
     db.exec(`

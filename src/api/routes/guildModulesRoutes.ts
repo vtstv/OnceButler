@@ -54,6 +54,7 @@ const testSteamNewsSchema = z.object({
   appId: z.number().int().min(1).max(100_000_000),
   gameName: z.string().min(1).max(120).optional(),
   mode: z.enum(['localized', 'original']).optional(),
+  useAi: z.boolean().optional(),
   channelId: nullableSnowflakeSchema.optional(),
   sendToDiscord: z.boolean().default(false),
 }).strict();
@@ -222,6 +223,7 @@ export function registerGuildModulesRoutes(
       appId: parsed.data.appId,
       gameName: parsed.data.gameName,
       mode: parsed.data.mode,
+      useAi: parsed.data.useAi,
       channelId: parsed.data.channelId ?? null,
       sendToDiscord: parsed.data.sendToDiscord,
     });

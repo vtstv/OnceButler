@@ -24,6 +24,7 @@ export interface SteamNewsPreviewInput {
   appId: number;
   gameName?: string;
   mode?: 'localized' | 'original';
+  useAi?: boolean;
   channelId?: string | null;
   sendToDiscord?: boolean;
 }
@@ -35,6 +36,7 @@ export interface SteamNewsPreviewResult {
   appId: number;
   gameName: string;
   mode: 'localized' | 'original';
+  useAi: boolean;
   hasGeminiKey: boolean;
   usedGemini: boolean;
   matchedFilter: 'update' | 'fallback' | null;
@@ -55,6 +57,7 @@ export async function previewSteamNewsForGuild(
   const guildGames = getGuildSteamGames(input.guildId);
   const configuredGame = guildGames.find(g => g.appId === input.appId);
   const effectiveMode: 'localized' | 'original' = input.mode ?? settings.steamNewsMode ?? 'localized';
+  const effectiveUseAi = input.useAi ?? (settings.steamNewsUseAi !== false);
   const hasGeminiKey = Boolean(settings.steamNewsGeminiKey?.trim());
 
   let gameName = input.gameName?.trim() || configuredGame?.gameName || '';
@@ -72,6 +75,7 @@ export async function previewSteamNewsForGuild(
       appId: input.appId,
       gameName,
       mode: effectiveMode,
+      useAi: effectiveUseAi,
       hasGeminiKey,
       usedGemini: false,
       matchedFilter: null,
@@ -102,7 +106,7 @@ export async function previewSteamNewsForGuild(
   let warning: string | undefined;
   let formattedBody = formatOriginalNewsBody(contentWithTimestamps);
 
-  if (hasGeminiKey) {
+  if (effectiveUseAi && hasGeminiKey) {
     const translated = await translateAndSummarize(
       contentWithTimestamps,
       settings.steamNewsGeminiKey!,
@@ -117,7 +121,7 @@ export async function previewSteamNewsForGuild(
     } else {
       warning = 'Gemini processing failed or timed out; showing deterministic Discord formatting fallback.';
     }
-  } else if (effectiveMode === 'localized') {
+  } else if (effectiveUseAi && effectiveMode === 'localized') {
     warning = 'No Gemini API key configured on this server (translation requires Gemini). Showing deterministic Discord formatting of the original text.';
   }
 
@@ -137,6 +141,7 @@ export async function previewSteamNewsForGuild(
         appId: input.appId,
         gameName,
         mode: effectiveMode,
+        useAi: effectiveUseAi,
         hasGeminiKey,
         usedGemini,
         matchedFilter,
@@ -161,6 +166,7 @@ export async function previewSteamNewsForGuild(
         appId: input.appId,
         gameName,
         mode: effectiveMode,
+        useAi: effectiveUseAi,
         hasGeminiKey,
         usedGemini,
         matchedFilter,
@@ -188,6 +194,7 @@ export async function previewSteamNewsForGuild(
     appId: input.appId,
     gameName,
     mode: effectiveMode,
+    useAi: effectiveUseAi,
     hasGeminiKey,
     usedGemini,
     matchedFilter,

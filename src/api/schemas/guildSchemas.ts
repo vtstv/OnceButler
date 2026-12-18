@@ -89,6 +89,7 @@ export const guildSettingsPatchSchema = z
     steamNewsGeminiKey: optionalSecretSchema,
     steamNewsCheckInterval: z.number().int().min(5).max(1440).optional(),
     steamNewsMode: z.enum(['localized', 'original']).optional(),
+    steamNewsUseAi: z.boolean().optional(),
     // AI
     enableAI: z.boolean().optional(),
     aiProvider: z.enum(['cloudflare', 'gemini']).optional(),

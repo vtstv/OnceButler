@@ -66,6 +66,7 @@ interface GuildGameTarget {
   channelId: string;
   geminiApiKey: string | null;
   mode: 'localized' | 'original';
+  useAi: boolean;
 }
 
 function getGuildGameTargets(client: Client): GuildGameTarget[] {
@@ -74,10 +75,11 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
   for (const guild of client.guilds.cache.values()) {
     const settings = getGuildSettings(guild.id);
     const mode = settings.steamNewsMode ?? 'localized';
+    const useAi = settings.steamNewsUseAi !== false;
     if (!settings.enableSteamNews) {
       continue;
     }
-    if (mode === 'localized' && !settings.steamNewsGeminiKey) {
+    if (useAi && mode === 'localized' && !settings.steamNewsGeminiKey) {
       continue;
     }
 
@@ -91,6 +93,7 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
           channelId: game.channelId,
           geminiApiKey: settings.steamNewsGeminiKey ?? null,
           mode,
+          useAi,
         });
       }
     }
@@ -166,6 +169,7 @@ export async function forceSteamNewsPost(
     channelId,
     geminiApiKey,
     mode: settings.steamNewsMode ?? 'localized',
+    useAi: settings.steamNewsUseAi !== false,
   };
 
   if (updateNews.length === 0) {
@@ -209,7 +213,7 @@ async function processNewsForTarget(
       const contentWithTimestamps = replaceDatesWithTimestamps(cleanedContent, item.date);
       let formattedContent: string | null = null;
 
-      if (target.geminiApiKey) {
+      if (target.useAi && target.geminiApiKey) {
         const translated = await translateAndSummarize(
           contentWithTimestamps,
           target.geminiApiKey,
@@ -223,12 +227,12 @@ async function processNewsForTarget(
         }
       }
 
-      if (!formattedContent && target.mode === 'original') {
+      if (!formattedContent && (!target.useAi || target.mode === 'original')) {
         formattedContent = formatOriginalNewsBody(contentWithTimestamps);
       }
 
       if (!formattedContent) {
-        console.log(`[STEAM NEWS] Failed to process news ${item.gid} for ${target.gameName} (mode=${target.mode})`);
+        console.log(`[STEAM NEWS] Failed to process news ${item.gid} for ${target.gameName} (mode=${target.mode}, useAi=${target.useAi})`);
         continue;
       }
 
