@@ -987,4 +987,82 @@ export function runMigrations(): void {
       note TEXT DEFAULT ''
     );
   `);
+
+  // ==================== ECONOMY & RPG EXTENSIONS ====================
+  const economyWalletCols = [
+    'ALTER TABLE economy_wallets ADD COLUMN daily_streak INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN last_bank_interest TEXT DEFAULT NULL',
+    'ALTER TABLE economy_wallets ADD COLUMN last_hunt TEXT DEFAULT NULL',
+    'ALTER TABLE economy_wallets ADD COLUMN rpg_xp INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN rpg_level INTEGER DEFAULT 1',
+    'ALTER TABLE economy_wallets ADD COLUMN pve_wins INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN pve_losses INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN duel_wins INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN duel_losses INTEGER DEFAULT 0',
+  ];
+  for (const sql of economyWalletCols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  const economyGuildCols = [
+    "ALTER TABLE guild_settings ADD COLUMN economyLanguage TEXT DEFAULT 'auto'",
+    'ALTER TABLE guild_settings ADD COLUMN economyHubChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyHubMessageId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyDropChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyLogChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableBank INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableShop INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableRpg INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableCasino INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableDuels INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnablePve INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableDrops INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyDropIntervalMinutes INTEGER DEFAULT 180',
+    'ALTER TABLE guild_settings ADD COLUMN economyDropMinCoins INTEGER DEFAULT 25',
+    'ALTER TABLE guild_settings ADD COLUMN economyDropMaxCoins INTEGER DEFAULT 120',
+    'ALTER TABLE guild_settings ADD COLUMN economyDropItemChance INTEGER DEFAULT 15',
+    'ALTER TABLE guild_settings ADD COLUMN economyDailyStreakBonus INTEGER DEFAULT 10',
+    'ALTER TABLE guild_settings ADD COLUMN economyDailyMaxStreakBonus INTEGER DEFAULT 100',
+    'ALTER TABLE guild_settings ADD COLUMN economyHuntCooldownMinutes INTEGER DEFAULT 20',
+    'ALTER TABLE guild_settings ADD COLUMN economyHuntEnergyCost INTEGER DEFAULT 15',
+    'ALTER TABLE guild_settings ADD COLUMN economyHuntRewardMin INTEGER DEFAULT 20',
+    'ALTER TABLE guild_settings ADD COLUMN economyHuntRewardMax INTEGER DEFAULT 80',
+    'ALTER TABLE guild_settings ADD COLUMN economyHuntItemChance INTEGER DEFAULT 20',
+    'ALTER TABLE guild_settings ADD COLUMN economyDuelMaxBet INTEGER DEFAULT 1000',
+    'ALTER TABLE guild_settings ADD COLUMN economyBankInterestIntervalHours INTEGER DEFAULT 24',
+    'ALTER TABLE guild_settings ADD COLUMN economyLastDropAt INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyHubTitle TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyHubDescription TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyHubColor TEXT DEFAULT NULL',
+  ];
+  for (const sql of economyGuildCols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rpg_drops (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      reward_coins INTEGER NOT NULL,
+      reward_item_id INTEGER DEFAULT NULL,
+      claimed_by TEXT DEFAULT NULL,
+      claimed_at INTEGER DEFAULT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_rpg_drops_guild ON rpg_drops(guild_id, claimed_by);
+    CREATE INDEX IF NOT EXISTS idx_rpg_drops_message ON rpg_drops(message_id);
+    CREATE INDEX IF NOT EXISTS idx_rpg_drops_expires ON rpg_drops(expires_at);
+  `);
 }

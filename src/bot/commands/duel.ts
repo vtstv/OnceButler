@@ -14,8 +14,11 @@ import {
 } from 'discord.js';
 import { getMemberStats, upsertMemberStats } from '../../database/repositories/memberStatsRepo.js';
 import { getCombatStats, getEquippedItems } from '../../database/repositories/inventoryRepo.js';
+import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettingsRepo.js';
+import { addRpgXp, getWallet, recordDuelOutcome } from '../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji, pickText, resolveEconomyLocale } from '../../rpg/rpgFormat.js';
 import { t, type Locale } from '../../utils/i18n.js';
-import { getLocale } from './utils.js';
 import { randomInt } from '../../utils/random.js';
 
 const DUEL_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
@@ -24,16 +27,68 @@ const MIN_ENERGY_TO_DUEL = 10;
 const duelCooldowns = new Map<string, number>();
 
 export async function handleDuel(interaction: ChatInputCommandInteraction): Promise<void> {
-  const locale = getLocale(interaction);
-  
   if (!interaction.guild) {
-    await interaction.reply({ content: t(locale, 'common.serverOnly'), flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: 'This command can only be used in a server.', flags: MessageFlags.Ephemeral });
     return;
   }
 
+  const settings = getGuildSettings(interaction.guild.id);
+  const locale = resolveEconomyLocale(settings, interaction.guild.preferredLocale);
+  const currencyEmoji = getCurrencyEmoji(settings);
+  const globalCfg = getGlobalEconomyRpgConfig();
+
   const opponent = interaction.options.getUser('opponent', true);
+  const requestedBet = interaction.options.getInteger('bet') ?? 0;
   const challenger = interaction.user;
   const guildId = interaction.guild.id;
+
+  if (requestedBet > 0) {
+    if (!settings.enableEconomy || !settings.economyEnableDuels || !globalCfg.allowDuelsCoinsGlobal) {
+      await interaction.reply({
+        content: pickText(locale, {
+          en: '❌ Coin wager duels are disabled on this server.',
+          ru: '❌ Дуэли на монеты отключены на этом сервере.',
+          de: '❌ Münz-Duelle sind auf diesem Server deaktiviert.',
+        }),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const maxBet = Math.min(globalCfg.maxDuelBet, settings.economyDuelMaxBet ?? 1000);
+    if (requestedBet > maxBet) {
+      await interaction.reply({
+        content: pickText(locale, {
+          en: `❌ Maximum duel wager is **${maxBet.toLocaleString()}** ${currencyEmoji}.`,
+          ru: `❌ Максимальная ставка в дуэли: **${maxBet.toLocaleString()}** ${currencyEmoji}.`,
+          de: `❌ Maximaler Einsatz beträgt **${maxBet.toLocaleString()}** ${currencyEmoji}.`,
+        }),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    if (getWallet(guildId, challenger.id).balance < requestedBet) {
+      await interaction.reply({
+        content: pickText(locale, {
+          en: `❌ Insufficient balance for a **${requestedBet.toLocaleString()}** ${currencyEmoji} wager.`,
+          ru: `❌ Недостаточно средств для ставки **${requestedBet.toLocaleString()}** ${currencyEmoji}.`,
+          de: `❌ Nicht genug Guthaben für **${requestedBet.toLocaleString()}** ${currencyEmoji}.`,
+        }),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    if (getWallet(guildId, opponent.id).balance < requestedBet) {
+      await interaction.reply({
+        content: pickText(locale, {
+          en: `❌ **${opponent.username}** does not have **${requestedBet.toLocaleString()}** ${currencyEmoji}.`,
+          ru: `❌ У **${opponent.username}** недостаточно средств для ставки **${requestedBet.toLocaleString()}** ${currencyEmoji}.`,
+          de: `❌ **${opponent.username}** hat nicht genug Guthaben für **${requestedBet.toLocaleString()}** ${currencyEmoji}.`,
+        }),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+  }
 
   // Validation checks
   if (opponent.id === challenger.id) {
@@ -86,7 +141,10 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
     }))
     .addFields(
       { name: challenger.displayName, value: `⚡ ${challengerStats.energy}`, inline: true },
-      { name: opponent.displayName, value: `⚡ ${opponentStats.energy}`, inline: true }
+      { name: opponent.displayName, value: `⚡ ${opponentStats.energy}`, inline: true },
+      ...(requestedBet > 0
+        ? [{ name: pickText(locale, { en: 'Coin Wager', ru: 'Ставка', de: 'Einsatz' }), value: `${requestedBet.toLocaleString()} ${currencyEmoji}`, inline: true }]
+        : [])
     )
     .setFooter({ text: t(locale, 'duel.expiresIn', { seconds: '60' }) })
     .setTimestamp();
@@ -144,6 +202,13 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
 
     // Execute duel
     const result = executeDuel(guildId, challenger.id, opponent.id, betAmount, locale);
+    const coinOutcome = requestedBet > 0 || settings.enableEconomy
+      ? recordDuelOutcome(guildId, result.winnerId, result.loserId, requestedBet, 0.05)
+      : { winnerGain: 0, loserLoss: 0, tax: 0 };
+    if (settings.enableEconomy && settings.economyEnableRpg) {
+      addRpgXp(guildId, result.winnerId, 30);
+      addRpgXp(guildId, result.loserId, 10);
+    }
     
     // Set cooldown for both
     duelCooldowns.set(cooldownKey, now);
@@ -156,12 +221,12 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
       .addFields(
         { 
           name: `🏆 ${result.winnerId === challenger.id ? challenger.displayName : opponent.displayName}`, 
-          value: `+${result.prize} ⚡`, 
+          value: `+${result.prize} ⚡${coinOutcome.winnerGain > 0 ? ` • +${coinOutcome.winnerGain.toLocaleString()} ${currencyEmoji}` : ''}`, 
           inline: true 
         },
         { 
           name: `💀 ${result.winnerId === challenger.id ? opponent.displayName : challenger.displayName}`, 
-          value: `-${result.loss} ⚡`, 
+          value: `-${result.loss} ⚡${coinOutcome.loserLoss > 0 ? ` • -${coinOutcome.loserLoss.toLocaleString()} ${currencyEmoji}` : ''}`, 
           inline: true 
         }
       )

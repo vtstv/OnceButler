@@ -46,6 +46,35 @@ export interface GuildSettings {
   economyWorkCooldown: number;
   economyBankInterest: number;
   economyTransferFee: number;
+  economyLanguage: ModuleLocaleSetting;
+  economyHubChannelId: string | null;
+  economyHubMessageId: string | null;
+  economyDropChannelId: string | null;
+  economyLogChannelId: string | null;
+  economyEnableBank: boolean;
+  economyEnableShop: boolean;
+  economyEnableRpg: boolean;
+  economyEnableCasino: boolean;
+  economyEnableDuels: boolean;
+  economyEnablePve: boolean;
+  economyEnableDrops: boolean;
+  economyDropIntervalMinutes: number;
+  economyDropMinCoins: number;
+  economyDropMaxCoins: number;
+  economyDropItemChance: number;
+  economyDailyStreakBonus: number;
+  economyDailyMaxStreakBonus: number;
+  economyHuntCooldownMinutes: number;
+  economyHuntEnergyCost: number;
+  economyHuntRewardMin: number;
+  economyHuntRewardMax: number;
+  economyHuntItemChance: number;
+  economyDuelMaxBet: number;
+  economyBankInterestIntervalHours: number;
+  economyLastDropAt: number;
+  economyHubTitle: string | null;
+  economyHubDescription: string | null;
+  economyHubColor: string | null;
   // Giveaways module
   enableGiveaways: boolean;
   giveawayMinDuration: number;
@@ -214,6 +243,35 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyWorkCooldown: 30,
   economyBankInterest: 0.01,
   economyTransferFee: 0,
+  economyLanguage: 'auto',
+  economyHubChannelId: null,
+  economyHubMessageId: null,
+  economyDropChannelId: null,
+  economyLogChannelId: null,
+  economyEnableBank: true,
+  economyEnableShop: true,
+  economyEnableRpg: true,
+  economyEnableCasino: true,
+  economyEnableDuels: true,
+  economyEnablePve: true,
+  economyEnableDrops: false,
+  economyDropIntervalMinutes: 180,
+  economyDropMinCoins: 25,
+  economyDropMaxCoins: 120,
+  economyDropItemChance: 15,
+  economyDailyStreakBonus: 10,
+  economyDailyMaxStreakBonus: 100,
+  economyHuntCooldownMinutes: 20,
+  economyHuntEnergyCost: 15,
+  economyHuntRewardMin: 20,
+  economyHuntRewardMax: 80,
+  economyHuntItemChance: 20,
+  economyDuelMaxBet: 1000,
+  economyBankInterestIntervalHours: 24,
+  economyLastDropAt: 0,
+  economyHubTitle: null,
+  economyHubDescription: null,
+  economyHubColor: null,
   // Giveaways module
   enableGiveaways: true,
   giveawayMinDuration: 1,
@@ -356,6 +414,13 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableWelcome, enableLeaveMessages, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage, welcomeImageUrl, leaveImageUrl,
            enableEconomy, economyCurrencyName, economyCurrencyEmoji, economyDailyAmount, economyWorkMin, economyWorkMax,
            economyDailyReward, economyWorkCooldown, economyBankInterest, economyTransferFee,
+           economyLanguage, economyHubChannelId, economyHubMessageId, economyDropChannelId, economyLogChannelId,
+           economyEnableBank, economyEnableShop, economyEnableRpg, economyEnableCasino, economyEnableDuels, economyEnablePve, economyEnableDrops,
+           economyDropIntervalMinutes, economyDropMinCoins, economyDropMaxCoins, economyDropItemChance,
+           economyDailyStreakBonus, economyDailyMaxStreakBonus,
+           economyHuntCooldownMinutes, economyHuntEnergyCost, economyHuntRewardMin, economyHuntRewardMax, economyHuntItemChance,
+           economyDuelMaxBet, economyBankInterestIntervalHours, economyLastDropAt,
+           economyHubTitle, economyHubDescription, economyHubColor,
            enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
            enableReactionRoles, reactionRolesChannelId,
            enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -421,6 +486,35 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyWorkCooldown: row.economyWorkCooldown ?? 30,
     economyBankInterest: row.economyBankInterest ?? 0.01,
     economyTransferFee: row.economyTransferFee ?? 0,
+    economyLanguage: normalizeModuleLocaleSetting(row.economyLanguage),
+    economyHubChannelId: row.economyHubChannelId ?? null,
+    economyHubMessageId: row.economyHubMessageId ?? null,
+    economyDropChannelId: row.economyDropChannelId ?? null,
+    economyLogChannelId: row.economyLogChannelId ?? null,
+    economyEnableBank: row.economyEnableBank !== 0,
+    economyEnableShop: row.economyEnableShop !== 0,
+    economyEnableRpg: row.economyEnableRpg !== 0,
+    economyEnableCasino: row.economyEnableCasino !== 0,
+    economyEnableDuels: row.economyEnableDuels !== 0,
+    economyEnablePve: row.economyEnablePve !== 0,
+    economyEnableDrops: row.economyEnableDrops === 1,
+    economyDropIntervalMinutes: row.economyDropIntervalMinutes ?? 180,
+    economyDropMinCoins: row.economyDropMinCoins ?? 25,
+    economyDropMaxCoins: row.economyDropMaxCoins ?? 120,
+    economyDropItemChance: row.economyDropItemChance ?? 15,
+    economyDailyStreakBonus: row.economyDailyStreakBonus ?? 10,
+    economyDailyMaxStreakBonus: row.economyDailyMaxStreakBonus ?? 100,
+    economyHuntCooldownMinutes: row.economyHuntCooldownMinutes ?? 20,
+    economyHuntEnergyCost: row.economyHuntEnergyCost ?? 15,
+    economyHuntRewardMin: row.economyHuntRewardMin ?? 20,
+    economyHuntRewardMax: row.economyHuntRewardMax ?? 80,
+    economyHuntItemChance: row.economyHuntItemChance ?? 20,
+    economyDuelMaxBet: row.economyDuelMaxBet ?? 1000,
+    economyBankInterestIntervalHours: row.economyBankInterestIntervalHours ?? 24,
+    economyLastDropAt: row.economyLastDropAt ?? 0,
+    economyHubTitle: row.economyHubTitle ?? null,
+    economyHubDescription: row.economyHubDescription ?? null,
+    economyHubColor: row.economyHubColor ?? null,
     enableGiveaways: row.enableGiveaways !== 0,
     giveawayMinDuration: row.giveawayMinDuration ?? 5,
     giveawayMaxDuration: row.giveawayMaxDuration ?? 10080,
@@ -569,6 +663,13 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableWelcome, enableLeaveMessages, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage, welcomeImageUrl, leaveImageUrl,
                                 enableEconomy, economyCurrencyName, economyCurrencyEmoji, economyDailyAmount, economyWorkMin, economyWorkMax,
                                 economyDailyReward, economyWorkCooldown, economyBankInterest, economyTransferFee,
+                                economyLanguage, economyHubChannelId, economyHubMessageId, economyDropChannelId, economyLogChannelId,
+                                economyEnableBank, economyEnableShop, economyEnableRpg, economyEnableCasino, economyEnableDuels, economyEnablePve, economyEnableDrops,
+                                economyDropIntervalMinutes, economyDropMinCoins, economyDropMaxCoins, economyDropItemChance,
+                                economyDailyStreakBonus, economyDailyMaxStreakBonus,
+                                economyHuntCooldownMinutes, economyHuntEnergyCost, economyHuntRewardMin, economyHuntRewardMax, economyHuntItemChance,
+                                economyDuelMaxBet, economyBankInterestIntervalHours, economyLastDropAt,
+                                economyHubTitle, economyHubDescription, economyHubColor,
                                 enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
                                 enableReactionRoles, reactionRolesChannelId,
                                 enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -593,7 +694,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -626,6 +727,35 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyWorkCooldown = excluded.economyWorkCooldown,
       economyBankInterest = excluded.economyBankInterest,
       economyTransferFee = excluded.economyTransferFee,
+      economyLanguage = excluded.economyLanguage,
+      economyHubChannelId = excluded.economyHubChannelId,
+      economyHubMessageId = excluded.economyHubMessageId,
+      economyDropChannelId = excluded.economyDropChannelId,
+      economyLogChannelId = excluded.economyLogChannelId,
+      economyEnableBank = excluded.economyEnableBank,
+      economyEnableShop = excluded.economyEnableShop,
+      economyEnableRpg = excluded.economyEnableRpg,
+      economyEnableCasino = excluded.economyEnableCasino,
+      economyEnableDuels = excluded.economyEnableDuels,
+      economyEnablePve = excluded.economyEnablePve,
+      economyEnableDrops = excluded.economyEnableDrops,
+      economyDropIntervalMinutes = excluded.economyDropIntervalMinutes,
+      economyDropMinCoins = excluded.economyDropMinCoins,
+      economyDropMaxCoins = excluded.economyDropMaxCoins,
+      economyDropItemChance = excluded.economyDropItemChance,
+      economyDailyStreakBonus = excluded.economyDailyStreakBonus,
+      economyDailyMaxStreakBonus = excluded.economyDailyMaxStreakBonus,
+      economyHuntCooldownMinutes = excluded.economyHuntCooldownMinutes,
+      economyHuntEnergyCost = excluded.economyHuntEnergyCost,
+      economyHuntRewardMin = excluded.economyHuntRewardMin,
+      economyHuntRewardMax = excluded.economyHuntRewardMax,
+      economyHuntItemChance = excluded.economyHuntItemChance,
+      economyDuelMaxBet = excluded.economyDuelMaxBet,
+      economyBankInterestIntervalHours = excluded.economyBankInterestIntervalHours,
+      economyLastDropAt = excluded.economyLastDropAt,
+      economyHubTitle = excluded.economyHubTitle,
+      economyHubDescription = excluded.economyHubDescription,
+      economyHubColor = excluded.economyHubColor,
       enableGiveaways = excluded.enableGiveaways,
       giveawayMinDuration = excluded.giveawayMinDuration,
       giveawayMaxDuration = excluded.giveawayMaxDuration,
@@ -776,6 +906,35 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyWorkCooldown,
     merged.economyBankInterest,
     merged.economyTransferFee,
+    merged.economyLanguage,
+    merged.economyHubChannelId,
+    merged.economyHubMessageId,
+    merged.economyDropChannelId,
+    merged.economyLogChannelId,
+    merged.economyEnableBank ? 1 : 0,
+    merged.economyEnableShop ? 1 : 0,
+    merged.economyEnableRpg ? 1 : 0,
+    merged.economyEnableCasino ? 1 : 0,
+    merged.economyEnableDuels ? 1 : 0,
+    merged.economyEnablePve ? 1 : 0,
+    merged.economyEnableDrops ? 1 : 0,
+    merged.economyDropIntervalMinutes,
+    merged.economyDropMinCoins,
+    merged.economyDropMaxCoins,
+    merged.economyDropItemChance,
+    merged.economyDailyStreakBonus,
+    merged.economyDailyMaxStreakBonus,
+    merged.economyHuntCooldownMinutes,
+    merged.economyHuntEnergyCost,
+    merged.economyHuntRewardMin,
+    merged.economyHuntRewardMax,
+    merged.economyHuntItemChance,
+    merged.economyDuelMaxBet,
+    merged.economyBankInterestIntervalHours,
+    merged.economyLastDropAt,
+    merged.economyHubTitle,
+    merged.economyHubDescription,
+    merged.economyHubColor,
     merged.enableGiveaways ? 1 : 0,
     merged.giveawayMinDuration,
     merged.giveawayMaxDuration,

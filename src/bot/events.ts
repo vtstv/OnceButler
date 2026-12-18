@@ -19,6 +19,7 @@ import { handleAIReplyMessage } from './commands/ai.js';
 import { handleTicketInteraction } from './commands/tickets.js';
 import { handleLfgButton } from './commands/lfg.js';
 import { handleBirthdayInteraction } from './commands/birthdays.js';
+import { handleRpgInteraction } from '../rpg/rpgInteractionHandler.js';
 import { handleProfileModalSubmit } from './commands/profile.js';
 import { updateGuildSettings, getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { handleAdminDM } from './adminCommands.js';
@@ -127,6 +128,10 @@ export function registerEvents(client: Client): void {
         await handleBirthdayInteraction(interaction);
         return;
       }
+      if (interaction.customId.startsWith('rpg_')) {
+        await handleRpgInteraction(interaction);
+        return;
+      }
     }
 
     if (interaction.isStringSelectMenu()) {
@@ -134,9 +139,17 @@ export function registerEvents(client: Client): void {
         await handleCasinoInteraction(interaction);
         return;
       }
+      if (interaction.customId.startsWith('rpg_')) {
+        await handleRpgInteraction(interaction);
+        return;
+      }
     }
 
     if (interaction.isModalSubmit()) {
+      if (interaction.customId === 'rpg_bank_modal') {
+        await handleRpgInteraction(interaction);
+        return;
+      }
       if (interaction.customId === 'casino_custom_bet_modal') {
         await handleCasinoModal(interaction);
         return;

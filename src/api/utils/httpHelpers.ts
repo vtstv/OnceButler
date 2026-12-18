@@ -4,6 +4,7 @@
 
 import type { FastifyReply } from 'fastify';
 import { getDb } from '../../database/db.js';
+import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettingsRepo.js';
 import { getGuildSettings, updateGuildSettings } from '../../database/repositories/settingsRepo.js';
 import type { GuildSettings } from '../../database/repositories/settingsRepo.js';
 import { isSafeExternalHttpUrl, parsePositiveIntId } from './validators.js';
@@ -76,10 +77,56 @@ export function applyValidatedSettingsPatch(
     }
   }
 
+  const globalEcon = getGlobalEconomyRpgConfig();
+  const nextDaily = patch.economyDailyReward ?? patch.economyDailyAmount;
+  const clampedDaily = nextDaily !== undefined ? Math.min(globalEcon.maxDailyReward, Math.max(1, nextDaily)) : undefined;
+  const nextWorkMin = patch.economyWorkMin ?? current.economyWorkMin;
+  const nextWorkMax = patch.economyWorkMax ?? current.economyWorkMax;
+  const safeWorkMin = Math.min(globalEcon.maxWorkReward, Math.max(1, nextWorkMin));
+  const safeWorkMax = Math.min(globalEcon.maxWorkReward, Math.max(safeWorkMin, nextWorkMax));
+  const nextDropMin = patch.economyDropMinCoins ?? current.economyDropMinCoins;
+  const nextDropMax = patch.economyDropMaxCoins ?? current.economyDropMaxCoins;
+  const safeDropMin = Math.min(globalEcon.maxDropCoins, Math.max(1, nextDropMin));
+  const safeDropMax = Math.min(globalEcon.maxDropCoins, Math.max(safeDropMin, nextDropMax));
+  const nextHuntMin = patch.economyHuntRewardMin ?? current.economyHuntRewardMin;
+  const nextHuntMax = patch.economyHuntRewardMax ?? current.economyHuntRewardMax;
+  const safeHuntMin = Math.max(1, nextHuntMin);
+  const safeHuntMax = Math.max(safeHuntMin, nextHuntMax);
+
   const sanitized: Partial<GuildSettings> = {
     ...patch,
-    ...(patch.economyDailyReward !== undefined && patch.economyDailyAmount === undefined
-      ? { economyDailyAmount: patch.economyDailyReward }
+    ...(clampedDaily !== undefined
+      ? { economyDailyAmount: clampedDaily, economyDailyReward: clampedDaily }
+      : {}),
+    ...(patch.economyWorkMin !== undefined || patch.economyWorkMax !== undefined
+      ? { economyWorkMin: safeWorkMin, economyWorkMax: safeWorkMax }
+      : {}),
+    ...(patch.economyWorkCooldown !== undefined
+      ? { economyWorkCooldown: Math.max(globalEcon.minWorkCooldownMinutes, patch.economyWorkCooldown) }
+      : {}),
+    ...(patch.economyBankInterest !== undefined
+      ? { economyBankInterest: Math.min(globalEcon.maxBankInterest, Math.max(0, patch.economyBankInterest)) }
+      : {}),
+    ...(patch.economyTransferFee !== undefined
+      ? { economyTransferFee: Math.min(globalEcon.maxTransferFee, Math.max(0, patch.economyTransferFee)) }
+      : {}),
+    ...(patch.economyDuelMaxBet !== undefined
+      ? { economyDuelMaxBet: Math.min(globalEcon.maxDuelBet, Math.max(1, patch.economyDuelMaxBet)) }
+      : {}),
+    ...(patch.economyHuntCooldownMinutes !== undefined
+      ? { economyHuntCooldownMinutes: Math.max(globalEcon.minHuntCooldownMinutes, patch.economyHuntCooldownMinutes) }
+      : {}),
+    ...(patch.economyDropIntervalMinutes !== undefined
+      ? { economyDropIntervalMinutes: Math.max(globalEcon.minDropIntervalMinutes, patch.economyDropIntervalMinutes) }
+      : {}),
+    ...(patch.economyDropMinCoins !== undefined || patch.economyDropMaxCoins !== undefined
+      ? { economyDropMinCoins: safeDropMin, economyDropMaxCoins: safeDropMax }
+      : {}),
+    ...(patch.economyHuntRewardMin !== undefined || patch.economyHuntRewardMax !== undefined
+      ? { economyHuntRewardMin: safeHuntMin, economyHuntRewardMax: safeHuntMax }
+      : {}),
+    ...(patch.economyHubColor !== undefined
+      ? { economyHubColor: patch.economyHubColor === '' ? null : patch.economyHubColor }
       : {}),
     ...(patch.welcomeImageUrl !== undefined
       ? { welcomeImageUrl: patch.welcomeImageUrl === '' ? null : patch.welcomeImageUrl }

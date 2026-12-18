@@ -13,6 +13,7 @@ import { processTwitchDropsTick } from '../twitchdrops/index.js';
 import { processBirthdaysTick } from '../birthdays/birthdayService.js';
 import { processLfgRemindersTick } from '../lfg/lfgService.js';
 import { processStreamAlertsTick } from '../streams/streamAlertsService.js';
+import { processEconomyRpgTick } from '../rpg/rpgDropsService.js';
 
 let tickInterval: NodeJS.Timeout | null = null;
 let customRolesCounter = 0; // Process custom roles every 5th tick
@@ -32,13 +33,16 @@ export function startTickScheduler(client: Client): void {
       await processGuildTick(client);
       await processAutoLeaderboards(client);
       
-      // Process custom roles every 5th tick to reduce load
+      // Process custom roles & RPG/economy ticks every 5th tick to reduce load
       customRolesCounter++;
       if (customRolesCounter >= 5) {
         customRolesCounter = 0;
         for (const guild of client.guilds.cache.values()) {
           await evaluateAllMembersInGuild(guild);
         }
+        await processEconomyRpgTick(client).catch(err => {
+          console.error('[ECONOMY/RPG] Tick error:', err);
+        });
       }
       
       // Process expired giveaways every 3rd tick

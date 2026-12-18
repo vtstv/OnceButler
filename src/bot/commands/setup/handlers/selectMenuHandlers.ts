@@ -118,9 +118,11 @@ export async function handleStringSelectMenu(
     case 'setup_customroles_wizard_options':
       return handleCustomRolesWizardOptions(i, wizardData);
 
-    case 'setup_economy_daily':
-      updateGuildSettings(guildId, { economyDailyReward: parseInt(i.values[0]) });
+    case 'setup_economy_daily': {
+      const val = parseInt(i.values[0], 10);
+      updateGuildSettings(guildId, { economyDailyReward: val, economyDailyAmount: val });
       return { shouldReturn: false };
+    }
 
     case 'setup_economy_work_cooldown':
       updateGuildSettings(guildId, { economyWorkCooldown: parseInt(i.values[0]) });

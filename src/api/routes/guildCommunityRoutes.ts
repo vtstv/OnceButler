@@ -73,6 +73,7 @@ const updateShopSchema = z.object({
   name: z.string().min(1).max(80).optional(),
   description: z.string().max(300).optional(),
   price: z.number().int().min(1).max(10_000_000).optional(),
+  roleId: nullableSnowflakeSchema,
   stock: z.number().int().min(-1).max(1_000_000).optional(),
   enabled: z.boolean().optional(),
 }).strict();

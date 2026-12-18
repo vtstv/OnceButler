@@ -12,12 +12,12 @@ import {
 import { t, Locale } from '../../../utils/i18n.js';
 import { CURRENCY_EMOJI, BET_PRESETS, getDiceMultiplier } from './types.js';
 
-export function buildCasinoMenu(balance: number, locale: Locale): EmbedBuilder {
+export function buildCasinoMenu(balance: number, locale: Locale, currencyEmoji: string = CURRENCY_EMOJI): EmbedBuilder {
   return new EmbedBuilder()
     .setTitle(t(locale, 'casino.title'))
     .setDescription(
       `${t(locale, 'casino.welcome')}\n\n` +
-      `💰 **${t(locale, 'casino.balance')}:** ${balance.toLocaleString()} ${CURRENCY_EMOJI}`
+      `💰 **${t(locale, 'casino.balance')}:** ${balance.toLocaleString()} ${currencyEmoji}`
     )
     .setColor(0x9B59B6)
     .addFields(

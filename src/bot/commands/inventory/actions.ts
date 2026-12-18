@@ -7,9 +7,8 @@ import {
   unequipItem,
   removeFromInventory,
   getItemDefinition,
-  addToInventory,
+  purchaseItemDefinition,
 } from '../../../database/repositories/inventoryRepo.js';
-import { getWallet, removeBalance, logTransaction } from '../../../database/repositories/economyRepo.js';
 import { getMemberStats, upsertMemberStats } from '../../../database/repositories/memberStatsRepo.js';
 
 export async function doEquip(guildId: string, userId: string, itemId: number): Promise<boolean> {
@@ -43,14 +42,6 @@ export async function doUse(guildId: string, userId: string, itemId: number): Pr
 }
 
 export async function doBuy(guildId: string, userId: string, itemId: number): Promise<boolean> {
-  const itemDef = getItemDefinition(itemId);
-  if (!itemDef || !itemDef.enabled) return false;
-
-  const wallet = getWallet(guildId, userId);
-  if (wallet.balance < itemDef.price) return false;
-
-  removeBalance(guildId, userId, itemDef.price);
-  addToInventory(guildId, userId, itemId, 1);
-  logTransaction(guildId, userId, 'purchase', -itemDef.price, `Bought ${itemDef.name}`);
-  return true;
+  const result = purchaseItemDefinition(guildId, userId, itemId);
+  return result.success;
 }

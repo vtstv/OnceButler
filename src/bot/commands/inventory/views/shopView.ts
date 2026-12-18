@@ -12,12 +12,14 @@ import {
 } from 'discord.js';
 import { t, Locale } from '../../../../utils/i18n.js';
 import { getWallet } from '../../../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji } from '../../../../rpg/rpgFormat.js';
 import {
   getShopItemDefinitions,
   getItemDefinition,
   ItemDefinition,
 } from '../../../../database/repositories/inventoryRepo.js';
-import { ViewData, ViewState, RARITY_COLORS, RARITY_EMOJI, TYPE_EMOJI, CURRENCY_EMOJI, getStatPreview } from '../types.js';
+import { ViewData, ViewState, RARITY_COLORS, RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../types.js';
 
 export function buildShopView(
   guildId: string,
@@ -25,6 +27,7 @@ export function buildShopView(
   locale: Locale,
   state: ViewState
 ): ViewData {
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
   const items = getShopItemDefinitions(guildId);
   const wallet = getWallet(guildId, userId);
 
@@ -103,6 +106,7 @@ export function buildShopItemDetail(
   locale: Locale,
   state: ViewState
 ): ViewData {
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
   const itemDef = state.selectedItemId ? getItemDefinition(state.selectedItemId) : null;
   const wallet = getWallet(guildId, userId);
 

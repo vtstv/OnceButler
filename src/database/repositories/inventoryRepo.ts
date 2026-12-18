@@ -108,6 +108,102 @@ export function deleteItemDefinition(id: number): boolean {
   return result.changes > 0;
 }
 
+export function deleteAnyItemDefinition(id: number): boolean {
+  const db = getDb();
+  const result = db.prepare(`DELETE FROM item_definitions WHERE id = ?`).run(id);
+  return result.changes > 0;
+}
+
+export function getDefaultItemDefinitions(): ItemDefinition[] {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT * FROM item_definitions
+    WHERE is_default = 1
+    ORDER BY type, price ASC
+  `).all() as any[];
+  return rows.map(mapRowToItemDef);
+}
+
+export function getGuildCustomItemDefinitions(guildId: string): ItemDefinition[] {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT * FROM item_definitions
+    WHERE guild_id = ? AND is_default = 0
+    ORDER BY type, price ASC
+  `).all(guildId) as any[];
+  return rows.map(mapRowToItemDef);
+}
+
+export function updateItemDefinition(
+  id: number,
+  updates: Partial<{
+    name: string;
+    description: string;
+    type: ItemType;
+    rarity: ItemRarity;
+    price: number;
+    attackBonus: number;
+    defenseBonus: number;
+    healthBonus: number;
+    critChanceBonus: number;
+    energyRestore: number;
+    moodRestore: number;
+    enabled: boolean;
+  }>
+): boolean {
+  const db = getDb();
+  const sets: string[] = [];
+  const vals: any[] = [];
+  if (updates.name !== undefined) { sets.push('name = ?'); vals.push(updates.name); }
+  if (updates.description !== undefined) { sets.push('description = ?'); vals.push(updates.description); }
+  if (updates.type !== undefined) { sets.push('type = ?'); vals.push(updates.type); }
+  if (updates.rarity !== undefined) { sets.push('rarity = ?'); vals.push(updates.rarity); }
+  if (updates.price !== undefined) { sets.push('price = ?'); vals.push(updates.price); }
+  if (updates.attackBonus !== undefined) { sets.push('attack_bonus = ?'); vals.push(updates.attackBonus); }
+  if (updates.defenseBonus !== undefined) { sets.push('defense_bonus = ?'); vals.push(updates.defenseBonus); }
+  if (updates.healthBonus !== undefined) { sets.push('health_bonus = ?'); vals.push(updates.healthBonus); }
+  if (updates.critChanceBonus !== undefined) { sets.push('crit_chance_bonus = ?'); vals.push(updates.critChanceBonus); }
+  if (updates.energyRestore !== undefined) { sets.push('energy_restore = ?'); vals.push(updates.energyRestore); }
+  if (updates.moodRestore !== undefined) { sets.push('mood_restore = ?'); vals.push(updates.moodRestore); }
+  if (updates.enabled !== undefined) { sets.push('enabled = ?'); vals.push(updates.enabled ? 1 : 0); }
+  if (sets.length === 0) return false;
+  vals.push(id);
+  const result = db.prepare(`UPDATE item_definitions SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
+  return result.changes > 0;
+}
+
+export function purchaseItemDefinition(
+  guildId: string,
+  userId: string,
+  itemId: number
+): { success: boolean; error?: string; item?: ItemDefinition } {
+  const db = getDb();
+  const tx = db.transaction(() => {
+    const item = getItemDefinition(itemId);
+    if (!item || (!item.isDefault && item.guildId !== guildId)) {
+      return { success: false, error: 'Item not found' };
+    }
+    if (!item.enabled) {
+      return { success: false, error: 'Item is disabled' };
+    }
+    const debit = db.prepare(
+      `UPDATE economy_wallets
+       SET balance = balance - ?
+       WHERE guild_id = ? AND user_id = ? AND balance >= ?`
+    ).run(item.price, guildId, userId, item.price);
+    if (debit.changes === 0) {
+      return { success: false, error: 'Insufficient balance' };
+    }
+    addToInventory(guildId, userId, itemId, 1);
+    db.prepare(
+      `INSERT INTO economy_transactions (guild_id, user_id, type, amount, description)
+       VALUES (?, ?, 'purchase', ?, ?)`
+    ).run(guildId, userId, -item.price, `Bought ${item.name}`);
+    return { success: true, item };
+  });
+  return tx();
+}
+
 // ==================== INVENTORY ====================
 
 export function getInventory(guildId: string, userId: string): InventoryItem[] {

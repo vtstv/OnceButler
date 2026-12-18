@@ -11,7 +11,9 @@ import './types.js';
 import { createHmacAuthHook, NonceReplayCache } from './middleware/hmacAuth.js';
 import { registerAuthRoutes } from './routes/authRoutes.js';
 import { registerAdminRoutes } from './routes/adminRoutes.js';
+import { registerAdminEconomyRoutes } from './routes/adminEconomyRoutes.js';
 import { registerGuildCommunityRoutes } from './routes/guildCommunityRoutes.js';
+import { registerGuildEconomyRoutes } from './routes/guildEconomyRoutes.js';
 import { registerGuildMetaRoutes } from './routes/guildMetaRoutes.js';
 import { registerGuildModulesRoutes } from './routes/guildModulesRoutes.js';
 import { registerGuildExtendedModulesRoutes } from './routes/guildExtendedModulesRoutes.js';
@@ -111,10 +113,12 @@ export async function createControlApiServer(
   registerGuildMetaRoutes(app, client, botAdminIds);
   registerGuildModulesRoutes(app, client, botAdminIds);
   registerGuildCommunityRoutes(app, client, botAdminIds);
+  registerGuildEconomyRoutes(app, client, botAdminIds);
   registerGuildExtendedModulesRoutes(app, client, botAdminIds);
   registerGuildTwitchDropsRoutes(app, client, botAdminIds);
   registerGuildAiRoutes(app, client, botAdminIds);
   registerAdminRoutes(app, client, botAdminIds);
+  registerAdminEconomyRoutes(app, botAdminIds);
 
   return app;
 }

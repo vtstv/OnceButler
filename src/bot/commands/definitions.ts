@@ -136,7 +136,8 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('duel')
     .setDescription('Challenge someone to a duel!')
-    .addUserOption(opt => opt.setName('opponent').setDescription('User to challenge').setRequired(true)),
+    .addUserOption(opt => opt.setName('opponent').setDescription('User to challenge').setRequired(true))
+    .addIntegerOption(opt => opt.setName('bet').setDescription('Optional coin wager').setMinValue(1)),
 
   // Giveaway commands
   new SlashCommandBuilder()
