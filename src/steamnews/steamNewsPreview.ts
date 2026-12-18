@@ -15,7 +15,7 @@ import {
   isUpdateNews,
   shouldExcludeNews,
 } from './steamNewsApi.js';
-import { buildNewsMessages, sanitizeNewsDates } from './steamNewsService.js';
+import { buildNewsMessages, formatOriginalNewsBody, sanitizeNewsDates } from './steamNewsService.js';
 import { getGameConfig } from './types.js';
 
 export interface SteamNewsPreviewInput {
@@ -46,15 +46,6 @@ export interface SteamNewsPreviewResult {
   charCount: number;
   postedCount: number;
   postedChannelName: string | null;
-}
-
-const MAX_FALLBACK_PREVIEW_CHARS = 3500;
-
-function truncateCleanly(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  const cut = text.lastIndexOf('\n', maxChars);
-  const idx = cut > maxChars * 0.5 ? cut : maxChars;
-  return `${text.slice(0, idx).trim()}\n\n… *(truncated for preview)*`;
 }
 
 export async function previewSteamNewsForGuild(
@@ -109,7 +100,7 @@ export async function previewSteamNewsForGuild(
 
   let usedGemini = false;
   let warning: string | undefined;
-  let formattedBody = truncateCleanly(contentWithTimestamps, MAX_FALLBACK_PREVIEW_CHARS);
+  let formattedBody = formatOriginalNewsBody(contentWithTimestamps);
 
   if (hasGeminiKey) {
     const translated = await translateAndSummarize(
@@ -126,10 +117,8 @@ export async function previewSteamNewsForGuild(
     } else {
       warning = 'Gemini processing failed or timed out; showing deterministic Discord formatting fallback.';
     }
-  } else {
-    warning = effectiveMode === 'localized'
-      ? 'No Gemini API key configured on this server (translation requires Gemini). Automatic Steam News posting is paused; showing deterministic Discord formatting of the original text.'
-      : 'No Gemini API key configured on this server. Automatic Steam News posting is paused until a key is set; showing deterministic Discord formatting of the original text.';
+  } else if (effectiveMode === 'localized') {
+    warning = 'No Gemini API key configured on this server (translation requires Gemini). Showing deterministic Discord formatting of the original text.';
   }
 
   const messages = buildNewsMessages(item, formattedBody, gameName);

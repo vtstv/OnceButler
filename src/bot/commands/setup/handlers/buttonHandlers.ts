@@ -692,19 +692,25 @@ async function handleSteamNewsTest(
     const { sanitizeNewsDates } = await import('../../../../steamnews/steamNewsService.js');
     const contentWithTimestamps = replaceDatesWithTimestamps(cleaned, latest.date);
     
-    if (!settings.steamNewsGeminiKey) {
-      await i.editReply({ content: '❌ Gemini API key not set.' });
+    const mode = settings.steamNewsMode ?? 'localized';
+    let translated: string | null = null;
+    if (settings.steamNewsGeminiKey) {
+      translated = await translateAndSummarize(
+        contentWithTimestamps,
+        settings.steamNewsGeminiKey,
+        latest,
+        'Once Human',
+        undefined,
+        mode
+      );
+    } else if (mode === 'localized') {
+      await i.editReply({ content: '❌ Gemini API key not set (required for localized mode).' });
       return { shouldReturn: true };
     }
-    
-    const translated = await translateAndSummarize(
-      contentWithTimestamps,
-      settings.steamNewsGeminiKey,
-      latest,
-      'Once Human',
-      undefined,
-      settings.steamNewsMode
-    );
+    if (!translated && mode === 'original') {
+      const { formatOriginalNewsBody } = await import('../../../../steamnews/steamNewsService.js');
+      translated = formatOriginalNewsBody(contentWithTimestamps);
+    }
     if (!translated) {
       await i.editReply({ content: '❌ Failed to translate with Gemini. Check your API key.' });
       return { shouldReturn: true };
@@ -772,8 +778,9 @@ async function handleSteamNewsForce(
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   
   try {
-    if (!settings.steamNewsChannelId || !settings.steamNewsGeminiKey) {
-      await i.editReply({ content: '❌ Steam News is not fully configured. Set channel and API key first.' });
+    const mode = settings.steamNewsMode ?? 'localized';
+    if (!settings.steamNewsChannelId || (mode === 'localized' && !settings.steamNewsGeminiKey)) {
+      await i.editReply({ content: '❌ Steam News is not fully configured. Set channel (and Gemini API key for localized mode) first.' });
       return { shouldReturn: true };
     }
     
@@ -783,7 +790,7 @@ async function handleSteamNewsForce(
       i.client,
       guildId,
       settings.steamNewsChannelId,
-      settings.steamNewsGeminiKey
+      settings.steamNewsGeminiKey ?? null
     );
     
     if (postedCount > 0) {

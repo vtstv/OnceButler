@@ -50,12 +50,21 @@ export function sanitizeNewsDates(translatedContent: string, publishTimestamp: n
   });
 }
 
+const MAX_ORIGINAL_POST_CHARS = 3500;
+
+export function formatOriginalNewsBody(text: string, maxChars = MAX_ORIGINAL_POST_CHARS): string {
+  if (text.length <= maxChars) return text;
+  const cut = text.lastIndexOf('\n', maxChars);
+  const idx = cut > maxChars * 0.5 ? cut : maxChars;
+  return `${text.slice(0, idx).trim()}\n\n… *(full notes via link above)*`;
+}
+
 interface GuildGameTarget {
   guildId: string;
   appId: number;
   gameName: string;
   channelId: string;
-  geminiApiKey: string;
+  geminiApiKey: string | null;
   mode: 'localized' | 'original';
 }
 
@@ -64,7 +73,11 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
 
   for (const guild of client.guilds.cache.values()) {
     const settings = getGuildSettings(guild.id);
-    if (!settings.enableSteamNews || !settings.steamNewsGeminiKey) {
+    const mode = settings.steamNewsMode ?? 'localized';
+    if (!settings.enableSteamNews) {
+      continue;
+    }
+    if (mode === 'localized' && !settings.steamNewsGeminiKey) {
       continue;
     }
 
@@ -76,8 +89,8 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
           appId: game.appId,
           gameName: game.gameName,
           channelId: game.channelId,
-          geminiApiKey: settings.steamNewsGeminiKey,
-          mode: settings.steamNewsMode ?? 'localized',
+          geminiApiKey: settings.steamNewsGeminiKey ?? null,
+          mode,
         });
       }
     }
@@ -127,7 +140,7 @@ export async function forceSteamNewsPost(
   client: Client,
   guildId: string,
   channelId: string,
-  geminiApiKey: string,
+  geminiApiKey: string | null = null,
   appId: number = 2139460,
   gameName: string = 'Once Human'
 ): Promise<number> {
@@ -194,25 +207,33 @@ async function processNewsForTarget(
         : rawCleaned;
 
       const contentWithTimestamps = replaceDatesWithTimestamps(cleanedContent, item.date);
-      const translated = await translateAndSummarize(
-        contentWithTimestamps,
-        target.geminiApiKey,
-        { ...item, appid: target.appId },
-        target.gameName,
-        undefined,
-        target.mode
-      );
+      let formattedContent: string | null = null;
 
-      if (!translated) {
-        console.log(`[STEAM NEWS] Failed to translate news ${item.gid} for ${target.gameName}`);
+      if (target.geminiApiKey) {
+        const translated = await translateAndSummarize(
+          contentWithTimestamps,
+          target.geminiApiKey,
+          { ...item, appid: target.appId },
+          target.gameName,
+          undefined,
+          target.mode
+        );
+        if (translated) {
+          formattedContent = sanitizeNewsDates(translated, item.date);
+        }
+      }
+
+      if (!formattedContent && target.mode === 'original') {
+        formattedContent = formatOriginalNewsBody(contentWithTimestamps);
+      }
+
+      if (!formattedContent) {
+        console.log(`[STEAM NEWS] Failed to process news ${item.gid} for ${target.gameName} (mode=${target.mode})`);
         continue;
       }
 
-      // Sanitize dates in the summary to prevent hallucinated raw text or outdated years
-      const sanitizedContent = sanitizeNewsDates(translated, item.date);
-
       // Build formatted messages
-      const messages = buildNewsMessages(item, sanitizedContent, target.gameName);
+      const messages = buildNewsMessages(item, formattedContent, target.gameName);
       for (const msg of messages) {
         await channel.send(msg);
         await delay(500);
