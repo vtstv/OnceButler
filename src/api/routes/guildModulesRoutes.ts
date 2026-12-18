@@ -37,16 +37,25 @@ import { getGuildRolePreset } from '../../database/repositories/settingsRepo.js'
 import { getRoles } from '../../roles/roleStore.js';
 import { countManagedRoles, ensureRolesExist, purgeAllRoles } from '../../roles/roleEngine.js';
 import { fetchSteamAppDetails } from '../../steamnews/steamDetailsApi.js';
+import { previewSteamNewsForGuild } from '../../steamnews/steamNewsPreview.js';
 import type { EventSchedule } from '../../events/types.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import { createEventSchema, updateEventSchema } from '../schemas/guildSchemas.js';
 import { assertGuildOwnership, parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
-import { snowflakeSchema } from '../utils/validators.js';
+import { nullableSnowflakeSchema, snowflakeSchema } from '../utils/validators.js';
 
 const addSteamGameSchema = z.object({
   appId: z.number().int().min(1).max(100_000_000),
   channelId: snowflakeSchema,
   gameName: z.string().min(1).max(120).optional(),
+}).strict();
+
+const testSteamNewsSchema = z.object({
+  appId: z.number().int().min(1).max(100_000_000),
+  gameName: z.string().min(1).max(120).optional(),
+  mode: z.enum(['localized', 'original']).optional(),
+  channelId: nullableSnowflakeSchema.optional(),
+  sendToDiscord: z.boolean().default(false),
 }).strict();
 
 const patchSteamGameSchema = z.object({
@@ -199,6 +208,24 @@ export function registerGuildModulesRoutes(
     }
 
     return sendOk(reply, { games: getGuildSteamGames(guildId) });
+  });
+
+  app.post('/api/v1/guilds/:guildId/steam-games/test', { preHandler: managerGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const parsed = testSteamNewsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid Steam News test payload', parsed.error.flatten());
+    }
+    const result = await previewSteamNewsForGuild({
+      client,
+      guildId,
+      appId: parsed.data.appId,
+      gameName: parsed.data.gameName,
+      mode: parsed.data.mode,
+      channelId: parsed.data.channelId ?? null,
+      sendToDiscord: parsed.data.sendToDiscord,
+    });
+    return sendOk(reply, result);
   });
 
   app.delete('/api/v1/guilds/:guildId/steam-games/:appId', { preHandler: managerGuard }, async (req, reply) => {

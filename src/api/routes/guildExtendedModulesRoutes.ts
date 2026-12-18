@@ -243,8 +243,10 @@ export function registerGuildExtendedModulesRoutes(
       return sendOk(reply, { feed }, 201);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create feed';
-      const status = msg.includes('UNIQUE constraint') ? 409 : 400;
-      return sendError(reply, status, status === 409 ? 'CONFLICT' : 'BAD_REQUEST', msg);
+      if (msg.includes('UNIQUE constraint')) {
+        return sendError(reply, 409, 'CONFLICT', 'This source is already added on this server.');
+      }
+      return sendError(reply, 400, 'BAD_REQUEST', msg);
     }
   });
 
