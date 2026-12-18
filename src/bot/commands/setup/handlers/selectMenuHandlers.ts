@@ -174,10 +174,13 @@ export async function handleStringSelectMenu(
       return { shouldReturn: false };
     }
 
-    case 'setup_ai_provider_select':
-      updateGuildSettings(guildId, { aiProvider: i.values[0] as 'cloudflare' | 'gemini' });
-      await i.update({ content: `✅ AI Provider set to **${i.values[0] === 'cloudflare' ? 'Cloudflare Workers AI' : 'Google Gemini'}**!`, components: [] });
+    case 'setup_ai_provider_select': {
+      const selected = i.values[0] as 'cloudflare' | 'gemini' | 'tokenharbor';
+      updateGuildSettings(guildId, { aiProvider: selected });
+      const label = selected === 'cloudflare' ? 'Cloudflare Workers AI' : selected === 'tokenharbor' ? 'Token Harbor' : 'Google Gemini';
+      await i.update({ content: `✅ AI Provider set to **${label}**!`, components: [] });
       return { shouldReturn: true };
+    }
 
     case 'setup_ai_language_select':
       updateGuildSettings(guildId, { aiDefaultTranslateLanguage: i.values[0] });

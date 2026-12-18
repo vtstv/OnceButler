@@ -6,3 +6,4 @@ export * from './types.js';
 export * from './aiService.js';
 export * from './cloudflareProvider.js';
 export * from './geminiProvider.js';
+export * from './tokenHarborProvider.js';

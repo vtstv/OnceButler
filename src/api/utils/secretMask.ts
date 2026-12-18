@@ -6,6 +6,7 @@ import type { GuildSettings } from '../../database/repositories/settingsRepo.js'
 
 export const SECRET_SETTING_KEYS = [
   'steamNewsGeminiKey',
+  'steamNewsTokenHarborKey',
   'aiApiKey',
   'imageGenApiKey',
   'streamAlertsTwitchClientSecret',
@@ -42,6 +43,7 @@ export function maskSecret(value: string | null | undefined): MaskedSecretMeta {
 export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSettings {
   const {
     steamNewsGeminiKey,
+    steamNewsTokenHarborKey,
     aiApiKey,
     imageGenApiKey,
     twitchDropsApiKey: _legacyDropsKey,
@@ -55,6 +57,7 @@ export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSetti
     ...publicFields,
     secrets: {
       steamNewsGeminiKey: maskSecret(steamNewsGeminiKey),
+      steamNewsTokenHarborKey: maskSecret(steamNewsTokenHarborKey),
       aiApiKey: maskSecret(aiApiKey),
       imageGenApiKey: maskSecret(imageGenApiKey),
       streamAlertsTwitchClientSecret: maskSecret(streamAlertsTwitchClientSecret),

@@ -100,6 +100,7 @@ export function applyValidatedSettingsPatch(
       ? { birthdaysColor: patch.birthdaysColor === '' ? null : patch.birthdaysColor }
       : {}),
     steamNewsGeminiKey: resolveSecretUpdate(patch.steamNewsGeminiKey, current.steamNewsGeminiKey),
+    steamNewsTokenHarborKey: resolveSecretUpdate(patch.steamNewsTokenHarborKey, current.steamNewsTokenHarborKey),
     aiApiKey: resolveSecretUpdate(patch.aiApiKey, current.aiApiKey),
     imageGenApiKey: resolveSecretUpdate(patch.imageGenApiKey, current.imageGenApiKey),
     streamAlertsTwitchClientSecret: resolveSecretUpdate(

@@ -694,8 +694,19 @@ async function handleSteamNewsTest(
     
     const mode = settings.steamNewsMode ?? 'localized';
     const useAi = settings.steamNewsUseAi !== false;
+    const aiProvider = settings.steamNewsAiProvider === 'tokenharbor' ? 'tokenharbor' : 'gemini';
     let translated: string | null = null;
-    if (useAi && settings.steamNewsGeminiKey) {
+    if (useAi && aiProvider === 'tokenharbor' && settings.steamNewsTokenHarborKey) {
+      const { translateAndSummarizeWithTokenHarbor } = await import('../../../../steamnews/tokenHarborNews.js');
+      translated = await translateAndSummarizeWithTokenHarbor(
+        contentWithTimestamps,
+        settings.steamNewsTokenHarborKey,
+        latest,
+        'Once Human',
+        settings.steamNewsTokenHarborModel,
+        mode
+      );
+    } else if (useAi && aiProvider === 'gemini' && settings.steamNewsGeminiKey) {
       translated = await translateAndSummarize(
         contentWithTimestamps,
         settings.steamNewsGeminiKey,
@@ -705,7 +716,8 @@ async function handleSteamNewsTest(
         mode
       );
     } else if (useAi && mode === 'localized') {
-      await i.editReply({ content: '❌ Gemini API key not set (required for localized mode).' });
+      const label = aiProvider === 'tokenharbor' ? 'Token Harbor' : 'Gemini';
+      await i.editReply({ content: `❌ ${label} API key not set (required for localized mode).` });
       return { shouldReturn: true };
     }
     if (!translated && (!useAi || mode === 'original')) {
@@ -713,7 +725,8 @@ async function handleSteamNewsTest(
       translated = formatOriginalNewsBody(contentWithTimestamps);
     }
     if (!translated) {
-      await i.editReply({ content: '❌ Failed to translate with Gemini. Check your API key.' });
+      const label = aiProvider === 'tokenharbor' ? 'Token Harbor' : 'Gemini';
+      await i.editReply({ content: `❌ Failed to process with ${label}. Check your API key.` });
       return { shouldReturn: true };
     }
 
@@ -781,8 +794,13 @@ async function handleSteamNewsForce(
   try {
     const mode = settings.steamNewsMode ?? 'localized';
     const useAi = settings.steamNewsUseAi !== false;
-    if (!settings.steamNewsChannelId || (useAi && mode === 'localized' && !settings.steamNewsGeminiKey)) {
-      await i.editReply({ content: '❌ Steam News is not fully configured. Set channel (and Gemini API key for AI localized mode) first.' });
+    const aiProvider = settings.steamNewsAiProvider === 'tokenharbor' ? 'tokenharbor' : 'gemini';
+    const hasActiveKey = aiProvider === 'tokenharbor'
+      ? Boolean(settings.steamNewsTokenHarborKey?.trim())
+      : Boolean(settings.steamNewsGeminiKey?.trim());
+    if (!settings.steamNewsChannelId || (useAi && mode === 'localized' && !hasActiveKey)) {
+      const label = aiProvider === 'tokenharbor' ? 'Token Harbor' : 'Gemini';
+      await i.editReply({ content: `❌ Steam News is not fully configured. Set channel (and ${label} API key for AI localized mode) first.` });
       return { shouldReturn: true };
     }
     
@@ -934,6 +952,7 @@ async function handleAITest(
       provider: settings.aiProvider,
       apiKey: settings.aiApiKey,
       accountId: settings.aiAccountId ?? undefined,
+      model: settings.aiModel ?? undefined,
     }, {
       prompt: 'Say "Hello! AI is working correctly!" in a friendly way with an emoji.',
       maxTokens: 100,

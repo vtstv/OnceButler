@@ -50,6 +50,7 @@ async function getAIConfig(guildId: string): Promise<AIConfig | null> {
     provider: settings.aiProvider,
     apiKey: settings.aiApiKey!,
     accountId: settings.aiAccountId ?? undefined,
+    model: settings.aiModel ?? undefined,
   };
 }
 

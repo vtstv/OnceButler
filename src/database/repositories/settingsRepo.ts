@@ -83,11 +83,15 @@ export interface GuildSettings {
   steamNewsCustomized: boolean;
   steamNewsMode: 'localized' | 'original';
   steamNewsUseAi: boolean;
+  steamNewsAiProvider: 'gemini' | 'tokenharbor';
+  steamNewsTokenHarborKey: string | null;
+  steamNewsTokenHarborModel: string | null;
   // AI Module
   enableAI: boolean;
-  aiProvider: 'cloudflare' | 'gemini';
+  aiProvider: 'cloudflare' | 'gemini' | 'tokenharbor';
   aiApiKey: string | null;
   aiAccountId: string | null;
+  aiModel: string | null;
   aiChannelId: string | null;
   aiAllowAllChannels: boolean;
   aiAllowDMs: boolean;
@@ -246,11 +250,15 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   steamNewsCustomized: false,
   steamNewsMode: 'localized',
   steamNewsUseAi: true,
+  steamNewsAiProvider: 'gemini',
+  steamNewsTokenHarborKey: null,
+  steamNewsTokenHarborModel: 'deepseek-v4.1-flash:free',
   // AI Module
   enableAI: false,
   aiProvider: 'cloudflare',
   aiApiKey: null,
   aiAccountId: null,
+  aiModel: null,
   aiChannelId: null,
   aiAllowAllChannels: false,
   aiAllowDMs: false,
@@ -350,7 +358,8 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableTempVoice, tempVoiceTriggerChannelId, tempVoiceCategoryId, tempVoiceNameTemplate, tempVoiceUserLimit,
            tempVoiceControlChannelId, tempVoiceControlMessageId,
            enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode, steamNewsUseAi,
-           enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
+           steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel,
+           enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
            enableDynamicRoles,
            enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized, twitchDropsDeleteExpired,
            enableEventNotifications, eventNotificationsKeepOldMessages,
@@ -441,10 +450,14 @@ export function getGuildSettings(guildId: string): GuildSettings {
     steamNewsCustomized: row.steamNewsCustomized === 1,
     steamNewsMode: (row.steamNewsMode === 'original' ? 'original' : 'localized') as 'localized' | 'original',
     steamNewsUseAi: row.steamNewsUseAi !== 0,
+    steamNewsAiProvider: (row.steamNewsAiProvider === 'tokenharbor' ? 'tokenharbor' : 'gemini') as 'gemini' | 'tokenharbor',
+    steamNewsTokenHarborKey: row.steamNewsTokenHarborKey ?? null,
+    steamNewsTokenHarborModel: row.steamNewsTokenHarborModel ?? 'deepseek-v4.1-flash:free',
     enableAI: row.enableAI === 1,
-    aiProvider: row.aiProvider ?? 'cloudflare',
+    aiProvider: (row.aiProvider ?? 'cloudflare') as 'cloudflare' | 'gemini' | 'tokenharbor',
     aiApiKey: row.aiApiKey ?? null,
     aiAccountId: row.aiAccountId ?? null,
+    aiModel: row.aiModel ?? null,
     aiChannelId: row.aiChannelId ?? null,
     aiAllowAllChannels: row.aiAllowAllChannels === 1,
     aiAllowDMs: row.aiAllowDMs === 1,
@@ -557,7 +570,8 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableTempVoice, tempVoiceTriggerChannelId, tempVoiceCategoryId, tempVoiceNameTemplate, tempVoiceUserLimit,
                                 tempVoiceControlChannelId, tempVoiceControlMessageId,
                                 enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode, steamNewsUseAi,
-                                enableAI, aiProvider, aiApiKey, aiAccountId, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
+                                steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel,
+                                enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
                                 enableDynamicRoles,
                                 enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized, twitchDropsDeleteExpired,
                                 enableEventNotifications, eventNotificationsKeepOldMessages,
@@ -571,7 +585,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -640,10 +654,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       steamNewsCustomized = excluded.steamNewsCustomized,
       steamNewsMode = excluded.steamNewsMode,
       steamNewsUseAi = excluded.steamNewsUseAi,
+      steamNewsAiProvider = excluded.steamNewsAiProvider,
+      steamNewsTokenHarborKey = excluded.steamNewsTokenHarborKey,
+      steamNewsTokenHarborModel = excluded.steamNewsTokenHarborModel,
       enableAI = excluded.enableAI,
       aiProvider = excluded.aiProvider,
       aiApiKey = excluded.aiApiKey,
       aiAccountId = excluded.aiAccountId,
+      aiModel = excluded.aiModel,
       aiChannelId = excluded.aiChannelId,
       aiAllowAllChannels = excluded.aiAllowAllChannels,
       aiAllowDMs = excluded.aiAllowDMs,
@@ -785,10 +803,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.steamNewsCustomized ? 1 : 0,
     merged.steamNewsMode,
     merged.steamNewsUseAi ? 1 : 0,
+    merged.steamNewsAiProvider,
+    merged.steamNewsTokenHarborKey,
+    merged.steamNewsTokenHarborModel,
     merged.enableAI ? 1 : 0,
     merged.aiProvider,
     merged.aiApiKey,
     merged.aiAccountId,
+    merged.aiModel,
     merged.aiChannelId,
     merged.aiAllowAllChannels ? 1 : 0,
     merged.aiAllowDMs ? 1 : 0,

@@ -55,6 +55,8 @@ const testSteamNewsSchema = z.object({
   gameName: z.string().min(1).max(120).optional(),
   mode: z.enum(['localized', 'original']).optional(),
   useAi: z.boolean().optional(),
+  aiProvider: z.enum(['gemini', 'tokenharbor']).optional(),
+  tokenHarborModel: z.string().trim().max(120).optional(),
   channelId: nullableSnowflakeSchema.optional(),
   sendToDiscord: z.boolean().default(false),
 }).strict();
@@ -224,6 +226,8 @@ export function registerGuildModulesRoutes(
       gameName: parsed.data.gameName,
       mode: parsed.data.mode,
       useAi: parsed.data.useAi,
+      aiProvider: parsed.data.aiProvider,
+      tokenHarborModel: parsed.data.tokenHarborModel,
       channelId: parsed.data.channelId ?? null,
       sendToDiscord: parsed.data.sendToDiscord,
     });

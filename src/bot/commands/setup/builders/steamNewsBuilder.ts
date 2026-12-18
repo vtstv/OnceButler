@@ -21,9 +21,14 @@ export function buildSteamNewsSettings(settings: GuildSettings, guild: any): Set
     ? guild?.channels.cache.get(settings.steamNewsChannelId)?.name ?? 'Unknown'
     : 'Not set';
 
-  const hasApiKey = !!settings.steamNewsGeminiKey;
-  const isConfigured = settings.steamNewsChannelId && hasApiKey;
-  const currentModel = getSelectedSteamNewsModel();
+  const aiProvider = settings.steamNewsAiProvider === 'tokenharbor' ? 'tokenharbor' : 'gemini';
+  const hasApiKey = aiProvider === 'tokenharbor'
+    ? !!settings.steamNewsTokenHarborKey
+    : !!settings.steamNewsGeminiKey;
+  const isConfigured = settings.steamNewsChannelId && (hasApiKey || settings.steamNewsMode === 'original' || settings.steamNewsUseAi === false);
+  const currentModel = aiProvider === 'tokenharbor'
+    ? (settings.steamNewsTokenHarborModel || 'deepseek-v4.1-flash:free')
+    : getSelectedSteamNewsModel();
   const isOriginal = settings.steamNewsMode === 'original';
 
   const games = guild?.id ? getGuildSteamGames(guild.id) : [];
@@ -60,12 +65,12 @@ export function buildSteamNewsSettings(settings: GuildSettings, guild: any): Set
         inline: true 
       },
       { 
-        name: '🤖 Gemini Model', 
+        name: aiProvider === 'tokenharbor' ? '⚓ Token Harbor Model' : '🤖 Gemini Model', 
         value: `\`${currentModel}\``, 
         inline: true 
       },
       { 
-        name: '🔑 Gemini API Key', 
+        name: aiProvider === 'tokenharbor' ? '🔑 Token Harbor Key' : '🔑 Gemini API Key', 
         value: hasApiKey ? '✅ Configured' : '❌ Not set', 
         inline: true 
       },

@@ -16,6 +16,7 @@ import { registerGuildMetaRoutes } from './routes/guildMetaRoutes.js';
 import { registerGuildModulesRoutes } from './routes/guildModulesRoutes.js';
 import { registerGuildExtendedModulesRoutes } from './routes/guildExtendedModulesRoutes.js';
 import { registerGuildTwitchDropsRoutes } from './routes/guildTwitchDropsRoutes.js';
+import { registerGuildAiRoutes } from './routes/guildAiRoutes.js';
 import { registerHealthRoutes } from './routes/healthRoutes.js';
 
 export interface ControlApiOptions {
@@ -41,6 +42,7 @@ export async function createControlApiServer(
         'req.headers["x-ob-signature"]',
         'req.headers.authorization',
         'req.body.steamNewsGeminiKey',
+        'req.body.steamNewsTokenHarborKey',
         'req.body.aiApiKey',
         'req.body.imageGenApiKey',
         'req.body.twitchDropsApiKey',
@@ -111,6 +113,7 @@ export async function createControlApiServer(
   registerGuildCommunityRoutes(app, client, botAdminIds);
   registerGuildExtendedModulesRoutes(app, client, botAdminIds);
   registerGuildTwitchDropsRoutes(app, client, botAdminIds);
+  registerGuildAiRoutes(app, client, botAdminIds);
   registerAdminRoutes(app, client, botAdminIds);
 
   return app;

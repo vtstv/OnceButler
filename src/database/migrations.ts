@@ -901,6 +901,19 @@ export function runMigrations(): void {
     if (!e.message.includes('duplicate column')) throw e;
   }
 
+  for (const colDef of [
+    "steamNewsAiProvider TEXT DEFAULT 'gemini'",
+    'steamNewsTokenHarborKey TEXT',
+    "steamNewsTokenHarborModel TEXT DEFAULT 'deepseek-v4.1-flash:free'",
+    'aiModel TEXT',
+  ]) {
+    try {
+      db.exec(`ALTER TABLE guild_settings ADD COLUMN ${colDef}`);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
   // One-time migration for legacy guilds with Twitch Drops enabled (before multi-game customization)
   try {
     db.exec(`

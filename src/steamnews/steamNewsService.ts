@@ -6,6 +6,8 @@ import { Client, TextChannel } from 'discord.js';
 import { ONCE_HUMAN_CONFIG, getGameConfig, type SteamNewsItem } from './types.js';
 import { fetchSteamNews, isUpdateNews, shouldExcludeNews, cleanSteamContent, filterRaidZoneContent } from './steamNewsApi.js';
 import { translateAndSummarize } from './geminiService.js';
+import { translateAndSummarizeWithTokenHarbor } from './tokenHarborNews.js';
+import { resolveTokenHarborModel } from '../ai/tokenHarborProvider.js';
 import { isNewsProcessed, markNewsProcessed, initSteamNewsTable } from './steamNewsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { getEffectiveGuildSteamGames } from '../database/repositories/guildSteamGamesRepo.js';
@@ -64,7 +66,10 @@ interface GuildGameTarget {
   appId: number;
   gameName: string;
   channelId: string;
+  aiProvider: 'gemini' | 'tokenharbor';
   geminiApiKey: string | null;
+  tokenHarborApiKey: string | null;
+  tokenHarborModel: string | null;
   mode: 'localized' | 'original';
   useAi: boolean;
 }
@@ -76,10 +81,14 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
     const settings = getGuildSettings(guild.id);
     const mode = settings.steamNewsMode ?? 'localized';
     const useAi = settings.steamNewsUseAi !== false;
+    const aiProvider: 'gemini' | 'tokenharbor' = settings.steamNewsAiProvider === 'tokenharbor' ? 'tokenharbor' : 'gemini';
+    const hasActiveKey = aiProvider === 'tokenharbor'
+      ? Boolean(settings.steamNewsTokenHarborKey?.trim())
+      : Boolean(settings.steamNewsGeminiKey?.trim());
     if (!settings.enableSteamNews) {
       continue;
     }
-    if (useAi && mode === 'localized' && !settings.steamNewsGeminiKey) {
+    if (useAi && mode === 'localized' && !hasActiveKey) {
       continue;
     }
 
@@ -91,7 +100,10 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
           appId: game.appId,
           gameName: game.gameName,
           channelId: game.channelId,
+          aiProvider,
           geminiApiKey: settings.steamNewsGeminiKey ?? null,
+          tokenHarborApiKey: settings.steamNewsTokenHarborKey ?? null,
+          tokenHarborModel: resolveTokenHarborModel(settings.steamNewsTokenHarborModel),
           mode,
           useAi,
         });
@@ -162,12 +174,16 @@ export async function forceSteamNewsPost(
   );
 
   const settings = getGuildSettings(guildId);
+  const aiProvider: 'gemini' | 'tokenharbor' = settings.steamNewsAiProvider === 'tokenharbor' ? 'tokenharbor' : 'gemini';
   const target: GuildGameTarget = {
     guildId,
     appId,
     gameName,
     channelId,
-    geminiApiKey,
+    aiProvider,
+    geminiApiKey: geminiApiKey ?? settings.steamNewsGeminiKey ?? null,
+    tokenHarborApiKey: settings.steamNewsTokenHarborKey ?? null,
+    tokenHarborModel: resolveTokenHarborModel(settings.steamNewsTokenHarborModel),
     mode: settings.steamNewsMode ?? 'localized',
     useAi: settings.steamNewsUseAi !== false,
   };
@@ -213,15 +229,27 @@ async function processNewsForTarget(
       const contentWithTimestamps = replaceDatesWithTimestamps(cleanedContent, item.date);
       let formattedContent: string | null = null;
 
-      if (target.useAi && target.geminiApiKey) {
-        const translated = await translateAndSummarize(
-          contentWithTimestamps,
-          target.geminiApiKey,
-          { ...item, appid: target.appId },
-          target.gameName,
-          undefined,
-          target.mode
-        );
+      if (target.useAi) {
+        let translated: string | null = null;
+        if (target.aiProvider === 'tokenharbor' && target.tokenHarborApiKey) {
+          translated = await translateAndSummarizeWithTokenHarbor(
+            contentWithTimestamps,
+            target.tokenHarborApiKey,
+            { ...item, appid: target.appId },
+            target.gameName,
+            target.tokenHarborModel,
+            target.mode
+          );
+        } else if (target.aiProvider === 'gemini' && target.geminiApiKey) {
+          translated = await translateAndSummarize(
+            contentWithTimestamps,
+            target.geminiApiKey,
+            { ...item, appid: target.appId },
+            target.gameName,
+            undefined,
+            target.mode
+          );
+        }
         if (translated) {
           formattedContent = sanitizeNewsDates(translated, item.date);
         }

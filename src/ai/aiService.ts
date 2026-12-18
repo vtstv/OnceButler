@@ -5,6 +5,7 @@
 import { AIConfig, AIResponse, ChatRequest, TranslationRequest, AIProvider } from './types.js';
 import { cloudflareChat, cloudflareTranslate } from './cloudflareProvider.js';
 import { geminiChat, geminiTranslate } from './geminiProvider.js';
+import { tokenHarborChat, tokenHarborTranslate } from './tokenHarborProvider.js';
 
 export async function chat(config: AIConfig, request: ChatRequest): Promise<AIResponse> {
   console.log(`[AI SERVICE] Chat request using ${config.provider}`);
@@ -22,6 +23,9 @@ export async function chat(config: AIConfig, request: ChatRequest): Promise<AIRe
     
     case 'gemini':
       return geminiChat(config.apiKey, request);
+
+    case 'tokenharbor':
+      return tokenHarborChat(config.apiKey, request, config.model);
     
     default:
       return {
@@ -48,6 +52,9 @@ export async function translate(config: AIConfig, request: TranslationRequest): 
     
     case 'gemini':
       return geminiTranslate(config.apiKey, request);
+
+    case 'tokenharbor':
+      return tokenHarborTranslate(config.apiKey, request, config.model);
     
     default:
       return {

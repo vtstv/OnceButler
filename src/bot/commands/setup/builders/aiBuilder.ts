@@ -4,10 +4,16 @@
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder, ChannelSelectMenuBuilder, ChannelType } from 'discord.js';
 import { GuildSettings } from '../../../../database/repositories/settingsRepo.js';
-import { LANGUAGE_CODES } from '../../../../ai/types.js';
+import { DEFAULT_MODELS, LANGUAGE_CODES } from '../../../../ai/types.js';
 
 export function buildAISettingsEmbed(settings: GuildSettings): EmbedBuilder {
-  const providerEmoji = settings.aiProvider === 'cloudflare' ? '☁️' : '💎';
+  const providerEmoji = settings.aiProvider === 'cloudflare' ? '☁️' : settings.aiProvider === 'tokenharbor' ? '⚓' : '💎';
+  const providerLabel =
+    settings.aiProvider === 'cloudflare'
+      ? 'Cloudflare Workers AI'
+      : settings.aiProvider === 'tokenharbor'
+        ? `Token Harbor (${settings.aiModel || DEFAULT_MODELS.tokenharbor})`
+        : 'Google Gemini';
   const statusEmoji = settings.enableAI ? '✅' : '❌';
   const channelText = settings.aiChannelId ? `<#${settings.aiChannelId}>` : 'Not set';
   const allChannelsText = settings.aiAllowAllChannels ? '✅ Yes' : '❌ No';
@@ -26,7 +32,7 @@ export function buildAISettingsEmbed(settings: GuildSettings): EmbedBuilder {
     .setColor(settings.enableAI ? 0x00FF00 : 0xFF6B6B)
     .addFields(
       { name: 'Status', value: `${statusEmoji} ${settings.enableAI ? 'Enabled' : 'Disabled'}`, inline: true },
-      { name: 'Provider', value: `${providerEmoji} ${settings.aiProvider === 'cloudflare' ? 'Cloudflare Workers AI' : 'Google Gemini'}`, inline: true },
+      { name: 'Provider', value: `${providerEmoji} ${providerLabel}`, inline: true },
       { name: '\u200B', value: '\u200B', inline: true },
       { name: 'API Key', value: apiConfigured, inline: true },
       { name: 'Account ID', value: accountConfigured, inline: true },
@@ -128,6 +134,13 @@ export function buildAIProviderSelect(currentProvider: string): ActionRowBuilder
           value: 'gemini',
           emoji: '💎',
           default: currentProvider === 'gemini',
+        },
+        {
+          label: 'Token Harbor',
+          description: 'OpenAI-compatible API (DeepSeek V4.1 Flash Free & more)',
+          value: 'tokenharbor',
+          emoji: '⚓',
+          default: currentProvider === 'tokenharbor',
         },
       ])
   );

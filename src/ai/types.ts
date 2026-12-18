@@ -2,7 +2,18 @@
 // OnceButler Discord Bot - AI Module Types
 // Licensed under MIT License
 
-export type AIProvider = 'cloudflare' | 'gemini';
+export type AIProvider = 'cloudflare' | 'gemini' | 'tokenharbor';
+
+export interface TokenHarborModelInfo {
+  id: string;
+  name: string;
+  description: string;
+  isFree: boolean;
+  isRecommended: boolean;
+  contextLength?: number;
+  inputPricePer1m?: number;
+  outputPricePer1m?: number;
+}
 
 export interface AIConfig {
   provider: AIProvider;
@@ -64,7 +75,51 @@ export const LANGUAGE_CODES: Record<string, string> = {
 export const DEFAULT_MODELS = {
   cloudflare: '@cf/meta/llama-3.1-8b-instruct',
   gemini: 'gemini-2.5-flash',
+  tokenharbor: 'deepseek-v4.1-flash:free',
 };
+
+export const TOKEN_HARBOR_FREE_MODELS: TokenHarborModelInfo[] = [
+  {
+    id: 'deepseek-v4.1-flash:free',
+    name: 'DeepSeek V4.1 Flash (Free)',
+    description: 'Default free model — 1M context, fast responses, never billed',
+    isFree: true,
+    isRecommended: true,
+    contextLength: 1048576,
+    inputPricePer1m: 0,
+    outputPricePer1m: 0,
+  },
+  {
+    id: 'deepseek-v4-flash:free',
+    name: 'DeepSeek V4 Flash (Free)',
+    description: 'Free-tier DeepSeek V4 Flash — 1M context',
+    isFree: true,
+    isRecommended: false,
+    contextLength: 1000000,
+    inputPricePer1m: 0,
+    outputPricePer1m: 0,
+  },
+  {
+    id: 'mimo-v2.6-flash:free',
+    name: 'MiMo V2.6 Flash (Free)',
+    description: 'Free-tier Xiaomi MiMo V2.6 Flash — 1M context',
+    isFree: true,
+    isRecommended: true,
+    contextLength: 1048576,
+    inputPricePer1m: 0,
+    outputPricePer1m: 0,
+  },
+  {
+    id: 'mimo-v2.5:free',
+    name: 'MiMo V2.5 (Free)',
+    description: 'Free-tier Xiaomi MiMo V2.5 — 1M context',
+    isFree: true,
+    isRecommended: false,
+    contextLength: 1048576,
+    inputPricePer1m: 0,
+    outputPricePer1m: 0,
+  },
+];
 
 export const AI_CONFIG = {
   maxTokens: 2048,
