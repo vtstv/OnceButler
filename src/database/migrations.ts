@@ -846,6 +846,7 @@ export function runMigrations(): void {
     'ALTER TABLE stream_feeds ADD COLUMN custom_image_url TEXT DEFAULT NULL',
     'ALTER TABLE stream_feeds ADD COLUMN last_message_id TEXT DEFAULT NULL',
     'ALTER TABLE stream_feeds ADD COLUMN last_message_channel_id TEXT DEFAULT NULL',
+    "ALTER TABLE stream_feeds ADD COLUMN youtube_mode TEXT NOT NULL DEFAULT 'live'",
   ];
   for (const sql of streamFeedColumns) {
     try {

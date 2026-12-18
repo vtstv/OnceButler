@@ -49,7 +49,7 @@ export async function handleStreamsCommand(interaction: ChatInputCommandInteract
   if (sub === 'add') {
     const platform = interaction.options.getString('platform', true) as StreamPlatform;
     let source = interaction.options.getString('source', true).trim();
-    const name = interaction.options.getString('name')?.trim() || source;
+    let name = interaction.options.getString('name')?.trim() || source;
     const channel = interaction.options.getChannel('channel');
     const role = interaction.options.getRole('role');
 
@@ -61,6 +61,9 @@ export async function handleStreamsCommand(interaction: ChatInputCommandInteract
       } else if (platform === 'youtube') {
         const resolved = await resolveYouTubeChannelFeedUrl(source);
         source = resolved.channelId;
+        if (resolved.title && !interaction.options.getString('name')?.trim()) {
+          name = resolved.title.slice(0, 80);
+        }
       } else if (platform === 'twitch') {
         source = source.replace(/^https?:\/\/(www\.)?twitch\.tv\//i, '').replace(/\/.*$/, '').toLowerCase();
         if (!/^[a-z0-9_]{2,32}$/.test(source)) {

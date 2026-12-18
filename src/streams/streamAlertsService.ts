@@ -4,6 +4,7 @@
 
 import { Client, EmbedBuilder, TextChannel } from 'discord.js';
 import {
+  hasAnySeenFeedItem,
   hasSeenFeedItem,
   listGuildStreamFeeds,
   markFeedItemSeen,
@@ -17,10 +18,12 @@ import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
 import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
 import {
   fetchTwitchLiveStreams,
+  fetchYouTubeLiveStream,
   parseRssOrAtomItems,
   resolveYouTubeChannelFeedUrl,
   safeFetchText,
   type TwitchLiveStream,
+  type YouTubeLiveStream,
 } from './feedParser.js';
 
 const lastGuildCheckMap = new Map<string, number>();
@@ -121,6 +124,73 @@ function buildTwitchLivePayload(
   };
 }
 
+function buildYouTubeLivePayload(
+  feed: StreamFeedRecord,
+  stream: YouTubeLiveStream,
+  lang: 'en' | 'ru' | 'de',
+  defaultImageUrl: string | null,
+  isPreview = false
+) {
+  const copy = {
+    en: {
+      title: `🔴 ${stream.channelName} is LIVE on YouTube!`,
+      viewers: 'Viewers',
+      fallback: `🔴 **${stream.channelName}** is now live on YouTube!`,
+      testFooter: '🧪 Test YouTube Live Alert',
+    },
+    ru: {
+      title: `🔴 ${stream.channelName} вышел в эфир на YouTube!`,
+      viewers: 'Зрители',
+      fallback: `🔴 **${stream.channelName}** сейчас в прямом эфире на YouTube!`,
+      testFooter: '🧪 Тестовое оповещение о стриме YouTube',
+    },
+    de: {
+      title: `🔴 ${stream.channelName} ist LIVE auf YouTube!`,
+      viewers: 'Zuschauer',
+      fallback: `🔴 **${stream.channelName}** ist jetzt live auf YouTube!`,
+      testFooter: '🧪 Test-YouTube-Livestream-Alert',
+    },
+  }[lang];
+
+  const embed = new EmbedBuilder()
+    .setColor(0xff0000)
+    .setTitle(copy.title)
+    .setURL(stream.url)
+    .setDescription(stream.title || 'Live Stream')
+    .setTimestamp();
+
+  if (stream.viewerCount > 0) {
+    embed.addFields({ name: copy.viewers, value: String(stream.viewerCount), inline: true });
+  }
+
+  const liveThumb = stream.thumbnailUrl || null;
+  const customImg = [feed.customImageUrl, defaultImageUrl].find(u => u && isSafeExternalHttpUrl(u)) ?? null;
+
+  if (feed.imageMode === 'custom') {
+    if (customImg) {
+      embed.setImage(customImg);
+      if (liveThumb) embed.setThumbnail(liveThumb);
+    } else if (liveThumb) {
+      embed.setImage(liveThumb);
+    }
+  } else if (feed.imageMode !== 'none') {
+    if (liveThumb) {
+      embed.setImage(liveThumb);
+    } else if (customImg) {
+      embed.setImage(customImg);
+    }
+  }
+
+  if (isPreview) {
+    embed.setFooter({ text: copy.testFooter });
+  }
+
+  return {
+    content: `${buildMentionText(feed, copy.fallback, { title: stream.title, url: stream.url })}\n${stream.url}`,
+    embeds: [embed],
+  };
+}
+
 export function resolveStreamAlertsLang(client: Client, guildId: string, hintTexts: Array<string | null | undefined> = []): Locale {
   const settings = getGuildSettings(guildId);
   const guild = client.guilds.cache.get(guildId);
@@ -169,11 +239,13 @@ async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, p
   }
 
   // Initial seed: avoid flooding channel with historical items unless previewOnly (manual test)
-  if (!feed.lastItemId && !previewOnly) {
+  const isBothMode = feed.platform === 'youtube' && feed.youtubeMode === 'both';
+  const needsSeed = isBothMode ? !hasAnySeenFeedItem(feed.id) : !feed.lastItemId;
+  if (needsSeed && !previewOnly) {
     for (const item of items) {
       markFeedItemSeen(feed.id, item.id);
     }
-    updateStreamFeedState(feed.id, { lastItemId: items[0].id, lastError: null });
+    updateStreamFeedState(feed.id, isBothMode ? { lastError: null } : { lastItemId: items[0].id, lastError: null });
     return { posted: 0 };
   }
 
@@ -222,11 +294,65 @@ async function processRssOrYouTubeFeed(client: Client, feed: StreamFeedRecord, p
     posted++;
   }
 
-  if (!previewOnly) {
+  if (!previewOnly && !isBothMode) {
     updateStreamFeedState(feed.id, { lastItemId: items[0].id, lastError: null });
   } else {
     updateStreamFeedState(feed.id, { lastError: null });
   }
+  return { posted };
+}
+
+export async function syncYouTubeLiveFeed(
+  client: Client,
+  feed: StreamFeedRecord,
+  stream: YouTubeLiveStream | null
+): Promise<{ posted: number }> {
+  const settings = getGuildSettings(feed.guildId);
+  if (!stream) {
+    if (settings.streamAlertsDeleteOnOffline && feed.lastMessageId) {
+      await deleteTrackedStreamMessage(client, feed);
+    }
+    updateStreamFeedState(feed.id, {
+      isLive: false,
+      lastError: null,
+      lastMessageId: null,
+      lastMessageChannelId: null,
+    });
+    return { posted: 0 };
+  }
+
+  const isNewLive = !feed.isLive || feed.lastItemId !== stream.id;
+  if (!isNewLive) {
+    updateStreamFeedState(feed.id, { isLive: true, lastError: null });
+    return { posted: 0 };
+  }
+
+  if (settings.streamAlertsDeleteOnOffline && feed.lastMessageId) {
+    await deleteTrackedStreamMessage(client, feed);
+  }
+
+  let postedMessageId: string | null = null;
+  let postedChannelId: string | null = null;
+  let posted = 0;
+  const ch = resolveTargetChannel(client, feed.guildId, feed.channelId);
+  if (ch) {
+    const lang = resolveStreamAlertsLang(client, feed.guildId, [feed.customMessage]);
+    const payload = buildYouTubeLivePayload(feed, stream, lang, settings.streamAlertsDefaultImageUrl, false);
+    const sent = await ch.send(payload).catch(() => null);
+    if (sent) {
+      postedMessageId = sent.id;
+      postedChannelId = ch.id;
+      posted = 1;
+    }
+  }
+
+  updateStreamFeedState(feed.id, {
+    isLive: true,
+    lastItemId: stream.id,
+    lastMessageId: postedMessageId,
+    lastMessageChannelId: postedChannelId,
+    lastError: null,
+  });
   return { posted };
 }
 
@@ -327,7 +453,21 @@ export async function runStreamAlertsForGuild(client: Client, guildId: string): 
 
   for (const feed of feeds.filter(f => f.platform !== 'twitch')) {
     try {
-      await processRssOrYouTubeFeed(client, feed, false);
+      if (feed.platform === 'youtube') {
+        const mode = feed.youtubeMode ?? 'live';
+        if (mode === 'live' || mode === 'both') {
+          const channelId = feed.sourceId.startsWith('UC')
+            ? feed.sourceId
+            : (await resolveYouTubeChannelFeedUrl(feed.sourceId)).channelId;
+          const live = await fetchYouTubeLiveStream(channelId, feed.displayName);
+          await syncYouTubeLiveFeed(client, feed, live);
+        }
+        if (mode === 'videos' || mode === 'both') {
+          await processRssOrYouTubeFeed(client, feed, false);
+        }
+      } else {
+        await processRssOrYouTubeFeed(client, feed, false);
+      }
     } catch (err) {
       errors++;
       const msg = err instanceof Error ? err.message : 'Feed fetch failed';
@@ -378,6 +518,39 @@ export async function testSingleStreamFeed(
         ok: true,
         message: stream ? `Live now: "${stream.title}" (${stream.viewerCount} viewers)` : 'Credentials valid; channel is currently offline.',
       };
+    }
+
+    if (feed.platform === 'youtube' && (feed.youtubeMode === 'live' || feed.youtubeMode === 'both')) {
+      const channelId = feed.sourceId.startsWith('UC')
+        ? feed.sourceId
+        : (await resolveYouTubeChannelFeedUrl(feed.sourceId)).channelId;
+      const live = await fetchYouTubeLiveStream(channelId, feed.displayName);
+      if (sendPreview) {
+        const ch = resolveTargetChannel(client, feed.guildId, feed.channelId);
+        if (!ch) {
+          return { ok: false, message: 'No target channel configured' };
+        }
+        const settings = getGuildSettings(feed.guildId);
+        const lang = resolveStreamAlertsLang(client, feed.guildId, [feed.customMessage]);
+        const sampleStream: YouTubeLiveStream = live ?? {
+          id: 'preview',
+          channelId,
+          channelName: feed.displayName,
+          title: 'Test YouTube Live Notification Preview',
+          viewerCount: 1,
+          thumbnailUrl: '',
+          url: `https://www.youtube.com/channel/${channelId}/live`,
+        };
+        await ch.send(buildYouTubeLivePayload(feed, sampleStream, lang, settings.streamAlertsDefaultImageUrl, !live));
+        return {
+          ok: true,
+          message: `Posted YouTube ${live ? 'live' : 'sample'} alert to #${ch.name}.`,
+        };
+      }
+      if (live) {
+        return { ok: true, message: `Live now: "${live.title}" (${live.viewerCount} viewers)` };
+      }
+      return { ok: true, message: 'YouTube channel reachable; currently offline.' };
     }
 
     const res = await processRssOrYouTubeFeed(client, feed, true);

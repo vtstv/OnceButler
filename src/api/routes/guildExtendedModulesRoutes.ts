@@ -71,6 +71,7 @@ const createStreamFeedSchema = z.object({
   customMessage: z.string().max(300).nullable().optional(),
   imageMode: z.enum(['auto', 'custom', 'none']).default('auto'),
   customImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
+  youtubeMode: z.enum(['live', 'videos', 'both']).default('live'),
 }).strict();
 
 const patchStreamFeedSchema = z.object({
@@ -80,6 +81,7 @@ const patchStreamFeedSchema = z.object({
   customMessage: z.string().max(300).nullable().optional(),
   imageMode: z.enum(['auto', 'custom', 'none']).optional(),
   customImageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
+  youtubeMode: z.enum(['live', 'videos', 'both']).optional(),
   enabled: z.boolean().optional(),
 }).strict();
 
@@ -202,12 +204,14 @@ export function registerGuildExtendedModulesRoutes(
     if (!parsed.success) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid stream feed payload', parsed.error.flatten());
     }
-    const { platform, displayName, channelId, mentionRoleId, customMessage, imageMode, customImageUrl } = parsed.data;
+    const { platform, channelId, mentionRoleId, customMessage, imageMode, customImageUrl, youtubeMode } = parsed.data;
+    let displayName = parsed.data.displayName;
     const normalizedImageUrl = customImageUrl && customImageUrl.trim() !== '' ? customImageUrl.trim() : null;
     if (normalizedImageUrl && !isSafeExternalHttpUrl(normalizedImageUrl)) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Custom image URL must be a public http(s) URL');
     }
-    let sourceId = parsed.data.sourceId.trim();
+    const rawSourceId = parsed.data.sourceId.trim();
+    let sourceId = rawSourceId;
 
     try {
       if (platform === 'rss') {
@@ -215,6 +219,9 @@ export function registerGuildExtendedModulesRoutes(
       } else if (platform === 'youtube') {
         const resolved = await resolveYouTubeChannelFeedUrl(sourceId);
         sourceId = resolved.channelId;
+        if (resolved.title && (!displayName.trim() || displayName.trim() === rawSourceId)) {
+          displayName = resolved.title.slice(0, 80);
+        }
       } else if (platform === 'twitch') {
         sourceId = sourceId.replace(/^https?:\/\/(www\.)?twitch\.tv\//i, '').replace(/\/.*$/, '').toLowerCase();
         if (!/^[a-z0-9_]{2,32}$/.test(sourceId)) {
@@ -231,6 +238,7 @@ export function registerGuildExtendedModulesRoutes(
         customMessage: customMessage ?? null,
         imageMode,
         customImageUrl: normalizedImageUrl,
+        youtubeMode,
       });
       return sendOk(reply, { feed }, 201);
     } catch (err) {

@@ -6,6 +6,7 @@ import { getDb } from '../db.js';
 
 export type StreamPlatform = 'twitch' | 'youtube' | 'rss';
 export type StreamAlertImageMode = 'auto' | 'custom' | 'none';
+export type YouTubeFeedMode = 'live' | 'videos' | 'both';
 
 export interface StreamFeedRecord {
   id: number;
@@ -18,6 +19,7 @@ export interface StreamFeedRecord {
   customMessage: string | null;
   imageMode: StreamAlertImageMode;
   customImageUrl: string | null;
+  youtubeMode: YouTubeFeedMode;
   enabled: boolean;
   lastItemId: string | null;
   lastMessageId: string | null;
@@ -26,6 +28,10 @@ export interface StreamFeedRecord {
   lastCheckedAt: number | null;
   lastError: string | null;
   createdAt: number;
+}
+
+function normalizeYouTubeMode(raw: unknown): YouTubeFeedMode {
+  return raw === 'videos' || raw === 'both' ? raw : 'live';
 }
 
 function mapFeed(row: any): StreamFeedRecord {
@@ -40,6 +46,7 @@ function mapFeed(row: any): StreamFeedRecord {
     customMessage: row.custom_message ?? null,
     imageMode: (row.image_mode === 'custom' || row.image_mode === 'none' ? row.image_mode : 'auto') as StreamAlertImageMode,
     customImageUrl: row.custom_image_url ?? null,
+    youtubeMode: normalizeYouTubeMode(row.youtube_mode),
     enabled: row.enabled === 1,
     lastItemId: row.last_item_id ?? null,
     lastMessageId: row.last_message_id ?? null,
@@ -61,11 +68,12 @@ export function createStreamFeed(input: {
   customMessage?: string | null;
   imageMode?: StreamAlertImageMode;
   customImageUrl?: string | null;
+  youtubeMode?: YouTubeFeedMode;
 }): StreamFeedRecord {
   const db = getDb();
   const result = db.prepare(`
-    INSERT INTO stream_feeds (guild_id, platform, source_id, display_name, channel_id, mention_role_id, custom_message, image_mode, custom_image_url, enabled, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    INSERT INTO stream_feeds (guild_id, platform, source_id, display_name, channel_id, mention_role_id, custom_message, image_mode, custom_image_url, youtube_mode, enabled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
   `).run(
     input.guildId,
     input.platform,
@@ -76,6 +84,7 @@ export function createStreamFeed(input: {
     input.customMessage ?? null,
     input.imageMode ?? 'auto',
     input.customImageUrl ?? null,
+    normalizeYouTubeMode(input.youtubeMode),
     Date.now()
   );
   return getStreamFeedById(Number(result.lastInsertRowid))!;
@@ -109,6 +118,7 @@ export function updateStreamFeed(
     customMessage: string | null;
     imageMode: StreamAlertImageMode;
     customImageUrl: string | null;
+    youtubeMode: YouTubeFeedMode;
     enabled: boolean;
   }>
 ): StreamFeedRecord | null {
@@ -117,7 +127,7 @@ export function updateStreamFeed(
 
   getDb().prepare(`
     UPDATE stream_feeds
-    SET display_name = ?, channel_id = ?, mention_role_id = ?, custom_message = ?, image_mode = ?, custom_image_url = ?, enabled = ?
+    SET display_name = ?, channel_id = ?, mention_role_id = ?, custom_message = ?, image_mode = ?, custom_image_url = ?, youtube_mode = ?, enabled = ?
     WHERE id = ?
   `).run(
     updates.displayName ?? current.displayName,
@@ -126,6 +136,7 @@ export function updateStreamFeed(
     updates.customMessage !== undefined ? updates.customMessage : current.customMessage,
     updates.imageMode ?? current.imageMode,
     updates.customImageUrl !== undefined ? updates.customImageUrl : current.customImageUrl,
+    updates.youtubeMode !== undefined ? normalizeYouTubeMode(updates.youtubeMode) : current.youtubeMode,
     (updates.enabled ?? current.enabled) ? 1 : 0,
     id
   );
@@ -162,6 +173,11 @@ export function updateStreamFeedState(
 export function deleteStreamFeed(id: number): boolean {
   const res = getDb().prepare(`DELETE FROM stream_feeds WHERE id = ?`).run(id);
   return res.changes > 0;
+}
+
+export function hasAnySeenFeedItem(feedId: number): boolean {
+  const row = getDb().prepare(`SELECT 1 FROM stream_feed_seen WHERE feed_id = ? LIMIT 1`).get(feedId);
+  return Boolean(row);
 }
 
 export function hasSeenFeedItem(feedId: number, itemKey: string): boolean {
