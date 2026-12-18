@@ -17,6 +17,10 @@ export function initTwitchDropsTable(): void {
       channel_id TEXT NOT NULL,
       campaign_name TEXT NOT NULL,
       game_name TEXT NOT NULL,
+      query_game_name TEXT DEFAULT NULL,
+      message_id TEXT DEFAULT NULL,
+      end_at INTEGER DEFAULT NULL,
+      deleted_at INTEGER DEFAULT NULL,
       posted_at INTEGER NOT NULL,
       PRIMARY KEY (campaign_id, guild_id, channel_id)
     );
@@ -30,6 +34,20 @@ export function initTwitchDropsTable(): void {
     CREATE INDEX IF NOT EXISTS idx_twitch_drops_guild_channel
     ON twitch_drops_posted(guild_id, channel_id);
   `);
+
+  const columns = [
+    'ALTER TABLE twitch_drops_posted ADD COLUMN query_game_name TEXT DEFAULT NULL',
+    'ALTER TABLE twitch_drops_posted ADD COLUMN message_id TEXT DEFAULT NULL',
+    'ALTER TABLE twitch_drops_posted ADD COLUMN end_at INTEGER DEFAULT NULL',
+    'ALTER TABLE twitch_drops_posted ADD COLUMN deleted_at INTEGER DEFAULT NULL',
+  ];
+  for (const sql of columns) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
 }
 
 /**
@@ -38,7 +56,7 @@ export function initTwitchDropsTable(): void {
 export function isCampaignPosted(campaignId: string, guildId: string, channelId: string): boolean {
   const db = getDb();
   const row = db.prepare(`
-    SELECT 1 FROM twitch_drops_posted 
+    SELECT 1 FROM twitch_drops_posted
     WHERE campaign_id = ? AND guild_id = ? AND channel_id = ?
   `).get(campaignId, guildId, channelId);
   return !!row;
@@ -52,14 +70,91 @@ export function markCampaignPosted(
   guildId: string,
   channelId: string,
   campaignName: string,
-  gameName: string
+  gameName: string,
+  opts?: {
+    queryGameName?: string | null;
+    messageId?: string | null;
+    endAt?: number | null;
+  }
 ): void {
   const db = getDb();
   db.prepare(`
-    INSERT OR REPLACE INTO twitch_drops_posted 
-    (campaign_id, guild_id, channel_id, campaign_name, game_name, posted_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(campaignId, guildId, channelId, campaignName, gameName, Date.now());
+    INSERT OR REPLACE INTO twitch_drops_posted
+    (campaign_id, guild_id, channel_id, campaign_name, game_name, query_game_name, message_id, end_at, deleted_at, posted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+  `).run(
+    campaignId,
+    guildId,
+    channelId,
+    campaignName,
+    gameName,
+    opts?.queryGameName ?? gameName,
+    opts?.messageId ?? null,
+    opts?.endAt ?? null,
+    Date.now()
+  );
+}
+
+/**
+ * Get posted campaigns with active (not yet deleted) Discord messages for a guild/channel
+ * optionally filtered by configured queryGameName or display gameName.
+ */
+export function getActivePostedMessages(
+  guildId: string,
+  channelId: string,
+  gameName?: string
+): PostedCampaignRecord[] {
+  const db = getDb();
+  const selectCols = `
+    campaign_id as campaignId,
+    guild_id as guildId,
+    channel_id as channelId,
+    campaign_name as campaignName,
+    game_name as gameName,
+    query_game_name as queryGameName,
+    message_id as messageId,
+    end_at as endAt,
+    deleted_at as deletedAt,
+    posted_at as postedAt
+  `;
+
+  if (gameName) {
+    const clean = gameName.trim().toLowerCase();
+    return db.prepare(`
+      SELECT ${selectCols}
+      FROM twitch_drops_posted
+      WHERE guild_id = ?
+        AND channel_id = ?
+        AND message_id IS NOT NULL
+        AND TRIM(message_id) != ''
+        AND (LOWER(COALESCE(query_game_name, game_name)) = ? OR LOWER(game_name) = ?)
+    `).all(guildId, channelId, clean, clean) as PostedCampaignRecord[];
+  }
+
+  return db.prepare(`
+    SELECT ${selectCols}
+    FROM twitch_drops_posted
+    WHERE guild_id = ?
+      AND channel_id = ?
+      AND message_id IS NOT NULL
+      AND TRIM(message_id) != ''
+  `).all(guildId, channelId) as PostedCampaignRecord[];
+}
+
+/**
+ * Mark a posted campaign's Discord message as deleted while keeping the row so it won't be re-posted.
+ */
+export function markCampaignMessageDeleted(
+  campaignId: string,
+  guildId: string,
+  channelId: string
+): void {
+  const db = getDb();
+  db.prepare(`
+    UPDATE twitch_drops_posted
+    SET message_id = NULL, deleted_at = ?
+    WHERE campaign_id = ? AND guild_id = ? AND channel_id = ?
+  `).run(Date.now(), campaignId, guildId, channelId);
 }
 
 /**
@@ -68,12 +163,16 @@ export function markCampaignPosted(
 export function getPostedCampaignsForGuild(guildId: string, limit = 20): PostedCampaignRecord[] {
   const db = getDb();
   return db.prepare(`
-    SELECT 
+    SELECT
       campaign_id as campaignId,
       guild_id as guildId,
       channel_id as channelId,
       campaign_name as campaignName,
       game_name as gameName,
+      query_game_name as queryGameName,
+      message_id as messageId,
+      end_at as endAt,
+      deleted_at as deletedAt,
       posted_at as postedAt
     FROM twitch_drops_posted
     WHERE guild_id = ?

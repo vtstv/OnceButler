@@ -102,6 +102,7 @@ export const guildSettingsPatchSchema = z
     // Twitch Drops (per-guild channel & toggle; notifier URL/key/interval are managed globally by Bot Admin)
     enableTwitchDrops: z.boolean().optional(),
     twitchDropsChannelId: nullableSnowflakeSchema,
+    twitchDropsDeleteExpired: z.boolean().optional(),
     // Event Notifications
     enableEventNotifications: z.boolean().optional(),
     eventNotificationsKeepOldMessages: z.number().int().min(0).max(10).optional(),

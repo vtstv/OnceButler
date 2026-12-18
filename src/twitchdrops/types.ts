@@ -83,5 +83,9 @@ export interface PostedCampaignRecord {
   channelId: string;
   campaignName: string;
   gameName: string;
+  queryGameName?: string | null;
+  messageId?: string | null;
+  endAt?: number | null;
+  deletedAt?: number | null;
   postedAt: number;
 }

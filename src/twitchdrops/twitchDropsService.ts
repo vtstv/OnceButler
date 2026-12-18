@@ -10,7 +10,13 @@ import type {
   TwitchDropsFetchResult,
 } from './types.js';
 import { fetchAllDrops, fetchDropsForGameDetailed } from './twitchDropsApi.js';
-import { initTwitchDropsTable, isCampaignPosted, markCampaignPosted } from './twitchDropsRepo.js';
+import {
+  getActivePostedMessages,
+  initTwitchDropsTable,
+  isCampaignPosted,
+  markCampaignMessageDeleted,
+  markCampaignPosted,
+} from './twitchDropsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { getGlobalTwitchDropsConfig } from '../database/repositories/botSettingsRepo.js';
 import {
@@ -192,23 +198,6 @@ export function filterCampaignsForGame(
   );
 }
 
-function groupCampaignsByDisplayName(
-  campaigns: TwitchDropsCampaign[],
-  fallbackGameName: string
-): Array<{ gameName: string; campaigns: TwitchDropsCampaign[] }> {
-  const map = new Map<string, TwitchDropsCampaign[]>();
-  for (const campaign of campaigns) {
-    const displayName = campaign.game?.displayName?.trim() || fallbackGameName;
-    const list = map.get(displayName);
-    if (list) {
-      list.push(campaign);
-    } else {
-      map.set(displayName, [campaign]);
-    }
-  }
-  return Array.from(map.entries()).map(([gameName, list]) => ({ gameName, campaigns: list }));
-}
-
 async function resolveTextChannel(
   client: Client,
   cache: Map<string, TextChannel | null>,
@@ -228,6 +217,77 @@ async function resolveTextChannel(
   return channel;
 }
 
+function parseCampaignEndMs(endAt: string | undefined | null): number | null {
+  if (!endAt) return null;
+  const ms = Date.parse(endAt);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+async function deleteMessageIdsFromChannel(
+  channel: TextChannel,
+  rawMessageId: string | null | undefined
+): Promise<void> {
+  if (!rawMessageId) return;
+  const ids = rawMessageId.split(',').map(s => s.trim()).filter(Boolean);
+  for (const id of ids) {
+    try {
+      const msg = await channel.messages.fetch(id);
+      await msg.delete();
+    } catch {
+      // Message may already be deleted manually or missing permissions; still clear DB state
+    }
+  }
+}
+
+/**
+ * Deletes tracked Discord messages for campaigns that are no longer active in a successful API response
+ * or whose endAt timestamp has already passed. Never called when the API returned an error.
+ */
+async function cleanupExpiredCampaignMessages(
+  client: Client,
+  channelCache: Map<string, TextChannel | null>,
+  guildId: string,
+  channelId: string,
+  queryGameName: string | undefined,
+  activeCampaigns: TwitchDropsCampaign[]
+): Promise<number> {
+  const settings = getGuildSettings(guildId);
+  if (!settings.twitchDropsDeleteExpired) return 0;
+
+  const tracked = getActivePostedMessages(guildId, channelId, queryGameName);
+  if (tracked.length === 0) return 0;
+
+  const now = Date.now();
+  const activeIds = new Set(
+    activeCampaigns
+      .filter(c => {
+        const endMs = parseCampaignEndMs(c.endAt);
+        return endMs === null || endMs > now;
+      })
+      .map(c => c.id)
+  );
+
+  const expired = tracked.filter(rec => {
+    if (!activeIds.has(rec.campaignId)) return true;
+    return typeof rec.endAt === 'number' && rec.endAt <= now;
+  });
+  if (expired.length === 0) return 0;
+
+  const channel = await resolveTextChannel(client, channelCache, channelId, guildId);
+  let deletedCount = 0;
+
+  for (const rec of expired) {
+    if (channel) {
+      await deleteMessageIdsFromChannel(channel, rec.messageId);
+    }
+    markCampaignMessageDeleted(rec.campaignId, guildId, channelId);
+    deletedCount++;
+  }
+
+  console.log(`[TWITCH DROPS] Cleaned up ${deletedCount} expired message(s) for guild ${guildId}${queryGameName ? ` (${queryGameName})` : ''}`);
+  return deletedCount;
+}
+
 async function postCampaignGroups(
   client: Client,
   channelCache: Map<string, TextChannel | null>,
@@ -242,18 +302,26 @@ async function postCampaignGroups(
   const channel = await resolveTextChannel(client, channelCache, channelId, guildId);
   if (!channel) return;
 
-  const grouped = groupCampaignsByDisplayName(newCampaigns, fallbackGameName);
-  for (const group of grouped) {
-    const embeds = buildGameEmbeds(group.gameName, group.campaigns);
+  // Variant A: post one Discord message per campaign so expired campaigns can be deleted individually
+  for (const campaign of newCampaigns) {
+    const displayName = campaign.game?.displayName?.trim() || fallbackGameName;
+    const embeds = buildGameEmbeds(displayName, [campaign]);
+    const sentIds: string[] = [];
+
     for (let i = 0; i < embeds.length; i += 10) {
-      await channel.send({ embeds: embeds.slice(i, i + 10) });
+      const sent = await channel.send({ embeds: embeds.slice(i, i + 10) });
+      if (sent?.id) {
+        sentIds.push(sent.id);
+      }
     }
 
-    for (const campaign of group.campaigns) {
-      markCampaignPosted(campaign.id, guildId, channelId, campaign.name, group.gameName);
-    }
+    markCampaignPosted(campaign.id, guildId, channelId, campaign.name, displayName, {
+      queryGameName: fallbackGameName,
+      messageId: sentIds.length > 0 ? sentIds.join(',') : null,
+      endAt: parseCampaignEndMs(campaign.endAt),
+    });
 
-    console.log(`[TWITCH DROPS] Posted ${group.campaigns.length} campaign(s) for ${group.gameName} to guild ${guildId}`);
+    console.log(`[TWITCH DROPS] Posted campaign "${campaign.name}" for ${displayName} to guild ${guildId}`);
     await delay(500);
   }
 }
@@ -284,6 +352,9 @@ async function processDropsForGuild(
       return;
     }
 
+    const allReturnedCampaigns = apiResponse.games.flatMap(g => g.campaigns);
+    await cleanupExpiredCampaignMessages(client, channelCache, guildId, defaultChannelId, undefined, allReturnedCampaigns);
+
     for (const game of apiResponse.games) {
       try {
         await postCampaignGroups(client, channelCache, guildId, defaultChannelId, game.gameName, game.campaigns);
@@ -305,15 +376,18 @@ async function processDropsForGuild(
       }
 
       let campaigns: TwitchDropsCampaign[] = [];
+      let authoritative = false;
 
       if (res.ok) {
         campaigns = filterCampaignsForGame(res.data.campaigns, game.gameName);
+        authoritative = true;
       } else if (res.status === 404) {
         // Fallback for servers that only expose GET /api/drops/all
         const allDrops = await getCachedAllDrops();
         if (allDrops?.success) {
           const allCampaigns = allDrops.games.flatMap(g => g.campaigns);
           campaigns = filterCampaignsForGame(allCampaigns, game.gameName);
+          authoritative = true;
         }
       } else {
         console.log(`[TWITCH DROPS] Failed fetching "${game.gameName}" for guild ${guildId}: ${res.message}`);
@@ -321,6 +395,11 @@ async function processDropsForGuild(
           break;
         }
         continue;
+      }
+
+      // Only clean up expired messages when the API returned an authoritative successful response
+      if (authoritative) {
+        await cleanupExpiredCampaignMessages(client, channelCache, guildId, game.channelId, game.gameName, campaigns);
       }
 
       if (campaigns.length === 0) {
