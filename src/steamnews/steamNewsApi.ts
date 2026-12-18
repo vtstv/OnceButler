@@ -2,7 +2,13 @@
 // OnceButler Discord Bot - Steam News API Client
 // Licensed under MIT License
 
-import { getGameConfig, type SteamNewsResponse, type SteamNewsItem, type SteamNewsConfig } from './types.js';
+import {
+  getGameConfig,
+  type SteamNewsCategory,
+  type SteamNewsResponse,
+  type SteamNewsItem,
+  type SteamNewsConfig,
+} from './types.js';
 
 export async function fetchSteamNews(configOrAppId: SteamNewsConfig | number): Promise<SteamNewsItem[]> {
   const config = typeof configOrAppId === 'number' ? getGameConfig(configOrAppId) : configOrAppId;
@@ -23,6 +29,54 @@ export async function fetchSteamNews(configOrAppId: SteamNewsConfig | number): P
     console.error('[STEAM NEWS] Failed to fetch news:', error);
     return [];
   }
+}
+
+export function classifySteamNews(item: SteamNewsItem): SteamNewsCategory {
+  const isOfficial = item.feed_type === 1 || item.feedname === 'steam_community_announcements';
+  if (!isOfficial) {
+    return 'press';
+  }
+
+  const tags = (item.tags ?? []).map(t => t.toLowerCase());
+  const title = item.title.toLowerCase();
+
+  // Awards, merch, sales & vote requests
+  if (
+    tags.includes('steam_award_vote_request') ||
+    /\b(?:vote for|steam awards?|free shipping|merch(?:andise)?|giveaway|sweepstakes|nominated)\b/.test(title) ||
+    /\b(?:sale|discount)\b/.test(title)
+  ) {
+    return 'awards_promo';
+  }
+
+  // Hotfixes & bug fixes (check before generic patchnotes tag since hotfixes often carry both)
+  if (
+    /\b(?:hot[\s-]?fix(?:es)?|bug[\s-]?fix(?:es)?|bugfix)\b/.test(title) ||
+    title.includes('хотфикс') ||
+    title.includes('исправлени')
+  ) {
+    return 'hotfixes';
+  }
+
+  // Official updates, patch notes, changelogs & optimizations
+  if (
+    tags.includes('patchnotes') ||
+    /\b(?:patch(?:\s+notes|\s+#?\d+)?|update|changelog|release\s+notes|maintenance|optimi[sz](?:ed|ation)|version\s+\d)\b/.test(title) ||
+    /\bv?\d+\.\d+(?:\.\d+)?\b/.test(title)
+  ) {
+    return 'updates';
+  }
+
+  // All remaining official developer announcements (events, expansions, roadmaps, store notices)
+  return 'announcements';
+}
+
+export function matchesNewsCategories(
+  item: SteamNewsItem,
+  categories: SteamNewsCategory[]
+): boolean {
+  if (categories.length === 0) return false;
+  return categories.includes(classifySteamNews(item));
 }
 
 export function isUpdateNews(item: SteamNewsItem, config: SteamNewsConfig): boolean {

@@ -41,10 +41,51 @@ export interface SteamNewsConfig {
   updateKeywords: string[];
 }
 
+export type SteamNewsCategory =
+  | 'updates'
+  | 'hotfixes'
+  | 'announcements'
+  | 'awards_promo'
+  | 'press';
+
+export const ALL_STEAM_NEWS_CATEGORIES: SteamNewsCategory[] = [
+  'updates',
+  'hotfixes',
+  'announcements',
+  'awards_promo',
+  'press',
+];
+
+export const DEFAULT_STEAM_NEWS_CATEGORIES: SteamNewsCategory[] = [
+  'updates',
+  'hotfixes',
+];
+
+export function normalizeSteamNewsCategories(raw: unknown): SteamNewsCategory[] {
+  let list: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [...DEFAULT_STEAM_NEWS_CATEGORIES];
+    try {
+      list = JSON.parse(trimmed);
+    } catch {
+      return [...DEFAULT_STEAM_NEWS_CATEGORIES];
+    }
+  }
+  if (!Array.isArray(list)) {
+    return [...DEFAULT_STEAM_NEWS_CATEGORIES];
+  }
+  const valid = new Set<SteamNewsCategory>(ALL_STEAM_NEWS_CATEGORIES);
+  const filtered = Array.from(
+    new Set(list.filter((v): v is SteamNewsCategory => typeof v === 'string' && valid.has(v as SteamNewsCategory)))
+  );
+  return filtered.length > 0 ? filtered : [...DEFAULT_STEAM_NEWS_CATEGORIES];
+}
+
 export const ONCE_HUMAN_CONFIG: SteamNewsConfig = {
   appId: 2139460,
   checkIntervalMinutes: 60,
-  maxNewsToCheck: 5,
+  maxNewsToCheck: 10,
   excludePatterns: [
     'RaidZone Mode',
     'RaidZone',
@@ -67,7 +108,7 @@ export function getGameConfig(appId: number): SteamNewsConfig {
   return {
     appId,
     checkIntervalMinutes: 60,
-    maxNewsToCheck: 5,
+    maxNewsToCheck: 10,
     excludePatterns: ['fair play announcement'],
     updateKeywords: [
       'Update',

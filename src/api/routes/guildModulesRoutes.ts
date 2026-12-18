@@ -57,6 +57,7 @@ const testSteamNewsSchema = z.object({
   useAi: z.boolean().optional(),
   aiProvider: z.enum(['gemini', 'tokenharbor']).optional(),
   tokenHarborModel: z.string().trim().max(120).optional(),
+  categories: z.array(z.enum(['updates', 'hotfixes', 'announcements', 'awards_promo', 'press'])).min(1).max(5).optional(),
   channelId: nullableSnowflakeSchema.optional(),
   sendToDiscord: z.boolean().default(false),
 }).strict();
@@ -228,6 +229,7 @@ export function registerGuildModulesRoutes(
       useAi: parsed.data.useAi,
       aiProvider: parsed.data.aiProvider,
       tokenHarborModel: parsed.data.tokenHarborModel,
+      categories: parsed.data.categories,
       channelId: parsed.data.channelId ?? null,
       sendToDiscord: parsed.data.sendToDiscord,
     });

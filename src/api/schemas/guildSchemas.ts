@@ -93,6 +93,11 @@ export const guildSettingsPatchSchema = z
     steamNewsAiProvider: z.enum(['gemini', 'tokenharbor']).optional(),
     steamNewsTokenHarborKey: optionalSecretSchema,
     steamNewsTokenHarborModel: z.string().trim().max(120).nullable().optional(),
+    steamNewsCategories: z
+      .array(z.enum(['updates', 'hotfixes', 'announcements', 'awards_promo', 'press']))
+      .min(1)
+      .max(5)
+      .optional(),
     // AI
     enableAI: z.boolean().optional(),
     aiProvider: z.enum(['cloudflare', 'gemini', 'tokenharbor']).optional(),

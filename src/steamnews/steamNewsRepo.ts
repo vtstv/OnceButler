@@ -21,6 +21,7 @@ export function initSteamNewsTable(): void {
       channel_id TEXT NOT NULL,
       title TEXT NOT NULL,
       processed_at INTEGER NOT NULL,
+      app_id INTEGER,
       PRIMARY KEY (gid, guild_id, channel_id)
     );
 
@@ -30,6 +31,12 @@ export function initSteamNewsTable(): void {
     CREATE INDEX IF NOT EXISTS idx_steam_news_guild
     ON steam_news_processed(guild_id);
   `);
+
+  try {
+    db.exec('ALTER TABLE steam_news_processed ADD COLUMN app_id INTEGER');
+  } catch (e: any) {
+    if (!e.message.includes('duplicate column')) throw e;
+  }
 }
 
 export function isNewsProcessed(gid: string, guildId: string, channelId: string): boolean {
@@ -41,12 +48,18 @@ export function isNewsProcessed(gid: string, guildId: string, channelId: string)
   return !!row;
 }
 
-export function markNewsProcessed(gid: string, guildId: string, channelId: string, title: string): void {
+export function markNewsProcessed(
+  gid: string,
+  guildId: string,
+  channelId: string,
+  title: string,
+  appId: number | null = null
+): void {
   const db = getDb();
   db.prepare(`
-    INSERT OR REPLACE INTO steam_news_processed (gid, guild_id, channel_id, title, processed_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(gid, guildId, channelId, title, Date.now());
+    INSERT OR REPLACE INTO steam_news_processed (gid, guild_id, channel_id, title, processed_at, app_id)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(gid, guildId, channelId, title, Date.now(), appId);
 }
 
 export function getProcessedNewsForGuild(guildId: string, limit = 20): ProcessedNewsRecord[] {

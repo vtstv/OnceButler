@@ -13,13 +13,14 @@ import { getSelectedSteamNewsModel } from '../database/repositories/botSettingsR
 import { fetchSteamAppDetails } from './steamDetailsApi.js';
 import {
   cleanSteamContent,
+  classifySteamNews,
   fetchSteamNews,
   filterRaidZoneContent,
-  isUpdateNews,
+  matchesNewsCategories,
   shouldExcludeNews,
 } from './steamNewsApi.js';
 import { buildNewsMessages, formatOriginalNewsBody, sanitizeNewsDates } from './steamNewsService.js';
-import { getGameConfig } from './types.js';
+import { getGameConfig, normalizeSteamNewsCategories, type SteamNewsCategory } from './types.js';
 
 export interface SteamNewsPreviewInput {
   client: Client;
@@ -30,6 +31,7 @@ export interface SteamNewsPreviewInput {
   useAi?: boolean;
   aiProvider?: 'gemini' | 'tokenharbor';
   tokenHarborModel?: string;
+  categories?: SteamNewsCategory[];
   channelId?: string | null;
   sendToDiscord?: boolean;
 }
@@ -44,6 +46,8 @@ export interface SteamNewsPreviewResult {
   useAi: boolean;
   aiProvider: 'gemini' | 'tokenharbor';
   aiModel: string;
+  categories: SteamNewsCategory[];
+  category: SteamNewsCategory | null;
   hasGeminiKey: boolean;
   hasTokenHarborKey: boolean;
   usedGemini: boolean;
@@ -74,6 +78,7 @@ export async function previewSteamNewsForGuild(
     effectiveProvider === 'tokenharbor'
       ? resolveTokenHarborModel(input.tokenHarborModel ?? settings.steamNewsTokenHarborModel)
       : getSelectedSteamNewsModel();
+  const effectiveCategories = normalizeSteamNewsCategories(input.categories ?? settings.steamNewsCategories);
   const hasGeminiKey = Boolean(settings.steamNewsGeminiKey?.trim());
   const hasTokenHarborKey = Boolean(settings.steamNewsTokenHarborKey?.trim());
   const hasActiveKey = effectiveProvider === 'tokenharbor' ? hasTokenHarborKey : hasGeminiKey;
@@ -96,6 +101,8 @@ export async function previewSteamNewsForGuild(
       useAi: effectiveUseAi,
       aiProvider: effectiveProvider,
       aiModel: effectiveModel,
+      categories: effectiveCategories,
+      category: null,
       hasGeminiKey,
       hasTokenHarborKey,
       usedGemini: false,
@@ -113,13 +120,18 @@ export async function previewSteamNewsForGuild(
     };
   }
 
-  const updateNews = newsItems.filter(item =>
-    isUpdateNews(item, config) && !shouldExcludeNews(item, config)
-  );
-  const matchedFilter: 'update' | 'fallback' = updateNews.length > 0 ? 'update' : 'fallback';
-  const item = updateNews.length > 0
-    ? updateNews[0]
-    : (newsItems.find(n => !shouldExcludeNews(n, config)) ?? newsItems[0]);
+  const sortedNews = [...newsItems].sort((a, b) => b.date - a.date);
+  const matchedNews = sortedNews.filter(item => {
+    if (input.appId === 2139460 && !effectiveCategories.includes('announcements') && shouldExcludeNews(item, config)) {
+      return false;
+    }
+    return matchesNewsCategories(item, effectiveCategories);
+  });
+  const matchedFilter: 'update' | 'fallback' = matchedNews.length > 0 ? 'update' : 'fallback';
+  const item = matchedNews.length > 0
+    ? matchedNews[0]
+    : (sortedNews.find(n => !shouldExcludeNews(n, config)) ?? sortedNews[0]);
+  const itemCategory = classifySteamNews(item);
 
   const rawCleaned = cleanSteamContent(item.contents);
   const cleanedContent = input.appId === 2139460 ? filterRaidZoneContent(rawCleaned) : rawCleaned;
@@ -182,6 +194,8 @@ export async function previewSteamNewsForGuild(
         useAi: effectiveUseAi,
         aiProvider: effectiveProvider,
         aiModel: effectiveModel,
+        categories: effectiveCategories,
+        category: itemCategory,
         hasGeminiKey,
         hasTokenHarborKey,
         usedGemini,
@@ -212,6 +226,8 @@ export async function previewSteamNewsForGuild(
         useAi: effectiveUseAi,
         aiProvider: effectiveProvider,
         aiModel: effectiveModel,
+        categories: effectiveCategories,
+        category: itemCategory,
         hasGeminiKey,
         hasTokenHarborKey,
         usedGemini,
@@ -245,6 +261,8 @@ export async function previewSteamNewsForGuild(
     useAi: effectiveUseAi,
     aiProvider: effectiveProvider,
     aiModel: effectiveModel,
+    categories: effectiveCategories,
+    category: itemCategory,
     hasGeminiKey,
     hasTokenHarborKey,
     usedGemini,

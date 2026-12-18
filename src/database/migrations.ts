@@ -905,6 +905,7 @@ export function runMigrations(): void {
     "steamNewsAiProvider TEXT DEFAULT 'gemini'",
     'steamNewsTokenHarborKey TEXT',
     "steamNewsTokenHarborModel TEXT DEFAULT 'deepseek-v4.1-flash:free'",
+    'steamNewsCategories TEXT',
     'aiModel TEXT',
   ]) {
     try {

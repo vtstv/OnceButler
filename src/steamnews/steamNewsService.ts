@@ -3,8 +3,8 @@
 // Licensed under MIT License
 
 import { Client, TextChannel } from 'discord.js';
-import { ONCE_HUMAN_CONFIG, getGameConfig, type SteamNewsItem } from './types.js';
-import { fetchSteamNews, isUpdateNews, shouldExcludeNews, cleanSteamContent, filterRaidZoneContent } from './steamNewsApi.js';
+import { ONCE_HUMAN_CONFIG, getGameConfig, normalizeSteamNewsCategories, type SteamNewsCategory, type SteamNewsItem } from './types.js';
+import { fetchSteamNews, isUpdateNews, matchesNewsCategories, shouldExcludeNews, cleanSteamContent, filterRaidZoneContent } from './steamNewsApi.js';
 import { translateAndSummarize } from './geminiService.js';
 import { translateAndSummarizeWithTokenHarbor } from './tokenHarborNews.js';
 import { resolveTokenHarborModel } from '../ai/tokenHarborProvider.js';
@@ -72,6 +72,7 @@ interface GuildGameTarget {
   tokenHarborModel: string | null;
   mode: 'localized' | 'original';
   useAi: boolean;
+  categories: SteamNewsCategory[];
 }
 
 function getGuildGameTargets(client: Client): GuildGameTarget[] {
@@ -92,6 +93,7 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
       continue;
     }
 
+    const categories = normalizeSteamNewsCategories(settings.steamNewsCategories);
     const effectiveGames = getEffectiveGuildSteamGames(guild.id);
     for (const game of effectiveGames) {
       if (game.channelId) {
@@ -106,6 +108,7 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
           tokenHarborModel: resolveTokenHarborModel(settings.steamNewsTokenHarborModel),
           mode,
           useAi,
+          categories,
         });
       }
     }
@@ -132,17 +135,19 @@ export async function processSteamNews(client: Client): Promise<void> {
       continue;
     }
 
-    const updateNews = newsItems.filter(item =>
-      isUpdateNews(item, config) && !shouldExcludeNews(item, config)
-    );
-
-    if (updateNews.length === 0) {
-      continue;
-    }
-
+    const sortedNews = [...newsItems].sort((a, b) => b.date - a.date);
     const appTargets = targets.filter(t => t.appId === appId);
     for (const target of appTargets) {
-      await processNewsForTarget(client, target, updateNews);
+      const filteredNews = sortedNews.filter(item => {
+        if (target.appId === 2139460 && !target.categories.includes('announcements') && shouldExcludeNews(item, config)) {
+          return false;
+        }
+        return matchesNewsCategories(item, target.categories);
+      });
+      if (filteredNews.length === 0) {
+        continue;
+      }
+      await processNewsForTarget(client, target, filteredNews, false);
     }
   }
 }
@@ -169,11 +174,16 @@ export async function forceSteamNewsPost(
     return 0;
   }
 
-  const updateNews = newsItems.filter(item =>
-    isUpdateNews(item, config) && !shouldExcludeNews(item, config)
-  );
-
   const settings = getGuildSettings(guildId);
+  const categories = normalizeSteamNewsCategories(settings.steamNewsCategories);
+  const sortedNews = [...newsItems].sort((a, b) => b.date - a.date);
+  const filteredNews = sortedNews.filter(item => {
+    if (appId === 2139460 && !categories.includes('announcements') && shouldExcludeNews(item, config)) {
+      return false;
+    }
+    return matchesNewsCategories(item, categories);
+  });
+
   const aiProvider: 'gemini' | 'tokenharbor' = settings.steamNewsAiProvider === 'tokenharbor' ? 'tokenharbor' : 'gemini';
   const target: GuildGameTarget = {
     guildId,
@@ -186,17 +196,19 @@ export async function forceSteamNewsPost(
     tokenHarborModel: resolveTokenHarborModel(settings.steamNewsTokenHarborModel),
     mode: settings.steamNewsMode ?? 'localized',
     useAi: settings.steamNewsUseAi !== false,
+    categories,
   };
 
-  if (updateNews.length === 0) {
-    console.log('[STEAM NEWS] No relevant update news found');
-    const fallback = newsItems.find(item => !shouldExcludeNews(item, config)) ?? newsItems[0];
+  if (filteredNews.length === 0) {
+    console.log('[STEAM NEWS] No news matched selected categories, checking update fallback');
+    const fallback = sortedNews.find(item => isUpdateNews(item, config) && !shouldExcludeNews(item, config))
+      ?? sortedNews.find(item => !shouldExcludeNews(item, config))
+      ?? sortedNews[0];
     if (!fallback) return 0;
-    console.log('[STEAM NEWS] Fallback: posting latest available news item');
     return await processNewsForTarget(client, target, [fallback], true);
   }
 
-  return await processNewsForTarget(client, target, [updateNews[0]], true);
+  return await processNewsForTarget(client, target, [filteredNews[0]], true);
 }
 
 async function processNewsForTarget(
@@ -211,14 +223,25 @@ async function processNewsForTarget(
     return 0;
   }
 
+  // Always newest-first and strictly latest-only on scheduled runs
+  const sortedItems = [...newsItems].sort((a, b) => b.date - a.date);
+  const itemsToPost = forcePost ? [sortedItems[0]] : [sortedItems[0]];
+  const latestItem = itemsToPost[0];
+  if (!latestItem) return 0;
+
+  if (!forcePost && isNewsProcessed(latestItem.gid, target.guildId, target.channelId)) {
+    // Ensure any older items in the current batch are marked seen so they never backfill
+    for (const older of sortedItems.slice(1)) {
+      if (!isNewsProcessed(older.gid, target.guildId, target.channelId)) {
+        markNewsProcessed(older.gid, target.guildId, target.channelId, older.title, target.appId);
+      }
+    }
+    return 0;
+  }
+
   let postedCount = 0;
 
-  for (const item of newsItems) {
-    // Skip already processed unless force mode
-    if (!forcePost && isNewsProcessed(item.gid, target.guildId, target.channelId)) {
-      continue;
-    }
-
+  for (const item of itemsToPost) {
     try {
       // Content filtering: filter RaidZone only for Once Human (2139460)
       const rawCleaned = cleanSteamContent(item.contents);
@@ -271,11 +294,19 @@ async function processNewsForTarget(
         await delay(500);
       }
 
-      markNewsProcessed(item.gid, target.guildId, target.channelId, item.title);
-      console.log(`[STEAM NEWS] Posted ${target.gameName} news "${item.title}" to #${channel.name} in guild ${target.guildId}`);
+      markNewsProcessed(item.gid, target.guildId, target.channelId, item.title, target.appId);
+      // Silently mark older items in this batch as processed so only the latest is ever posted
+      if (!forcePost) {
+        for (const older of sortedItems.slice(1)) {
+          if (!isNewsProcessed(older.gid, target.guildId, target.channelId)) {
+            markNewsProcessed(older.gid, target.guildId, target.channelId, older.title, target.appId);
+          }
+        }
+      }
+      console.log(`[STEAM NEWS] Posted latest ${target.gameName} news "${item.title}" to #${channel.name} in guild ${target.guildId}`);
       postedCount++;
 
-      await delay(2000);
+      await delay(1000);
     } catch (error) {
       console.error(`[STEAM NEWS] Error processing news ${item.gid} for ${target.gameName}:`, error);
     }
