@@ -13,7 +13,7 @@ import {
 import { t, Locale } from '../../../../utils/i18n.js';
 import { getWallet } from '../../../../database/repositories/economyRepo.js';
 import { getGuildSettings } from '../../../../database/repositories/settingsRepo.js';
-import { getCurrencyEmoji, localizeRpgItemName } from '../../../../rpg/rpgFormat.js';
+import { getCurrencyEmoji, getPlainCurrencyLabel, localizeRpgItemName } from '../../../../rpg/rpgFormat.js';
 import { getRpgItemEmojiString, getRpgItemSelectEmoji, stripLeadingEmoji } from '../../../../rpg/rpgItemEmojis.js';
 import {
   getShopItemDefinitions,
@@ -30,6 +30,7 @@ export function buildShopView(
 ): ViewData {
   const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
   const items = getShopItemDefinitions(guildId);
+  const itemDef = state.selectedItemId ? getItemDefinition(state.selectedItemId) : null;
   const wallet = getWallet(guildId, userId);
 
   const filteredItems = state.category === 'all'
@@ -139,7 +140,9 @@ export function buildShopItemDetail(
   locale: Locale,
   state: ViewState
 ): ViewData {
-  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
+  const settings = getGuildSettings(guildId);
+  const CURRENCY_EMOJI = getCurrencyEmoji(settings);
+  const PLAIN_CURRENCY = getPlainCurrencyLabel(settings);
   const itemDef = state.selectedItemId ? getItemDefinition(state.selectedItemId) : null;
   const wallet = getWallet(guildId, userId);
 
@@ -174,14 +177,14 @@ export function buildShopItemDetail(
   }
 
   if (!canAfford) {
-    embed.setFooter({ text: `❌ ${t(locale, 'inventory.need')} ${(itemDef.price - wallet.balance).toLocaleString()} ${CURRENCY_EMOJI} more` });
+    embed.setFooter({ text: `❌ ${t(locale, 'inventory.need')} ${(itemDef.price - wallet.balance).toLocaleString()} ${PLAIN_CURRENCY} more` });
   }
 
   const components: ActionRowBuilder<ButtonBuilder>[] = [];
   const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`buy:${itemDef.id}`)
-      .setLabel(`${t(locale, 'inventory.buyBtn')} (${itemDef.price.toLocaleString()} ${CURRENCY_EMOJI})`)
+      .setLabel(`${t(locale, 'inventory.buyBtn')} (${itemDef.price.toLocaleString()} ${PLAIN_CURRENCY})`)
       .setStyle(ButtonStyle.Success)
       .setEmoji('🛒')
       .setDisabled(!canAfford),

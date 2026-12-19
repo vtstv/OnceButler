@@ -15,8 +15,9 @@ import {
 } from 'discord.js';
 import { getWallet } from '../../../database/repositories/economyRepo.js';
 import { getGuildSettings } from '../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji } from '../../../rpg/rpgFormat.js';
 import { t, Locale } from '../../../utils/i18n.js';
-import { gameSessions, CURRENCY_EMOJI, getGameTitle } from './types.js';
+import { gameSessions, getGameTitle } from './types.js';
 import { buildCasinoMenu, buildCasinoComponents, buildBetSelection, buildGameOptions } from './menuBuilder.js';
 import { playCoinflip, playSlots, playRoulette, playDice, playBlackjack } from './games/index.js';
 
@@ -45,6 +46,7 @@ export async function handleCasinoInteraction(interaction: ButtonInteraction | S
   const userId = interaction.user.id;
   const sessionKey = `${guildId}_${userId}`;
   const settings = getGuildSettings(guildId);
+  const CURRENCY_EMOJI = getCurrencyEmoji(settings);
   const locale = (settings.language || 'en') as Locale;
   const wallet = getWallet(guildId, userId);
 
@@ -77,7 +79,7 @@ export async function handleCasinoInteraction(interaction: ButtonInteraction | S
 
     if (customId === 'casino_back') {
       gameSessions.delete(sessionKey);
-      const embed = buildCasinoMenu(wallet.balance, locale);
+      const embed = buildCasinoMenu(wallet.balance, locale, CURRENCY_EMOJI);
       const components = buildCasinoComponents(locale);
       await interaction.update({ embeds: [embed], components });
       return;
@@ -169,7 +171,7 @@ export async function handleCasinoInteraction(interaction: ButtonInteraction | S
     if (customId === 'casino_menu') {
       gameSessions.delete(sessionKey);
       const newWallet = getWallet(guildId, userId);
-      const embed = buildCasinoMenu(newWallet.balance, locale);
+      const embed = buildCasinoMenu(newWallet.balance, locale, CURRENCY_EMOJI);
       const components = buildCasinoComponents(locale);
       await interaction.update({ embeds: [embed], components });
       return;
@@ -198,6 +200,7 @@ export async function handleCasinoModal(interaction: any): Promise<void> {
   }
 
   const wallet = getWallet(guildId, userId);
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
   const betInput = interaction.fields.getTextInputValue('bet_amount');
   const bet = parseInt(betInput);
 

@@ -13,14 +13,16 @@ import {
   removeBalance,
   logTransaction,
 } from '../../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji } from '../../../rpg/rpgFormat.js';
 import { t, Locale } from '../../../utils/i18n.js';
-import { CURRENCY_EMOJI } from './types.js';
 
 export async function handleDice(interaction: ChatInputCommandInteraction, locale: Locale): Promise<void> {
   const bet = interaction.options.getInteger('bet', true);
   const target = interaction.options.getInteger('target', true);
   const guildId = interaction.guild!.id;
   const userId = interaction.user.id;
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
 
   if (bet <= 0) {
     await interaction.reply({ content: t(locale, 'games.betPositive'), flags: MessageFlags.Ephemeral });

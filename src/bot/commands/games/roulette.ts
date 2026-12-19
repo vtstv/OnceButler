@@ -13,8 +13,9 @@ import {
   removeBalance,
   logTransaction,
 } from '../../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji } from '../../../rpg/rpgFormat.js';
 import { t, Locale } from '../../../utils/i18n.js';
-import { CURRENCY_EMOJI } from './types.js';
 
 type RouletteChoice = 'red' | 'black' | 'green' | 'odd' | 'even' | 'low' | 'high';
 const RED_NUMBERS = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
@@ -33,6 +34,7 @@ export async function handleRoulette(interaction: ChatInputCommandInteraction, l
   const choice = interaction.options.getString('choice', true) as RouletteChoice;
   const guildId = interaction.guild!.id;
   const userId = interaction.user.id;
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
 
   if (bet <= 0) {
     await interaction.reply({ content: t(locale, 'games.betPositive'), flags: MessageFlags.Ephemeral });

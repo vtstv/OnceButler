@@ -13,8 +13,9 @@ import {
   removeBalance,
   logTransaction,
 } from '../../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji } from '../../../rpg/rpgFormat.js';
 import { t, Locale } from '../../../utils/i18n.js';
-import { CURRENCY_EMOJI } from './types.js';
 
 const SLOT_SYMBOLS = ['🍒', '🍋', '🍊', '🍇', '💎', '7️⃣', '🎰'];
 const SLOT_PAYOUTS: Record<string, number> = {
@@ -31,6 +32,7 @@ export async function handleSlots(interaction: ChatInputCommandInteraction, loca
   const bet = interaction.options.getInteger('bet', true);
   const guildId = interaction.guild!.id;
   const userId = interaction.user.id;
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
 
   if (bet <= 0) {
     await interaction.reply({ content: t(locale, 'games.betPositive'), flags: MessageFlags.Ephemeral });

@@ -19,7 +19,9 @@ import {
   getEquippedItems,
   getCombatStats,
 } from '../../../database/repositories/inventoryRepo.js';
-import { RARITY_COLORS, RARITY_EMOJI, CURRENCY_EMOJI, getStatPreview } from './types.js';
+import { getGuildSettings } from '../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji } from '../../../rpg/rpgFormat.js';
+import { RARITY_COLORS, RARITY_EMOJI, getStatPreview } from './types.js';
 
 export async function handleStatsDirect(interaction: ChatInputCommandInteraction, locale: Locale): Promise<void> {
   const guildId = interaction.guild!.id;
@@ -152,6 +154,7 @@ export async function handleBuyDirect(interaction: ChatInputCommandInteraction, 
   }
 
   const wallet = getWallet(guildId, userId);
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
   if (wallet.balance < itemDef.price) {
     await interaction.reply({ 
       content: `❌ ${t(locale, 'economy.insufficientBalance')} (${t(locale, 'inventory.need')} ${itemDef.price.toLocaleString()} ${CURRENCY_EMOJI})`, 

@@ -17,9 +17,21 @@ export function resolveEconomyLocale(
   });
 }
 
+const DISCORD_CUSTOM_EMOJI_RE = /^<a?:[a-zA-Z0-9_]+:\d{17,20}>$/;
+
 export function getCurrencyEmoji(settings: GuildSettings): string {
   const emoji = (settings.economyCurrencyEmoji ?? '').trim();
   return emoji || '🪙';
+}
+
+/** Plain-text safe currency label for Discord button labels / embed footers (cannot render custom <:name:id> syntax). */
+export function getPlainCurrencyLabel(settings: GuildSettings): string {
+  const emoji = (settings.economyCurrencyEmoji ?? '').trim();
+  if (!emoji) return '🪙';
+  if (DISCORD_CUSTOM_EMOJI_RE.test(emoji) || /^\d{17,20}$/.test(emoji)) {
+    return getCurrencyName(settings);
+  }
+  return emoji;
 }
 
 export function getCurrencyName(settings: GuildSettings): string {

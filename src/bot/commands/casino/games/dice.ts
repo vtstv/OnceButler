@@ -4,12 +4,15 @@
 
 import { EmbedBuilder } from 'discord.js';
 import { getWallet, addBalance, removeBalance, logTransaction } from '../../../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji } from '../../../../rpg/rpgFormat.js';
 import { t } from '../../../../utils/i18n.js';
-import { GameSession, CURRENCY_EMOJI, getDiceMultiplier } from '../types.js';
+import { GameSession, getDiceMultiplier } from '../types.js';
 import { buildReplayButtons } from '../menuBuilder.js';
 
 export async function playDice(interaction: any, session: GameSession): Promise<void> {
   const { guildId, userId, bet, target, locale } = session;
+  const CURRENCY_EMOJI = getCurrencyEmoji(getGuildSettings(guildId));
   
   const wallet = getWallet(guildId, userId);
   if (wallet.balance < bet) {

@@ -4,11 +4,16 @@
 
 import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { getWallet, addBalance, removeBalance, logTransaction } from '../../../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji, getPlainCurrencyLabel } from '../../../../rpg/rpgFormat.js';
 import { t } from '../../../../utils/i18n.js';
-import { GameSession, CURRENCY_EMOJI, SLOT_SYMBOLS, SLOT_PAYOUTS } from '../types.js';
+import { GameSession, SLOT_SYMBOLS, SLOT_PAYOUTS } from '../types.js';
 
 export async function playSlots(interaction: any, session: GameSession, isRespin = false): Promise<void> {
   const { guildId, userId, bet, locale } = session;
+  const settings = getGuildSettings(guildId);
+  const CURRENCY_EMOJI = getCurrencyEmoji(settings);
+  const PLAIN_CURRENCY = getPlainCurrencyLabel(settings);
   
   const wallet = getWallet(guildId, userId);
   if (wallet.balance < bet) {
@@ -80,7 +85,7 @@ export async function playSlots(interaction: any, session: GameSession, isRespin
     .addComponents(
       new ButtonBuilder()
         .setCustomId('casino_slots_spin')
-        .setLabel(`🎰 ${bet} ${CURRENCY_EMOJI}`)
+        .setLabel(`🎰 ${bet} ${PLAIN_CURRENCY}`)
         .setStyle(ButtonStyle.Primary)
         .setDisabled(newWallet.balance < bet),
       new ButtonBuilder()

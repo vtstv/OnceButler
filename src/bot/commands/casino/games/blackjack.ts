@@ -4,8 +4,10 @@
 
 import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ButtonInteraction } from 'discord.js';
 import { getWallet, addBalance, removeBalance, logTransaction } from '../../../../database/repositories/economyRepo.js';
+import { getGuildSettings } from '../../../../database/repositories/settingsRepo.js';
+import { getCurrencyEmoji, getPlainCurrencyLabel } from '../../../../rpg/rpgFormat.js';
 import { t } from '../../../../utils/i18n.js';
-import { GameSession, CURRENCY_EMOJI, CARD_VALUES, CARD_SUITS, CARD_RANKS, blackjackGames } from '../types.js';
+import { GameSession, CARD_VALUES, CARD_SUITS, CARD_RANKS, blackjackGames } from '../types.js';
 import { buildReplayButtons } from '../menuBuilder.js';
 
 function drawCard(): string {
@@ -46,6 +48,9 @@ function formatHand(cards: string[], hideSecond = false): string {
 
 export async function playBlackjack(interaction: any, session: GameSession): Promise<void> {
   const { guildId, userId, bet, locale } = session;
+  const settings = getGuildSettings(guildId);
+  const CURRENCY_EMOJI = getCurrencyEmoji(settings);
+  const PLAIN_CURRENCY = getPlainCurrencyLabel(settings);
   const gameKey = `${guildId}_${userId}`;
   
   const wallet = getWallet(guildId, userId);
@@ -95,7 +100,7 @@ export async function playBlackjack(interaction: any, session: GameSession): Pro
       t(locale, 'games.blackjack.choose')
     )
     .setColor(0x3498DB)
-    .setFooter({ text: t(locale, 'games.blackjack.bet', { amount: bet.toLocaleString(), emoji: CURRENCY_EMOJI }) });
+    .setFooter({ text: t(locale, 'games.blackjack.bet', { amount: bet.toLocaleString(), emoji: PLAIN_CURRENCY }) });
 
   const buttons = new ActionRowBuilder<ButtonBuilder>()
     .addComponents(
@@ -134,6 +139,9 @@ export async function handleBlackjackCasinoButton(interaction: ButtonInteraction
   }
 
   const { bet, playerCards, dealerCards, locale } = game;
+  const settings = getGuildSettings(guildId);
+  const CURRENCY_EMOJI = getCurrencyEmoji(settings);
+  const PLAIN_CURRENCY = getPlainCurrencyLabel(settings);
 
   if (action === 'hit') {
     playerCards.push(drawCard());
@@ -168,7 +176,7 @@ export async function handleBlackjackCasinoButton(interaction: ButtonInteraction
         t(locale, 'games.blackjack.choose')
       )
       .setColor(0x3498DB)
-      .setFooter({ text: t(locale, 'games.blackjack.bet', { amount: bet.toLocaleString(), emoji: CURRENCY_EMOJI }) });
+      .setFooter({ text: t(locale, 'games.blackjack.bet', { amount: bet.toLocaleString(), emoji: PLAIN_CURRENCY }) });
 
     const buttons = new ActionRowBuilder<ButtonBuilder>()
       .addComponents(
