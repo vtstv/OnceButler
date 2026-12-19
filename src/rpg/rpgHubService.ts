@@ -25,6 +25,7 @@ import { getMemberStats } from '../database/repositories/memberStatsRepo.js';
 import { getGuildSettings, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../bot/commands/inventory/types.js';
 import { getCurrencyEmoji, getCurrencyName, localizeRpgItemName, parseEmbedColor, resolveEconomyLocale, resolveRpgAvatarUrl, tRpg } from './rpgFormat.js';
+import { getRpgItemEmojiString, getRpgItemSelectEmoji, stripLeadingEmoji } from './rpgItemEmojis.js';
 import { HUNT_TIERS } from './rpgCombat.js';
 
 export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
@@ -374,8 +375,8 @@ export function buildShopMenuView(
         slice.map(i => {
           const stock = i.stock === -1 ? '∞' : String(i.stock);
           const role = i.roleId ? ` → <@&${i.roleId}>` : '';
-          const ok = wallet.balance >= i.price ? '✅' : '❌';
-          return `**#${i.id}** ${i.name} — **${i.price.toLocaleString()}** ${emoji} ${ok} (📦 ${stock})${role}${i.description ? `\n  ${i.description}` : ''}`;
+          const lock = wallet.balance >= i.price ? '' : ' 🔒';
+          return `**#${i.id}** ${i.name} — **${i.price.toLocaleString()}** ${emoji}${lock} (📦 ${stock})${role}${i.description ? `\n  ${i.description}` : ''}`;
         }).join('\n')
       );
       const select = new StringSelectMenuBuilder()
@@ -404,20 +405,24 @@ export function buildShopMenuView(
       embed.setDescription(
         `💰 **${wallet.balance.toLocaleString()}** ${emoji}\n\n` +
         slice.map(i => {
-          const ok = wallet.balance >= i.price ? '✅' : '❌';
-          return `${RARITY_EMOJI[i.rarity] ?? '⚪'} ${TYPE_EMOJI[i.type] ?? '📦'} **${localizeRpgItemName(i.name, locale)}** — **${i.price.toLocaleString()}** ${emoji} ${ok} ${getStatPreview(i)}`;
+          const lock = wallet.balance >= i.price ? '' : ' 🔒';
+          const icon = getRpgItemEmojiString(i.name, TYPE_EMOJI[i.type] ?? '📦');
+          const cleanName = stripLeadingEmoji(localizeRpgItemName(i.name, locale));
+          return `${RARITY_EMOJI[i.rarity] ?? '⚪'} ${icon} **${cleanName}** — **${i.price.toLocaleString()}** ${emoji}${lock} ${getStatPreview(i)}`;
         }).join('\n')
       );
       const select = new StringSelectMenuBuilder()
         .setCustomId(`rpg_shop_buy:${tab}:${safePage}`)
         .setPlaceholder(tRpg(locale, 'rpg.shop.gearPlaceholder'))
         .addOptions(
-          slice.map(i =>
-            new StringSelectMenuOptionBuilder()
-              .setLabel(`${localizeRpgItemName(i.name, locale).slice(0, 70)} — ${i.price}`)
+          slice.map(i => {
+            const cleanName = stripLeadingEmoji(localizeRpgItemName(i.name, locale));
+            return new StringSelectMenuOptionBuilder()
+              .setLabel(`${cleanName.slice(0, 70)} — ${i.price.toLocaleString()}`)
               .setValue(String(i.id))
-              .setDescription(`${i.rarity} ${i.type} ${getStatPreview(i)}`.slice(0, 90))
-          )
+              .setEmoji(getRpgItemSelectEmoji(i.name, TYPE_EMOJI[i.type] ?? '📦'))
+              .setDescription(`${i.rarity} ${getStatPreview(i)}`.trim().slice(0, 90));
+          })
         );
       components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
     }
@@ -469,9 +474,12 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
         ? tRpg(locale, 'rpg.inv.empty')
         : enriched
             .slice(0, 20)
-            .map(({ entry, def }) =>
-              `${entry.equipped ? '✅' : '▫️'} ${RARITY_EMOJI[def.rarity] ?? '⚪'} ${TYPE_EMOJI[def.type] ?? '📦'} **${localizeRpgItemName(def.name, locale)}** ×${entry.quantity} ${getStatPreview(def)}`
-            )
+            .map(({ entry, def }) => {
+              const icon = getRpgItemEmojiString(def.name, TYPE_EMOJI[def.type] ?? '📦');
+              const cleanName = stripLeadingEmoji(localizeRpgItemName(def.name, locale));
+              const eq = entry.equipped ? ' `[E]`' : '';
+              return `${RARITY_EMOJI[def.rarity] ?? '⚪'} ${icon} **${cleanName}**${entry.quantity > 1 ? ` ×${entry.quantity}` : ''}${eq} ${getStatPreview(def)}`;
+            })
             .join('\n')
     )
     .addFields({
@@ -491,9 +499,11 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
             : entry.equipped
               ? tRpg(locale, 'rpg.inv.actUnequip')
               : tRpg(locale, 'rpg.inv.actEquip');
+          const cleanName = stripLeadingEmoji(localizeRpgItemName(def.name, locale));
           return new StringSelectMenuOptionBuilder()
-            .setLabel(`${actLabel}: ${localizeRpgItemName(def.name, locale).slice(0, 58)}`)
+            .setLabel(`${actLabel}: ${cleanName.slice(0, 58)}`)
             .setValue(`${def.type === 'potion' ? 'use' : entry.equipped ? 'unequip' : 'equip'}:${def.id}`)
+            .setEmoji(getRpgItemSelectEmoji(def.name, TYPE_EMOJI[def.type] ?? '📦'))
             .setDescription(`×${entry.quantity} ${getStatPreview(def)}`.slice(0, 90));
         })
       );

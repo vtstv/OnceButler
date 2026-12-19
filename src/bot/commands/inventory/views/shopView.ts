@@ -14,6 +14,7 @@ import { t, Locale } from '../../../../utils/i18n.js';
 import { getWallet } from '../../../../database/repositories/economyRepo.js';
 import { getGuildSettings } from '../../../../database/repositories/settingsRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName } from '../../../../rpg/rpgFormat.js';
+import { getRpgItemEmojiString, getRpgItemSelectEmoji, stripLeadingEmoji } from '../../../../rpg/rpgItemEmojis.js';
 import {
   getShopItemDefinitions,
   getItemDefinition,
@@ -42,9 +43,10 @@ export function buildShopView(
 
   const formatItem = (item: ItemDefinition) => {
     const emoji = RARITY_EMOJI[item.rarity];
-    const typeEmoji = TYPE_EMOJI[item.type];
-    const affordable = wallet.balance >= item.price ? '✅' : '❌';
-    return `${emoji} ${typeEmoji} **${localizeRpgItemName(item.name, locale)}** — ${item.price.toLocaleString()} ${CURRENCY_EMOJI} ${affordable}\n   ${getStatPreview(item)}`;
+    const icon = getRpgItemEmojiString(item.name, TYPE_EMOJI[item.type] ?? '📦');
+    const cleanName = stripLeadingEmoji(localizeRpgItemName(item.name, locale));
+    const lock = wallet.balance >= item.price ? '' : ' 🔒';
+    return `${emoji} ${icon} **${cleanName}** — ${item.price.toLocaleString()} ${CURRENCY_EMOJI}${lock}\n   ${getStatPreview(item)}`;
   };
 
   let description = `💰 **${t(locale, 'inventory.yourBalance')}:** ${wallet.balance.toLocaleString()} ${CURRENCY_EMOJI}\n\n`;
@@ -94,12 +96,13 @@ export function buildShopView(
 
   if (pageItems.length > 0) {
     const itemOptions = pageItems.map(item => {
-      const affordable = wallet.balance >= item.price ? '✅' : '❌';
+      const lock = wallet.balance >= item.price ? '' : ' 🔒';
+      const cleanName = stripLeadingEmoji(localizeRpgItemName(item.name, locale));
       return new StringSelectMenuOptionBuilder()
-        .setLabel(`${localizeRpgItemName(item.name, locale).slice(0, 68)} - ${item.price.toLocaleString()} ${affordable}`)
+        .setLabel(`${cleanName.slice(0, 68)} — ${item.price.toLocaleString()}${lock}`)
         .setValue(`item:${item.id}`)
-        .setDescription(`${item.rarity} ${item.type} ${getStatPreview(item)}`.slice(0, 80))
-        .setEmoji(TYPE_EMOJI[item.type]);
+        .setDescription(`${item.rarity} ${getStatPreview(item)}`.trim().slice(0, 80))
+        .setEmoji(getRpgItemSelectEmoji(item.name, TYPE_EMOJI[item.type] ?? '📦'));
     });
 
     const itemSelect = new StringSelectMenuBuilder()
@@ -146,9 +149,10 @@ export function buildShopItemDetail(
 
   const canAfford = wallet.balance >= itemDef.price;
 
+  const cleanName = stripLeadingEmoji(localizeRpgItemName(itemDef.name, locale));
   const embed = new EmbedBuilder()
-    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${localizeRpgItemName(itemDef.name, locale)}`)
-    .setDescription(itemDef.description)
+    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${cleanName}`)
+    .setDescription(`${getRpgItemEmojiString(itemDef.name, TYPE_EMOJI[itemDef.type] ?? '📦')} ${itemDef.description}`)
     .setColor(RARITY_COLORS[itemDef.rarity])
     .addFields(
       { name: 'Type', value: `${TYPE_EMOJI[itemDef.type]} ${itemDef.type}`, inline: true },

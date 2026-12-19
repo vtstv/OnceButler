@@ -18,6 +18,8 @@ import {
   ItemDefinition,
 } from '../../../../database/repositories/inventoryRepo.js';
 import { ViewData, ViewState, RARITY_COLORS, RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../types.js';
+import { localizeRpgItemName } from '../../../../rpg/rpgFormat.js';
+import { getRpgItemEmojiString, getRpgItemSelectEmoji, stripLeadingEmoji } from '../../../../rpg/rpgItemEmojis.js';
 
 export function buildInventoryView(
   guildId: string, 
@@ -47,8 +49,9 @@ export function buildInventoryView(
     description += `**${t(locale, 'inventory.equipped')}**\n`;
     description += equippedItems.map(item => {
       const emoji = RARITY_EMOJI[item.definition.rarity];
-      const typeEmoji = TYPE_EMOJI[item.definition.type];
-      return `${emoji} ${typeEmoji} **${item.definition.name}** ${getStatPreview(item.definition)}`;
+      const icon = getRpgItemEmojiString(item.definition.name, TYPE_EMOJI[item.definition.type] ?? '📦');
+      const cleanName = stripLeadingEmoji(localizeRpgItemName(item.definition.name, locale));
+      return `${emoji} ${icon} **${cleanName}** ${getStatPreview(item.definition)}`;
     }).join('\n');
     description += '\n\n';
   }
@@ -57,9 +60,10 @@ export function buildInventoryView(
     description += `**${t(locale, 'inventory.backpack')}**\n`;
     description += unequippedItems.map(item => {
       const emoji = RARITY_EMOJI[item.definition.rarity];
-      const typeEmoji = TYPE_EMOJI[item.definition.type];
-      const qty = item.quantity > 1 ? ` x${item.quantity}` : '';
-      return `${emoji} ${typeEmoji} ${item.definition.name}${qty}`;
+      const icon = getRpgItemEmojiString(item.definition.name, TYPE_EMOJI[item.definition.type] ?? '📦');
+      const cleanName = stripLeadingEmoji(localizeRpgItemName(item.definition.name, locale));
+      const qty = item.quantity > 1 ? ` ×${item.quantity}` : '';
+      return `${emoji} ${icon} ${cleanName}${qty}`;
     }).join('\n');
   }
 
@@ -100,12 +104,13 @@ export function buildInventoryView(
   if (filteredItems.length > 0) {
     const itemOptions = filteredItems.slice(0, 25).map(item => {
       const equipped = item.equipped ? ' [E]' : '';
-      const qty = item.quantity > 1 ? ` x${item.quantity}` : '';
+      const qty = item.quantity > 1 ? ` ×${item.quantity}` : '';
+      const cleanName = stripLeadingEmoji(localizeRpgItemName(item.definition.name, locale));
       return new StringSelectMenuOptionBuilder()
-        .setLabel(`${item.definition.name}${equipped}${qty}`)
+        .setLabel(`${cleanName.slice(0, 68)}${equipped}${qty}`)
         .setValue(`item:${item.itemId}`)
-        .setDescription(item.definition.description.slice(0, 50))
-        .setEmoji(TYPE_EMOJI[item.definition.type]);
+        .setDescription(`${item.definition.rarity} ${getStatPreview(item.definition)}`.trim().slice(0, 50))
+        .setEmoji(getRpgItemSelectEmoji(item.definition.name, TYPE_EMOJI[item.definition.type] ?? '📦'));
     });
 
     const itemSelect = new StringSelectMenuBuilder()
@@ -140,9 +145,10 @@ export function buildInventoryItemDetail(
     return buildInventoryView(guildId, userId, locale, { ...state, selectedItemId: null });
   }
 
+  const cleanName = stripLeadingEmoji(localizeRpgItemName(itemDef.name, locale));
   const embed = new EmbedBuilder()
-    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${itemDef.name}`)
-    .setDescription(itemDef.description)
+    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${cleanName}`)
+    .setDescription(`${getRpgItemEmojiString(itemDef.name, TYPE_EMOJI[itemDef.type] ?? '📦')} ${itemDef.description}`)
     .setColor(RARITY_COLORS[itemDef.rarity])
     .addFields(
       { name: 'Type', value: `${TYPE_EMOJI[itemDef.type]} ${itemDef.type}`, inline: true },
