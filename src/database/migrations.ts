@@ -1080,6 +1080,7 @@ export function runMigrations(): void {
     'ALTER TABLE economy_wallets ADD COLUMN last_rob INTEGER DEFAULT 0',
     'ALTER TABLE economy_wallets ADD COLUMN rob_wins INTEGER DEFAULT 0',
     'ALTER TABLE economy_wallets ADD COLUMN rob_losses INTEGER DEFAULT 0',
+    "ALTER TABLE economy_wallets ADD COLUMN rpg_gender TEXT DEFAULT 'male'",
   ];
   for (const sql of rpgWalletV2Cols) {
     try {

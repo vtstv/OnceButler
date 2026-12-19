@@ -781,5 +781,6 @@
   "rpg.int.bought": "✅ Bought **{item}** for **{price}** {emoji}!",
   "rpg.int.actionFailed": "❌ Action failed.",
   "rpg.int.invalidAmount": "❌ Invalid amount.",
-  "rpg.int.insufficientFunds": "❌ Insufficient funds."
+  "rpg.int.insufficientFunds": "❌ Insufficient funds.",
+  "rpg.duel.channelDesc": "<@{challengerId}> challenged <@{opponentId}> to a PvP duel!\n\n⚡ Energy stake: **{energy}**{betLine}\n⏳ Expires in 10 minutes."
 }

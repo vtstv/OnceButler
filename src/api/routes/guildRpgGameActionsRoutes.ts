@@ -13,6 +13,7 @@ import {
   logTransaction,
   purchaseItem,
   removeBalance,
+  updateWallet,
   withdrawFromBank,
 } from '../../database/repositories/economyRepo.js';
 import {
@@ -64,6 +65,7 @@ const marketListSchema = z.object({
 });
 const clanCreateSchema = z.object({ name: z.string().trim().min(2).max(28) });
 const classSchema = z.object({ classKey: z.enum(['warrior', 'rogue', 'mage', 'guardian']) });
+const genderSchema = z.object({ gender: z.enum(['male', 'female']) });
 const petSchema = z.object({ petKey: z.enum(['fox', 'wolf', 'owl', 'cat']) });
 const robSchema = z.object({ targetUserId: z.string().regex(SNOWFLAKE_REGEX) });
 const duelChallengeSchema = z.object({
@@ -390,6 +392,14 @@ export function registerGuildRpgGameActionsRoutes(
     return sendOk(reply, res);
   });
 
+  app.post(`${base}/hero/gender`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const parsed = genderSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid gender');
+    updateWallet(guildId, userId, { rpgGender: parsed.data.gender });
+    return sendOk(reply, { ok: true, gender: parsed.data.gender });
+  });
+
   app.post(`${base}/hero/pet`, { preHandler: guard }, async (request, reply) => {
     const { guildId, userId, settings } = getContext(request);
     if (!settings.economyEnablePets) return sendError(reply, 403, 'MODULE_DISABLED', 'Pets disabled');
@@ -461,39 +471,68 @@ export function registerGuildRpgGameActionsRoutes(
     if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not create duel', { retryAfterMs: res.retryAfterMs });
 
     // Best-effort Discord DM notification to challenged player
-    if (res.duel && typeof client.users?.fetch === 'function') {
+    if (res.duel) {
       const guild = client.guilds.cache.get(guildId);
       const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
       const emoji = getCurrencyEmoji(settings);
       const challengerName = guild?.members.cache.get(userId)?.displayName ?? userId;
       const guildName = guild?.name ?? 'Discord';
       const duel = res.duel;
-      void client.users.fetch(parsed.data.opponentId).then((opponent) => {
-        const betLine = duel.betCoins > 0
-          ? tRpg(locale, 'rpg.duel.dmBetLine', { bet: duel.betCoins.toLocaleString(), emoji })
-          : '';
-        const embed = new EmbedBuilder()
-          .setColor(0xD9A441)
-          .setTitle(tRpg(locale, 'rpg.duel.dmTitle'))
-          .setDescription(
-            tRpg(locale, 'rpg.duel.dmDesc', {
-              challenger: challengerName,
-              guild: guildName,
-              energy: duel.betEnergy,
-              betLine,
-            })
-          );
-        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder()
-            .setLabel(tRpg(locale, 'rpg.duel.dmButton'))
-            .setEmoji('⚔️')
-            .setStyle(ButtonStyle.Link)
-            .setURL(`https://rpg.murr.li/play/${guildId}`)
-        );
-        return opponent.send({ embeds: [embed], components: [row] });
-      }).catch(() => {
-        // Ignore closed DMs / mock clients
-      });
+      const betLine = duel.betCoins > 0
+        ? tRpg(locale, 'rpg.duel.dmBetLine', { bet: duel.betCoins.toLocaleString(), emoji })
+        : '';
+      const duelButtonRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel(tRpg(locale, 'rpg.duel.dmButton'))
+          .setEmoji('⚔️')
+          .setStyle(ButtonStyle.Link)
+          .setURL(`https://rpg.murr.li/play/${guildId}`)
+      );
+
+      // 1. Announce in the guild's game Discord channel
+      const gameChannelId = settings.economyHubChannelId || settings.economyBossChannelId || settings.economyDropChannelId;
+      if (gameChannelId) {
+        const gameCh = guild?.channels.cache.get(gameChannelId);
+        if (gameCh instanceof TextChannel) {
+          const chEmbed = new EmbedBuilder()
+            .setColor(0xD9A441)
+            .setTitle(tRpg(locale, 'rpg.duel.dmTitle'))
+            .setDescription(
+              tRpg(locale, 'rpg.duel.channelDesc', {
+                challengerId: userId,
+                opponentId: parsed.data.opponentId,
+                energy: duel.betEnergy,
+                betLine,
+              })
+            );
+          await gameCh.send({
+            content: `<@${parsed.data.opponentId}>`,
+            embeds: [chEmbed],
+            components: [duelButtonRow],
+            allowedMentions: { users: [parsed.data.opponentId] },
+          }).catch(() => {});
+        }
+      }
+
+      // 2. Also send a best-effort DM invite to the opponent
+      if (typeof client.users?.fetch === 'function') {
+        void client.users.fetch(parsed.data.opponentId).then((opponent) => {
+          const dmEmbed = new EmbedBuilder()
+            .setColor(0xD9A441)
+            .setTitle(tRpg(locale, 'rpg.duel.dmTitle'))
+            .setDescription(
+              tRpg(locale, 'rpg.duel.dmDesc', {
+                challenger: challengerName,
+                guild: guildName,
+                energy: duel.betEnergy,
+                betLine,
+              })
+            );
+          return opponent.send({ embeds: [dmEmbed], components: [duelButtonRow] });
+        }).catch(() => {
+          // Ignore closed DMs / mock clients
+        });
+      }
     }
 
     return sendOk(reply, res);

@@ -781,5 +781,6 @@
   "rpg.int.bought": "✅ Куплено: **{item}** за **{price}** {emoji}!",
   "rpg.int.actionFailed": "❌ Не удалось выполнить действие.",
   "rpg.int.invalidAmount": "❌ Некорректная сумма.",
-  "rpg.int.insufficientFunds": "❌ Недостаточно средств."
+  "rpg.int.insufficientFunds": "❌ Недостаточно средств.",
+  "rpg.duel.channelDesc": "<@{challengerId}> вызывает <@{opponentId}> на PvP-дуэль!\n\n⚡ Энергия: **{energy}**{betLine}\n⏳ Истекает через 10 минут."
 }
