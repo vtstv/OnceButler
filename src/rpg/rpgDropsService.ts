@@ -29,7 +29,7 @@ import {
   markDropExpired,
 } from './rpgDropsRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
-import { expireDueBosses, getActiveBoss, spawnRaidBoss, syncBossDiscordMessage } from './rpgBossService.js';
+import { expireDueBosses, getActiveBoss, getPendingBossCloseSyncs, spawnRaidBoss, syncBossDiscordMessage } from './rpgBossService.js';
 import { expireOldMarketListings } from './rpgMarketRepo.js';
 
 export async function spawnChestDrop(
@@ -176,10 +176,14 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
       }
     }
 
-    // 3. Scheduled server Raid Boss (expire due bosses first, then spawn if none active)
+    // 3. Scheduled server Raid Boss (expire due bosses + reconcile any unsynced closed Discord posts)
     const expiredBosses = expireDueBosses(guild.id, now);
-    for (const eb of expiredBosses) {
-      await syncBossDiscordMessage(client, eb.id, settings).catch(() => {});
+    const toSyncIds = new Set<number>(expiredBosses.map((eb) => eb.id));
+    for (const pb of getPendingBossCloseSyncs(guild.id, 5)) {
+      toSyncIds.add(pb.id);
+    }
+    for (const bossId of toSyncIds) {
+      await syncBossDiscordMessage(client, bossId, settings).catch(() => {});
     }
     if (
       globalCfg.allowPveGlobal &&

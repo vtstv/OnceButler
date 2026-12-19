@@ -22,7 +22,7 @@ import {
 import { getMemberStats } from '../../database/repositories/memberStatsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from '../../rpg/rpgAchievements.js';
-import { getActiveBoss, getBossLeaderboard, getPlayerBossDamage } from '../../rpg/rpgBossService.js';
+import { expireDueBosses, getActiveBoss, getBossLeaderboard, getPlayerBossDamage, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/rpgClansRepo.js';
 import { RPG_CLASSES, RPG_PETS, getActiveModifiers } from '../../rpg/rpgClassesPets.js';
 import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
@@ -128,7 +128,14 @@ export function registerGuildRpgGameRoutes(
       ? ensureDailyQuests(guildId, userId, settings)
       : [];
 
-    const activeBossRow = settings.economyEnableBoss && settings.economyEnableRpg ? getActiveBoss(guildId) : null;
+    let activeBossRow = null;
+    if (settings.economyEnableBoss && settings.economyEnableRpg) {
+      const newlyExpired = expireDueBosses(guildId);
+      for (const eb of newlyExpired) {
+        void syncBossDiscordMessage(client, eb.id, settings).catch(() => {});
+      }
+      activeBossRow = getActiveBoss(guildId);
+    }
     const activeBoss = activeBossRow
       ? {
           id: activeBossRow.id,

@@ -51,6 +51,7 @@ export interface BossRow {
   ends_at: number;
   ended_at?: number | null;
   message_sync_failed?: number;
+  discord_close_synced?: number;
 }
 
 export interface BossDamager {
@@ -141,6 +142,23 @@ export function expireDueBosses(guildId?: string, nowMs: number = Date.now()): B
   });
 
   return tx.immediate();
+}
+
+export function getPendingBossCloseSyncs(guildId: string, limit = 5): BossRow[] {
+  const db = getDb();
+  return db
+    .prepare(
+      `SELECT * FROM rpg_raid_bosses
+       WHERE guild_id = ?
+         AND status IN ('expired', 'defeated', 'cancelled')
+         AND COALESCE(discord_close_synced, 0) = 0
+         AND channel_id IS NOT NULL
+         AND message_id IS NOT NULL
+         AND TRIM(message_id) != ''
+       ORDER BY id DESC
+       LIMIT ?`
+    )
+    .all(guildId, limit) as BossRow[];
 }
 
 export function getActiveBoss(guildId: string, nowMs: number = Date.now()): BossRow | null {
@@ -237,9 +255,14 @@ export async function syncBossDiscordMessage(
 
   const guild = client.guilds.cache.get(boss.guild_id);
   if (!guild) return { ok: false, error: 'Guild not found' };
+  const isClosed = boss.status !== 'active';
   const channel = guild.channels.cache.get(boss.channel_id);
   if (!channel || !(channel instanceof TextChannel)) {
-    getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1 WHERE id = ?`).run(bossId);
+    if (isClosed) {
+      getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1, discord_close_synced = 1 WHERE id = ?`).run(bossId);
+    } else {
+      getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1 WHERE id = ?`).run(bossId);
+    }
     return { ok: false, deleted: true, error: 'Channel not found' };
   }
 
@@ -250,11 +273,19 @@ export async function syncBossDiscordMessage(
     const topDamagers = getBossLeaderboard(bossId, 5);
     const payload = buildBossMessagePayload(boss, topDamagers, settings, locale);
     await msg.edit(payload);
-    getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 0 WHERE id = ?`).run(bossId);
+    if (isClosed) {
+      getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 0, discord_close_synced = 1 WHERE id = ?`).run(bossId);
+    } else {
+      getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 0 WHERE id = ?`).run(bossId);
+    }
     return { ok: true };
   } catch (err: any) {
     const deleted = isDiscordNotFoundError(err);
-    getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1 WHERE id = ?`).run(bossId);
+    if (isClosed && deleted) {
+      getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1, discord_close_synced = 1 WHERE id = ?`).run(bossId);
+    } else {
+      getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1 WHERE id = ?`).run(bossId);
+    }
     return { ok: false, deleted, error: err?.message ?? 'Failed to edit Discord boss message' };
   }
 }
@@ -623,7 +654,9 @@ export async function handleBossInteraction(interaction: ButtonInteraction): Pro
       const bossRow = getBossById(bossId, guild.id);
       if (bossRow) {
         const payload = buildBossMessagePayload(bossRow, getBossLeaderboard(bossId, 5), settings, locale);
-        await interaction.update(payload).catch(() => {});
+        await interaction.update(payload).then(() => {
+          getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 0, discord_close_synced = 1 WHERE id = ?`).run(bossId);
+        }).catch(() => {});
         const msg =
           result.error === 'expired' ? tRpg(locale, 'rpg.boss.expired') : tRpg(locale, 'rpg.boss.defeated');
         await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -650,7 +683,11 @@ export async function handleBossInteraction(interaction: ButtonInteraction): Pro
   const updatedRow = getBossById(bossId, guild.id);
   if (updatedRow) {
     const payload = buildBossMessagePayload(updatedRow, result.topDamagers ?? [], settings, locale);
-    await interaction.update(payload).catch(() => {});
+    await interaction.update(payload).then(() => {
+      if (updatedRow.status !== 'active') {
+        getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 0, discord_close_synced = 1 WHERE id = ?`).run(bossId);
+      }
+    }).catch(() => {});
   }
   await interaction
     .followUp({
