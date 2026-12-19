@@ -974,5 +974,12 @@
   "rpg.mp.inviteDesc": "<@{challengerId}> вызывает <@{opponentId}> сыграть в **{game}**!\n{betLine}\n⏳ Истекает через 15 минут.",
   "rpg.mp.dmDesc": "**{challenger}** ({guild}) вызывает вас сыграть в **{game}**!\n{betLine}",
   "rpg.mp.declinedTitle": "✖️ Вызов отклонён",
-  "rpg.mp.declinedDesc": "<@{userId}> отменил(а) вызов на игру."
+  "rpg.mp.declinedDesc": "<@{userId}> отменил(а) вызов на игру.",
+  "rpg.mp.cancelledTitle": "✖️ Вызов отменён",
+  "rpg.mp.cancelledDesc": "<@{challengerId}> отменил(а) вызов в **{game}**.",
+  "rpg.mp.expiredTitle": "⌛ Вызов истёк",
+  "rpg.mp.expiredDesc": "Вызов в **{game}** от <@{challengerId}> для <@{opponentId}> больше не актуален.",
+  "rpg.mp.acceptedTitle": "✅ Вызов принят",
+  "rpg.mp.acceptedDesc": "<@{opponentId}> принял(а) вызов от <@{challengerId}> в **{game}**! Игра продолжается в веб-версии.",
+  "rpg.mp.statusFooter": "Неактуально"
 }

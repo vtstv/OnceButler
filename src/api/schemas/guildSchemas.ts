@@ -93,6 +93,7 @@ export const guildSettingsPatchSchema = z
     economyQuestEnergyBonus: z.number().int().min(0).max(100).optional(),
     economyCraftPotionShardCost: z.number().int().min(1).max(500).optional(),
     economyDuelDmNotifications: z.boolean().optional(),
+    economyMpDeleteExpired: z.boolean().optional(),
     economyBankCooldownMinutes: z.number().int().min(0).max(1440).optional(),
     economyBankDailyLimit: z.number().int().min(0).max(100).optional(),
     economyBankWithdrawFeePct: z.number().int().min(0).max(50).optional(),

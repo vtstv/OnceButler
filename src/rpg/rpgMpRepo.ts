@@ -68,8 +68,9 @@ function mapRow(r: any): MpGameRow {
   };
 }
 
-export function expireDueMpGames(guildId: string, nowMs = Date.now()): void {
+export function expireDueMpGames(guildId: string, nowMs = Date.now()): MpGameRow[] {
   const db = getDb();
+  const expiredRows: MpGameRow[] = [];
   const tx = db.transaction(() => {
     const expired = db.prepare(`
       SELECT * FROM rpg_mp_games
@@ -90,9 +91,21 @@ export function expireDueMpGames(guildId: string, nowMs = Date.now()): void {
           logTransaction(guildId, g.opponentId, 'gamble', g.betCoins, `${g.gameType} #${g.id} expired refund`);
         }
       }
+      expiredRows.push({ ...g, status: 'expired', updatedAt: nowMs });
     }
   });
   tx();
+  return expiredRows;
+}
+
+export function listPendingMpGamesForUser(guildId: string, userId: string, limit = 10): MpGameRow[] {
+  const rows = getDb().prepare(`
+    SELECT * FROM rpg_mp_games
+    WHERE guild_id = ? AND status = 'pending' AND (challenger_id = ? OR opponent_id = ?)
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(guildId, userId, userId, Math.min(20, Math.max(1, limit))) as any[];
+  return rows.map(mapRow);
 }
 
 export function getMpGameById(id: number): MpGameRow | null {
@@ -509,9 +522,120 @@ export async function handleMpDeclineButton(interaction: ButtonInteraction): Pro
     return;
   }
 
+  getDb().prepare(`UPDATE rpg_mp_games SET discord_message_id = NULL WHERE id = ?`).run(gameId);
+  if (settings.economyMpDeleteExpired) {
+    await interaction.message.delete().catch(() => {});
+    await interaction.reply({
+      content: mode === 'cancel'
+        ? tRpg(locale, 'rpg.mp.cancelledTitle')
+        : tRpg(locale, 'rpg.mp.declinedTitle'),
+      ephemeral: true,
+    }).catch(() => {});
+    return;
+  }
+
+  const gameName = tRpg(locale, game.gameType === 'durak' ? 'rpg.mp.durak' : 'rpg.mp.battleship');
   const embed = new EmbedBuilder()
     .setColor(0x6b7280)
-    .setTitle(tRpg(locale, 'rpg.mp.declinedTitle'))
-    .setDescription(tRpg(locale, 'rpg.mp.declinedDesc', { userId: interaction.user.id }));
+    .setTitle(tRpg(locale, mode === 'cancel' ? 'rpg.mp.cancelledTitle' : 'rpg.mp.declinedTitle'))
+    .setDescription(
+      mode === 'cancel'
+        ? tRpg(locale, 'rpg.mp.cancelledDesc', { challengerId: game.challengerId, game: gameName })
+        : tRpg(locale, 'rpg.mp.declinedDesc', { userId: interaction.user.id })
+    )
+    .setFooter({ text: tRpg(locale, 'rpg.mp.statusFooter') });
   await interaction.update({ embeds: [embed], components: [] }).catch(() => {});
+}
+
+export async function syncMpChallengeDiscordMessage(
+  client: Client,
+  game: MpGameRow,
+  settings: GuildSettings,
+  reason: 'expired' | 'declined' | 'cancelled' | 'accepted'
+): Promise<void> {
+  if (!game.discordChannelId || !game.discordMessageId) return;
+
+  const clearRef = () => {
+    getDb().prepare(`UPDATE rpg_mp_games SET discord_message_id = NULL WHERE id = ?`).run(game.id);
+  };
+
+  try {
+    const guild = client.guilds.cache.get(game.guildId);
+    const ch = guild?.channels.cache.get(game.discordChannelId);
+    if (!(ch instanceof TextChannel)) {
+      clearRef();
+      return;
+    }
+    const msg = await ch.messages.fetch(game.discordMessageId).catch(() => null);
+    if (!msg) {
+      clearRef();
+      return;
+    }
+
+    if (settings.economyMpDeleteExpired) {
+      await msg.delete().catch(() => {});
+      clearRef();
+      return;
+    }
+
+    const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
+    const gameName = tRpg(locale, game.gameType === 'durak' ? 'rpg.mp.durak' : 'rpg.mp.battleship');
+    let title = '';
+    let desc = '';
+    let color = 0x6b7280;
+
+    if (reason === 'accepted') {
+      color = 0x10b981;
+      title = tRpg(locale, 'rpg.mp.acceptedTitle');
+      desc = tRpg(locale, 'rpg.mp.acceptedDesc', {
+        challengerId: game.challengerId,
+        opponentId: game.opponentId,
+        game: gameName,
+      });
+    } else if (reason === 'cancelled') {
+      title = tRpg(locale, 'rpg.mp.cancelledTitle');
+      desc = tRpg(locale, 'rpg.mp.cancelledDesc', {
+        challengerId: game.challengerId,
+        game: gameName,
+      });
+    } else if (reason === 'declined') {
+      title = tRpg(locale, 'rpg.mp.declinedTitle');
+      desc = tRpg(locale, 'rpg.mp.declinedDesc', { userId: game.opponentId });
+    } else {
+      title = tRpg(locale, 'rpg.mp.expiredTitle');
+      desc = tRpg(locale, 'rpg.mp.expiredDesc', {
+        challengerId: game.challengerId,
+        opponentId: game.opponentId,
+        game: gameName,
+      });
+    }
+
+    const embed = new EmbedBuilder()
+      .setColor(color)
+      .setTitle(title)
+      .setDescription(desc)
+      .setFooter({ text: tRpg(locale, 'rpg.mp.statusFooter') });
+    await msg.edit({ content: null, embeds: [embed], components: [] }).catch(() => {});
+    clearRef();
+  } catch {
+    // Ignore deleted channel/message errors
+  }
+}
+
+export async function processExpiredMpChallengesTick(client: Client): Promise<void> {
+  const now = Date.now();
+  const db = getDb();
+  const guildRows = db.prepare(`
+    SELECT DISTINCT guild_id FROM rpg_mp_games
+    WHERE status IN ('pending', 'setup', 'active') AND expires_at <= ?
+  `).all(now) as Array<{ guild_id: string }>;
+
+  for (const { guild_id: guildId } of guildRows) {
+    const expired = expireDueMpGames(guildId, now);
+    if (expired.length === 0) continue;
+    const settings = getGuildSettings(guildId);
+    for (const g of expired) {
+      await syncMpChallengeDiscordMessage(client, g, settings, 'expired').catch(() => {});
+    }
+  }
 }

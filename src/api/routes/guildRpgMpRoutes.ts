@@ -13,11 +13,13 @@ import {
   announceMpChallengeInDiscord,
   cancelOrDeclineMpGame,
   createMpChallenge,
+  expireDueMpGames,
   getMpGameById,
   listPlayerMpGames,
   performBattleshipAction,
   performDurakAction,
   sanitizeMpGameForViewer,
+  syncMpChallengeDiscordMessage,
 } from '../../rpg/rpgMpRepo.js';
 import { sendError, sendOk } from '../utils/httpHelpers.js';
 import { SNOWFLAKE_REGEX } from '../utils/validators.js';
@@ -85,7 +87,11 @@ export function registerWebRpgMpRoutes(
   }
 
   app.get(`${base}/casino/mp`, { preHandler: guard }, async (req, reply) => {
-    const { guildId, userId } = getContext(req);
+    const { guildId, userId, settings } = getContext(req);
+    const expired = expireDueMpGames(guildId);
+    for (const eg of expired) {
+      void syncMpChallengeDiscordMessage(client, eg, settings, 'expired').catch(() => {});
+    }
     const games = listPlayerMpGames(guildId, userId, 20).map((g) => enrich(guildId, userId, g));
     return sendOk(reply, { games });
   });
@@ -112,29 +118,32 @@ export function registerWebRpgMpRoutes(
   });
 
   app.post(`${base}/casino/mp/:gameId/accept`, { preHandler: guard }, async (req, reply) => {
-    const { guildId, userId } = getContext(req);
+    const { guildId, userId, settings } = getContext(req);
     const gameId = Number.parseInt((req.params as { gameId: string }).gameId, 10);
     if (!Number.isInteger(gameId) || gameId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid game ID');
     const res = acceptMpChallenge(guildId, gameId, userId);
     if (!res.ok) return sendError(reply, 409, res.code, res.error);
+    void syncMpChallengeDiscordMessage(client, res.game, settings, 'accepted').catch(() => {});
     return sendOk(reply, { game: enrich(guildId, userId, res.game) });
   });
 
   app.post(`${base}/casino/mp/:gameId/decline`, { preHandler: guard }, async (req, reply) => {
-    const { guildId, userId } = getContext(req);
+    const { guildId, userId, settings } = getContext(req);
     const gameId = Number.parseInt((req.params as { gameId: string }).gameId, 10);
     if (!Number.isInteger(gameId) || gameId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid game ID');
     const res = cancelOrDeclineMpGame(guildId, gameId, userId, 'decline');
     if (!res.ok) return sendError(reply, 409, res.code, res.error);
+    void syncMpChallengeDiscordMessage(client, res.game, settings, 'declined').catch(() => {});
     return sendOk(reply, { game: enrich(guildId, userId, res.game) });
   });
 
   app.post(`${base}/casino/mp/:gameId/cancel`, { preHandler: guard }, async (req, reply) => {
-    const { guildId, userId } = getContext(req);
+    const { guildId, userId, settings } = getContext(req);
     const gameId = Number.parseInt((req.params as { gameId: string }).gameId, 10);
     if (!Number.isInteger(gameId) || gameId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid game ID');
     const res = cancelOrDeclineMpGame(guildId, gameId, userId, 'cancel');
     if (!res.ok) return sendError(reply, 409, res.code, res.error);
+    void syncMpChallengeDiscordMessage(client, res.game, settings, 'cancelled').catch(() => {});
     return sendOk(reply, { game: enrich(guildId, userId, res.game) });
   });
 

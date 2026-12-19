@@ -31,6 +31,12 @@ import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
 import { getPlayerDuels } from '../../rpg/rpgDuelService.js';
 import { getRecentRpgEvents } from '../../rpg/rpgFeedRepo.js';
 import { getActiveMarketListings } from '../../rpg/rpgMarketRepo.js';
+import {
+  expireDueMpGames,
+  listPendingMpGamesForUser,
+  sanitizeMpGameForViewer,
+  syncMpChallengeDiscordMessage,
+} from '../../rpg/rpgMpRepo.js';
 import { QUEST_TIMEZONE, ensureDailyQuests, getNextQuestResetAt } from '../../rpg/rpgQuestsService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
 import { requireGuildMember } from '../auth/rbac.js';
@@ -244,6 +250,22 @@ export function registerGuildRpgGameRoutes(
       };
     });
 
+    const expiredMp = expireDueMpGames(guildId);
+    for (const eg of expiredMp) {
+      void syncMpChallengeDiscordMessage(client, eg, settings, 'expired').catch(() => {});
+    }
+    const mpInvites = listPendingMpGamesForUser(guildId, userId, 10).map((g) => {
+      const ch = resolveMemberInfo(guild, g.challengerId, 128);
+      const op = resolveMemberInfo(guild, g.opponentId, 128);
+      return {
+        ...sanitizeMpGameForViewer(g, userId),
+        challengerName: ch.displayName,
+        challengerAvatar: ch.avatarUrl,
+        opponentName: op.displayName,
+        opponentAvatar: op.avatarUrl,
+      };
+    });
+
     const events = getRecentRpgEvents(guildId, 30).map((ev) => ({
       id: ev.id,
       eventType: ev.eventType,
@@ -385,6 +407,7 @@ export function registerGuildRpgGameRoutes(
       recentTx,
       casinoLog,
       duels,
+      mpInvites,
       events,
       catalog: {
         huntTiers: Object.values(HUNT_TIERS).map((t) => ({

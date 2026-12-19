@@ -974,5 +974,12 @@
   "rpg.mp.inviteDesc": "<@{challengerId}> challenges <@{opponentId}> to **{game}**!\n{betLine}\n⏳ Expires in 15 minutes.",
   "rpg.mp.dmDesc": "**{challenger}** ({guild}) challenged you to **{game}**!\n{betLine}",
   "rpg.mp.declinedTitle": "✖️ Challenge Declined",
-  "rpg.mp.declinedDesc": "<@{userId}> ended the game challenge."
+  "rpg.mp.declinedDesc": "<@{userId}> ended the game challenge.",
+  "rpg.mp.cancelledTitle": "✖️ Challenge Cancelled",
+  "rpg.mp.cancelledDesc": "<@{challengerId}> cancelled the **{game}** challenge.",
+  "rpg.mp.expiredTitle": "⌛ Challenge Expired",
+  "rpg.mp.expiredDesc": "The **{game}** challenge from <@{challengerId}> to <@{opponentId}> is no longer active.",
+  "rpg.mp.acceptedTitle": "✅ Challenge Accepted",
+  "rpg.mp.acceptedDesc": "<@{opponentId}> accepted <@{challengerId}>'s **{game}** challenge! The match is underway on the web.",
+  "rpg.mp.statusFooter": "Inactive"
 }

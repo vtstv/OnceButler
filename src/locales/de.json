@@ -974,5 +974,12 @@
   "rpg.mp.inviteDesc": "<@{challengerId}> fordert <@{opponentId}> zu **{game}** heraus!\n{betLine}\n⏳ Läuft in 15 Minuten ab.",
   "rpg.mp.dmDesc": "**{challenger}** ({guild}) fordert dich zu **{game}** heraus!\n{betLine}",
   "rpg.mp.declinedTitle": "✖️ Herausforderung abgelehnt",
-  "rpg.mp.declinedDesc": "<@{userId}> hat die Herausforderung beendet."
+  "rpg.mp.declinedDesc": "<@{userId}> hat die Herausforderung beendet.",
+  "rpg.mp.cancelledTitle": "✖️ Herausforderung abgebrochen",
+  "rpg.mp.cancelledDesc": "<@{challengerId}> hat die **{game}**-Herausforderung abgebrochen.",
+  "rpg.mp.expiredTitle": "⌛ Herausforderung abgelaufen",
+  "rpg.mp.expiredDesc": "Die **{game}**-Herausforderung von <@{challengerId}> an <@{opponentId}> ist nicht mehr aktiv.",
+  "rpg.mp.acceptedTitle": "✅ Herausforderung angenommen",
+  "rpg.mp.acceptedDesc": "<@{opponentId}> hat die **{game}**-Herausforderung von <@{challengerId}> angenommen! Die Partie läuft im Web.",
+  "rpg.mp.statusFooter": "Inaktiv"
 }

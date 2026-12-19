@@ -14,6 +14,7 @@ import { processBirthdaysTick } from '../birthdays/birthdayService.js';
 import { processLfgRemindersTick } from '../lfg/lfgService.js';
 import { processStreamAlertsTick } from '../streams/streamAlertsService.js';
 import { processEconomyRpgTick } from '../rpg/rpgDropsService.js';
+import { processExpiredMpChallengesTick } from '../rpg/rpgMpRepo.js';
 
 let tickInterval: NodeJS.Timeout | null = null;
 let customRolesCounter = 0; // Process custom roles every 5th tick
@@ -78,6 +79,11 @@ export function startTickScheduler(client: Client): void {
       // Stream & feed alerts (service tracks per-guild interval internally)
       await processStreamAlertsTick(client).catch(err => {
         console.error('[STREAM ALERTS] Tick error:', err);
+      });
+
+      // Expire stale multiplayer casino challenges & clean up Discord invites
+      await processExpiredMpChallengesTick(client).catch(err => {
+        console.error('[RPG MP] Expiry tick error:', err);
       });
 
       // Birthdays check & 24h role cleanup every 15th tick (~15 min)
