@@ -3,6 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from '../db.js';
+import { invalidateGuildSettingsCache } from './settingsRepo.js';
 
 export type TicketMode = 'thread' | 'channel';
 export type TicketStatus = 'open' | 'closed';
@@ -54,7 +55,9 @@ export function allocateTicketNumber(guildId: string): number {
     const row = db.prepare(`SELECT ticketsCounter FROM guild_settings WHERE guildId = ?`).get(guildId) as { ticketsCounter: number };
     return row.ticketsCounter;
   });
-  return tx();
+  const ticketNumber = tx();
+  invalidateGuildSettingsCache(guildId);
+  return ticketNumber;
 }
 
 export function createTicketRecord(input: {

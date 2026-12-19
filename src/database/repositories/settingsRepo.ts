@@ -484,8 +484,54 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   birthdaysReminderMessage: null,
 };
 
+export const GUILD_SETTINGS_CACHE_TTL_MS = 45_000;
+const GUILD_SETTINGS_CACHE_MAX_ENTRIES = 500;
+
+interface GuildSettingsCacheEntry {
+  value: GuildSettings;
+  expiresAt: number;
+}
+
+const guildSettingsCache = new Map<string, GuildSettingsCacheEntry>();
+let guildSettingsCacheDbRef: unknown = null;
+
+function cloneGuildSettings(s: GuildSettings): GuildSettings {
+  return {
+    ...s,
+    managerRoles: [...s.managerRoles],
+    ticketsSupportRoleIds: [...s.ticketsSupportRoleIds],
+    steamNewsCategories: [...s.steamNewsCategories],
+  };
+}
+
+function syncGuildSettingsCacheDb(db: unknown): void {
+  if (guildSettingsCacheDbRef !== db) {
+    guildSettingsCache.clear();
+    guildSettingsCacheDbRef = db;
+  }
+}
+
+export function invalidateGuildSettingsCache(guildId?: string): void {
+  if (guildId) {
+    guildSettingsCache.delete(guildId);
+  } else {
+    guildSettingsCache.clear();
+  }
+}
+
 export function getGuildSettings(guildId: string): GuildSettings {
   const db = getDb();
+  syncGuildSettingsCacheDb(db);
+
+  const now = Date.now();
+  const cached = guildSettingsCache.get(guildId);
+  if (cached && now < cached.expiresAt) {
+    return cloneGuildSettings(cached.value);
+  }
+  if (cached) {
+    guildSettingsCache.delete(guildId);
+  }
+
   const row = db.prepare(`
     SELECT language, managerRoles, rolePreset, setupComplete, 
            enableRoleColors, enableChaosRoles, enableAchievements, maxRolesPerUser,
@@ -536,11 +582,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     FROM guild_settings WHERE guildId = ?
   `).get(guildId) as any;
 
-  if (!row) {
-    return { guildId, ...DEFAULT_SETTINGS };
-  }
-
-  return {
+  const settings: GuildSettings = row ? {
     guildId,
     language: row.language,
     managerRoles: row.managerRoles ? JSON.parse(row.managerRoles) : [],
@@ -761,7 +803,18 @@ export function getGuildSettings(guildId: string): GuildSettings {
     birthdaysReminderDaysBefore: row.birthdaysReminderDaysBefore ?? 0,
     birthdaysReminderTitle: row.birthdaysReminderTitle ?? null,
     birthdaysReminderMessage: row.birthdaysReminderMessage ?? null,
-  };
+  } : { guildId, ...DEFAULT_SETTINGS };
+
+  if (guildSettingsCache.size >= GUILD_SETTINGS_CACHE_MAX_ENTRIES) {
+    const oldestKey = guildSettingsCache.keys().next().value;
+    if (oldestKey !== undefined) guildSettingsCache.delete(oldestKey);
+  }
+  guildSettingsCache.set(guildId, {
+    value: cloneGuildSettings(settings),
+    expiresAt: now + GUILD_SETTINGS_CACHE_TTL_MS,
+  });
+
+  return cloneGuildSettings(settings);
 }
 
 export function isSetupComplete(guildId: string): boolean {
@@ -775,10 +828,12 @@ export function completeSetup(guildId: string): void {
     VALUES (?, 'en', '[]', 'en', 1)
     ON CONFLICT(guildId) DO UPDATE SET setupComplete = 1
   `).run(guildId);
+  invalidateGuildSettingsCache(guildId);
 }
 
 export function updateGuildSettings(guildId: string, updates: Partial<Omit<GuildSettings, 'guildId' | 'managerRoles'>>): void {
   const db = getDb();
+  invalidateGuildSettingsCache(guildId);
   const current = getGuildSettings(guildId);
   
   const merged = { ...current, ...updates };
@@ -1268,6 +1323,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.birthdaysReminderTitle,
     merged.birthdaysReminderMessage
   );
+  invalidateGuildSettingsCache(guildId);
 }
 
 export function getGuildLanguage(guildId: string): string {
@@ -1283,6 +1339,7 @@ export function setGuildLanguage(guildId: string, language: string): void {
     VALUES (?, ?, '[]', 'en')
     ON CONFLICT(guildId) DO UPDATE SET language = excluded.language
   `).run(guildId, language);
+  invalidateGuildSettingsCache(guildId);
 }
 
 export function getGuildRolePreset(guildId: string): string {
@@ -1298,6 +1355,7 @@ export function setGuildRolePreset(guildId: string, preset: string): void {
     VALUES (?, 'en', '[]', ?)
     ON CONFLICT(guildId) DO UPDATE SET rolePreset = excluded.rolePreset
   `).run(guildId, preset);
+  invalidateGuildSettingsCache(guildId);
 }
 
 export function getManagerRoles(guildId: string): string[] {
@@ -1317,6 +1375,7 @@ export function addManagerRole(guildId: string, roleId: string): boolean {
     VALUES (?, 'en', ?, 'en')
     ON CONFLICT(guildId) DO UPDATE SET managerRoles = excluded.managerRoles
   `).run(guildId, JSON.stringify(current));
+  invalidateGuildSettingsCache(guildId);
   return true;
 }
 
@@ -1328,6 +1387,7 @@ export function removeManagerRole(guildId: string, roleId: string): boolean {
   
   current.splice(index, 1);
   db.prepare(`UPDATE guild_settings SET managerRoles = ? WHERE guildId = ?`).run(JSON.stringify(current), guildId);
+  invalidateGuildSettingsCache(guildId);
   return true;
 }
 

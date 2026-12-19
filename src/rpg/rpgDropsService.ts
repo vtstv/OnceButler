@@ -13,7 +13,11 @@ import {
   type Client,
 } from 'discord.js';
 import { getGlobalEconomyRpgConfig } from '../database/repositories/botSettingsRepo.js';
-import { awardBankInterestForGuild } from '../database/repositories/economyRepo.js';
+import {
+  awardBankInterestForGuild,
+  DEFAULT_TRANSACTION_RETENTION_DAYS,
+  pruneOldTransactions,
+} from '../database/repositories/economyRepo.js';
 import { getItemDefinition } from '../database/repositories/inventoryRepo.js';
 import { getGuildSettings, updateGuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
@@ -141,6 +145,9 @@ export async function handleDropClaimButton(interaction: ButtonInteraction): Pro
   await interaction.update({ embeds: [claimedEmbed], components: [] }).catch(() => {});
 }
 
+const TRANSACTION_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let lastTransactionPruneAt = 0;
+
 export async function processEconomyRpgTick(client: Client): Promise<void> {
   const globalCfg = getGlobalEconomyRpgConfig();
   const now = Date.now();
@@ -194,7 +201,20 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
   // 4. Expire old market listings safely back to sellers
   expireOldMarketListings();
 
-  // 3. Clean up expired unclaimed drop messages
+  // 5. Periodically prune old economy transaction logs (bounded batch, every 6h)
+  if (now - lastTransactionPruneAt >= TRANSACTION_PRUNE_INTERVAL_MS) {
+    lastTransactionPruneAt = now;
+    try {
+      const pruned = pruneOldTransactions(DEFAULT_TRANSACTION_RETENTION_DAYS);
+      if (pruned > 0) {
+        console.log(`[ECONOMY] Pruned ${pruned} old transactions (>${DEFAULT_TRANSACTION_RETENTION_DAYS}d)`);
+      }
+    } catch (err) {
+      console.error('[ECONOMY] Failed to prune old transactions:', err);
+    }
+  }
+
+  // 6. Clean up expired unclaimed drop messages
   const expired = getExpiredUnclaimedDrops(10);
   for (const drop of expired) {
     markDropExpired(drop.id);

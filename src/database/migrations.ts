@@ -182,6 +182,9 @@ export function runMigrations(): void {
 
     CREATE INDEX IF NOT EXISTS idx_economy_transactions_user
     ON economy_transactions(guild_id, user_id);
+
+    CREATE INDEX IF NOT EXISTS idx_economy_transactions_created_at
+    ON economy_transactions(created_at);
   `);
 
   // Migration: add new columns if they don't exist

@@ -779,6 +779,26 @@ export function getRecentTransactions(
   return (rows as any[]).map(mapRowToTransaction);
 }
 
+export const DEFAULT_TRANSACTION_RETENTION_DAYS = 90;
+
+export function pruneOldTransactions(
+  retentionDays: number = DEFAULT_TRANSACTION_RETENTION_DAYS,
+  batchSize: number = 5000
+): number {
+  const safeDays = Math.max(1, Math.round(retentionDays));
+  const safeBatch = Math.max(1, Math.min(50_000, Math.round(batchSize)));
+  const db = getDb();
+  const result = db.prepare(
+    `DELETE FROM economy_transactions
+     WHERE id IN (
+       SELECT id FROM economy_transactions
+       WHERE created_at < datetime('now', ?)
+       LIMIT ?
+     )`
+  ).run(`-${safeDays} days`, safeBatch);
+  return result.changes;
+}
+
 // ==================== HELPERS ====================
 
 function mapRowToWallet(row: any): UserWallet {
