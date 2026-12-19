@@ -13,6 +13,9 @@ import {
 } from '../database/repositories/economyRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
+import { checkWalletAchievements } from './rpgAchievements.js';
+import { getActiveModifiers } from './rpgClassesPets.js';
+import { incrementQuestProgress } from './rpgQuestsService.js';
 
 export interface DailyResult {
   ok: boolean;
@@ -67,6 +70,7 @@ export function executeDailyClaim(guildId: string, userId: string, settings: Gui
 
   const xpEarned = settings.economyEnableRpg ? 15 + Math.min(35, (nextStreak - 1) * 5) : 0;
   const xpRes = xpEarned > 0 ? addRpgXp(guildId, userId, xpEarned) : { leveledUp: false, level: wallet.rpgLevel };
+  checkWalletAchievements(guildId, userId);
 
   return {
     ok: true,
@@ -106,14 +110,19 @@ export function executeWorkClaim(guildId: string, userId: string, settings: Guil
 
   const minWork = Math.max(1, Math.min(globalCfg.maxWorkReward, settings.economyWorkMin ?? 10));
   const maxWork = Math.max(minWork, Math.min(globalCfg.maxWorkReward, settings.economyWorkMax ?? 50));
-  const amount = randomInt(minWork, maxWork);
+  const mods = settings.economyEnableRpg ? getActiveModifiers(guildId, userId) : { workMult: 1, xpMult: 1 };
+  const amount = Math.round(randomInt(minWork, maxWork) * mods.workMult);
 
   addBalance(guildId, userId, amount);
   updateWallet(guildId, userId, { lastWork: new Date(now).toISOString() });
   logTransaction(guildId, userId, 'work', amount, 'Work income');
 
-  const xpEarned = settings.economyEnableRpg ? 10 : 0;
+  const xpEarned = settings.economyEnableRpg ? Math.round(10 * mods.xpMult) : 0;
   const xpRes = xpEarned > 0 ? addRpgXp(guildId, userId, xpEarned) : { leveledUp: false, level: wallet.rpgLevel };
+  if (settings.economyEnableQuests) {
+    incrementQuestProgress(guildId, userId, 'work', 1, settings);
+  }
+  checkWalletAchievements(guildId, userId);
 
   return {
     ok: true,

@@ -14,6 +14,7 @@ export interface InventoryItem {
   itemId: number;
   quantity: number;
   equipped: boolean;
+  upgradeLevel: number;
   acquiredAt: string;
 }
 
@@ -332,6 +333,14 @@ export function getEquippedItems(guildId: string, userId: string): (InventoryIte
   }));
 }
 
+export function setInventoryUpgradeLevel(guildId: string, userId: string, itemId: number, upgradeLevel: number): void {
+  const db = getDb();
+  db.prepare(`
+    UPDATE user_inventory SET upgrade_level = ?
+    WHERE guild_id = ? AND user_id = ? AND item_id = ?
+  `).run(Math.max(0, Math.round(upgradeLevel)), guildId, userId, itemId);
+}
+
 export function getCombatStats(guildId: string, userId: string): {
   attackBonus: number;
   defenseBonus: number;
@@ -339,11 +348,12 @@ export function getCombatStats(guildId: string, userId: string): {
   critChanceBonus: number;
 } {
   const equipped = getEquippedItems(guildId, userId);
+  const scale = (base: number, lvl: number) => Math.round(base * (1 + Math.max(0, lvl) * 0.15));
   return {
-    attackBonus: equipped.reduce((sum, item) => sum + item.definition.attackBonus, 0),
-    defenseBonus: equipped.reduce((sum, item) => sum + item.definition.defenseBonus, 0),
-    healthBonus: equipped.reduce((sum, item) => sum + item.definition.healthBonus, 0),
-    critChanceBonus: equipped.reduce((sum, item) => sum + item.definition.critChanceBonus, 0),
+    attackBonus: equipped.reduce((sum, item) => sum + scale(item.definition.attackBonus, item.upgradeLevel), 0),
+    defenseBonus: equipped.reduce((sum, item) => sum + scale(item.definition.defenseBonus, item.upgradeLevel), 0),
+    healthBonus: equipped.reduce((sum, item) => sum + scale(item.definition.healthBonus, item.upgradeLevel), 0),
+    critChanceBonus: equipped.reduce((sum, item) => sum + item.definition.critChanceBonus + Math.max(0, item.upgradeLevel), 0),
   };
 }
 
@@ -438,6 +448,7 @@ function mapRowToInventory(row: any): InventoryItem {
     itemId: row.item_id,
     quantity: row.quantity,
     equipped: row.equipped === 1,
+    upgradeLevel: row.upgrade_level ?? 0,
     acquiredAt: row.acquired_at,
   };
 }

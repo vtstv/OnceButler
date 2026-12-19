@@ -21,6 +21,15 @@ export interface UserWallet {
   pveLosses: number;
   duelWins: number;
   duelLosses: number;
+  shards: number;
+  rpgClass: 'none' | 'warrior' | 'rogue' | 'mage' | 'guardian';
+  lastClassChange: number;
+  petKey: 'fox' | 'wolf' | 'owl' | 'cat' | null;
+  petLevel: number;
+  petXp: number;
+  lastRob: number;
+  robWins: number;
+  robLosses: number;
 }
 
 export interface ShopItem {
@@ -48,7 +57,19 @@ export type TransactionType =
   | 'drop'
   | 'interest'
   | 'duel'
-  | 'birthday';
+  | 'birthday'
+  | 'quest'
+  | 'craft'
+  | 'salvage'
+  | 'market'
+  | 'boss'
+  | 'clan'
+  | 'rob'
+  | 'class'
+  | 'pet'
+  | 'achievement'
+  | 'activity'
+  | 'season';
 
 export interface Transaction {
   id: number;
@@ -90,7 +111,9 @@ export function getWallet(guildId: string, userId: string): UserWallet {
   const row = db.prepare(
     `SELECT guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
             daily_streak, last_bank_interest, last_hunt,
-            rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses
+            rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
+            shards, rpg_class, last_class_change, pet_key, pet_level, pet_xp,
+            last_rob, rob_wins, rob_losses
      FROM economy_wallets WHERE guild_id = ? AND user_id = ?`
   ).get(guildId, userId) as any;
 
@@ -112,6 +135,15 @@ export function getWallet(guildId: string, userId: string): UserWallet {
       pveLosses: 0,
       duelWins: 0,
       duelLosses: 0,
+      shards: 0,
+      rpgClass: 'none',
+      lastClassChange: 0,
+      petKey: null,
+      petLevel: 1,
+      petXp: 0,
+      lastRob: 0,
+      robWins: 0,
+      robLosses: 0,
     };
   }
 
@@ -131,8 +163,10 @@ export function updateWallet(
       `INSERT INTO economy_wallets (
          guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
          daily_streak, last_bank_interest, last_hunt,
-         rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
+         shards, rpg_class, last_class_change, pet_key, pet_level, pet_xp,
+         last_rob, rob_wins, rob_losses
+       ) VALUES (${Array(25).fill('?').join(', ')})
        ON CONFLICT(guild_id, user_id) DO UPDATE SET
          balance = excluded.balance,
          bank = excluded.bank,
@@ -147,7 +181,16 @@ export function updateWallet(
          pve_wins = excluded.pve_wins,
          pve_losses = excluded.pve_losses,
          duel_wins = excluded.duel_wins,
-         duel_losses = excluded.duel_losses`
+         duel_losses = excluded.duel_losses,
+         shards = excluded.shards,
+         rpg_class = excluded.rpg_class,
+         last_class_change = excluded.last_class_change,
+         pet_key = excluded.pet_key,
+         pet_level = excluded.pet_level,
+         pet_xp = excluded.pet_xp,
+         last_rob = excluded.last_rob,
+         rob_wins = excluded.rob_wins,
+         rob_losses = excluded.rob_losses`
     ).run(
       guildId,
       userId,
@@ -164,7 +207,16 @@ export function updateWallet(
       Math.max(0, Math.round(merged.pveWins)),
       Math.max(0, Math.round(merged.pveLosses)),
       Math.max(0, Math.round(merged.duelWins)),
-      Math.max(0, Math.round(merged.duelLosses))
+      Math.max(0, Math.round(merged.duelLosses)),
+      Math.max(0, Math.round(merged.shards)),
+      merged.rpgClass ?? 'none',
+      Math.max(0, Math.round(merged.lastClassChange ?? 0)),
+      merged.petKey ?? null,
+      Math.max(1, Math.round(merged.petLevel ?? 1)),
+      Math.max(0, Math.round(merged.petXp ?? 0)),
+      Math.max(0, Math.round(merged.lastRob ?? 0)),
+      Math.max(0, Math.round(merged.robWins ?? 0)),
+      Math.max(0, Math.round(merged.robLosses ?? 0))
     );
   });
   tx();
@@ -206,6 +258,30 @@ export function removeBalance(guildId: string, userId: string, amount: number): 
      WHERE guild_id = ? AND user_id = ? AND balance >= ?`
   ).run(debit, guildId, userId, debit);
   return result.changes > 0;
+}
+
+export function addShards(guildId: string, userId: string, amount: number): number {
+  const delta = Math.round(amount);
+  const db = getDb();
+  const tx = db.transaction(() => {
+    ensureWalletRow(guildId, userId);
+    db.prepare(
+      `UPDATE economy_wallets SET shards = MAX(0, shards + ?) WHERE guild_id = ? AND user_id = ?`
+    ).run(delta, guildId, userId);
+    const row = db.prepare(`SELECT shards FROM economy_wallets WHERE guild_id = ? AND user_id = ?`).get(guildId, userId) as { shards: number };
+    return row.shards;
+  });
+  return tx();
+}
+
+export function removeShards(guildId: string, userId: string, amount: number): boolean {
+  const debit = Math.round(amount);
+  if (debit <= 0) return false;
+  const db = getDb();
+  const res = db.prepare(
+    `UPDATE economy_wallets SET shards = shards - ? WHERE guild_id = ? AND user_id = ? AND shards >= ?`
+  ).run(debit, guildId, userId, debit);
+  return res.changes > 0;
 }
 
 export function setWalletBalances(
@@ -477,7 +553,9 @@ export function searchWallets(guildId: string, query: string = '', limit: number
     ? db.prepare(
         `SELECT guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
                 daily_streak, last_bank_interest, last_hunt,
-                rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses
+                rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
+                shards, rpg_class, last_class_change, pet_key, pet_level, pet_xp,
+                last_rob, rob_wins, rob_losses
          FROM economy_wallets
          WHERE guild_id = ? AND user_id LIKE ?
          ORDER BY (balance + bank) DESC LIMIT ?`
@@ -485,7 +563,9 @@ export function searchWallets(guildId: string, query: string = '', limit: number
     : db.prepare(
         `SELECT guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
                 daily_streak, last_bank_interest, last_hunt,
-                rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses
+                rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
+                shards, rpg_class, last_class_change, pet_key, pet_level, pet_xp,
+                last_rob, rob_wins, rob_losses
          FROM economy_wallets
          WHERE guild_id = ?
          ORDER BY (balance + bank) DESC LIMIT ?`
@@ -719,6 +799,15 @@ function mapRowToWallet(row: any): UserWallet {
     pveLosses: row.pve_losses ?? 0,
     duelWins: row.duel_wins ?? 0,
     duelLosses: row.duel_losses ?? 0,
+    shards: row.shards ?? 0,
+    rpgClass: (['warrior', 'rogue', 'mage', 'guardian'].includes(row.rpg_class) ? row.rpg_class : 'none'),
+    lastClassChange: row.last_class_change ?? 0,
+    petKey: (['fox', 'wolf', 'owl', 'cat'].includes(row.pet_key) ? row.pet_key : null),
+    petLevel: Math.max(1, row.pet_level ?? 1),
+    petXp: row.pet_xp ?? 0,
+    lastRob: row.last_rob ?? 0,
+    robWins: row.rob_wins ?? 0,
+    robLosses: row.rob_losses ?? 0,
   };
 }
 

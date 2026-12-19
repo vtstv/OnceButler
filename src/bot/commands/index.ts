@@ -69,6 +69,41 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
       case 'duel':
         await handleDuel(interaction);
         break;
+      case 'rob': {
+        const { executeRobbery } = await import('../../rpg/rpgRobService.js');
+        const { getGuildSettings } = await import('../../database/repositories/settingsRepo.js');
+        const { formatRelativeTimestamp, getCurrencyEmoji, pickText, resolveEconomyLocale } = await import('../../rpg/rpgFormat.js');
+        if (!interaction.guild) {
+          await interaction.reply({ content: 'Server only.', flags: MessageFlags.Ephemeral });
+          break;
+        }
+        const settings = getGuildSettings(interaction.guild.id);
+        const locale = resolveEconomyLocale(settings, interaction.guild.preferredLocale);
+        const emoji = getCurrencyEmoji(settings);
+        const target = interaction.options.getUser('target', true);
+        if (target.bot) {
+          await interaction.reply({ content: '❌ Cannot rob bots.', flags: MessageFlags.Ephemeral });
+          break;
+        }
+        const res = executeRobbery(interaction.guild.id, interaction.user.id, target.id, settings);
+        if (!res.ok) {
+          const msg = res.error === 'cooldown'
+            ? `⏳ ${pickText(locale, { en: 'Cooldown!', ru: 'Перезарядка!', de: 'Abklingzeit!' })} ${formatRelativeTimestamp(res.nextRobAtMs!)}`
+            : res.error === 'disabled'
+              ? pickText(locale, { en: '❌ Robbery is disabled.', ru: '❌ Ограбления отключены.', de: '❌ Raub deaktiviert.' })
+              : res.error === 'target_poor'
+                ? pickText(locale, { en: '❌ Target does not carry enough cash.', ru: '❌ У цели слишком мало наличных.', de: '❌ Ziel hat zu wenig Bargeld.' })
+                : '❌ Invalid target.';
+          await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
+          break;
+        }
+        await interaction.reply({
+          content: res.succeeded
+            ? pickText(locale, { en: `🦹 You stole **${res.amount?.toLocaleString()}** ${emoji} from <@${target.id}>!`, ru: `🦹 Вы украли **${res.amount?.toLocaleString()}** ${emoji} у <@${target.id}>!`, de: `🦹 Du hast **${res.amount?.toLocaleString()}** ${emoji} von <@${target.id}> gestohlen!` })
+            : pickText(locale, { en: `🚨 Caught! You paid a **${res.amount?.toLocaleString()}** ${emoji} fine to <@${target.id}>.`, ru: `🚨 Поймали! Штраф **${res.amount?.toLocaleString()}** ${emoji} передан <@${target.id}>.`, de: `🚨 Erwischt! Strafe **${res.amount?.toLocaleString()}** ${emoji} an <@${target.id}>.` }),
+        });
+        break;
+      }
       case 'giveaway':
         await handleGiveaway(interaction);
         break;

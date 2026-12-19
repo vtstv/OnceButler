@@ -136,7 +136,26 @@ export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
       .setStyle(ButtonStyle.Secondary)
   );
 
-  return { embeds: [embed], components: [row1, row2] };
+  const components: ActionRowBuilder<ButtonBuilder>[] = [row1, row2];
+  if (settings.economyEnableRpg) {
+    const row3 = new ActionRowBuilder<ButtonBuilder>();
+    if (settings.economyEnableQuests) {
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:quests').setLabel(pickText(locale, { en: 'Quests', ru: 'Квесты', de: 'Quests' })).setEmoji('📋').setStyle(ButtonStyle.Success));
+    }
+    if (settings.economyEnableCrafting) {
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:craft').setLabel(pickText(locale, { en: 'Forge', ru: 'Кузня', de: 'Schmiede' })).setEmoji('⚒️').setStyle(ButtonStyle.Secondary));
+    }
+    if (settings.economyEnableMarket) {
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:market').setLabel(pickText(locale, { en: 'Market', ru: 'Рынок', de: 'Markt' })).setEmoji('🛒').setStyle(ButtonStyle.Secondary));
+    }
+    if (settings.economyEnableClans) {
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:clans').setLabel(pickText(locale, { en: 'Clans', ru: 'Кланы', de: 'Clans' })).setEmoji('🏰').setStyle(ButtonStyle.Secondary));
+    }
+    row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:hero').setLabel(pickText(locale, { en: 'Hero', ru: 'Герой', de: 'Held' })).setEmoji('🎭').setStyle(ButtonStyle.Primary));
+    components.push(row3);
+  }
+
+  return { embeds: [embed], components };
 }
 
 export async function publishRpgHub(
@@ -201,7 +220,12 @@ export function buildWalletView(guild: Guild, userId: string, username: string, 
       },
       {
         name: pickText(locale, { en: 'Record', ru: 'Статистика боёв', de: 'Bilanz' }),
-        value: `PvE: ${wallet.pveWins}W / ${wallet.pveLosses}L • Duel: ${wallet.duelWins}W / ${wallet.duelLosses}L`,
+        value: `PvE: ${wallet.pveWins}W / ${wallet.pveLosses}L • Duel: ${wallet.duelWins}W / ${wallet.duelLosses}L • ✨ ${wallet.shards} shards`,
+        inline: false,
+      },
+      {
+        name: pickText(locale, { en: 'Hero', ru: 'Герой', de: 'Held' }),
+        value: `🎭 ${wallet.rpgClass} • 🐾 ${wallet.petKey ? `${wallet.petKey} Lv.${wallet.petLevel}` : '—'} • Rob: ${wallet.robWins}W/${wallet.robLosses}L`,
         inline: false,
       }
     );
@@ -269,8 +293,17 @@ export function buildHuntMenuView(guild: Guild, userId: string, settings: GuildS
     new ButtonBuilder().setCustomId('rpg_hub:hunt_go:hard').setLabel(HUNT_TIERS.hard.label[locale]).setEmoji('🔴').setStyle(ButtonStyle.Danger),
     new ButtonBuilder().setCustomId('rpg_hub:hunt_go:boss').setLabel(HUNT_TIERS.boss.label[locale]).setEmoji('👑').setStyle(ButtonStyle.Danger)
   );
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [row];
+  if (settings.economyEnableEncounters) {
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:stealth').setLabel(pickText(locale, { en: 'Stealth (Normal)', ru: 'Скрытность (Средне)', de: 'Schleichen (Normal)' })).setEmoji('🥷').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:scout').setLabel(pickText(locale, { en: 'Scout Ruins', ru: 'Обыскать руины', de: 'Ruinen erkunden' })).setEmoji('🧭').setStyle(ButtonStyle.Success)
+      )
+    );
+  }
 
-  return { embeds: [embed], components: [row] };
+  return { embeds: [embed], components: rows };
 }
 
 export function buildShopMenuView(guild: Guild, userId: string, settings: GuildSettings, tab: 'roles' | 'gear' = 'roles') {

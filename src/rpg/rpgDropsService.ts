@@ -25,6 +25,8 @@ import {
   markDropExpired,
 } from './rpgDropsRepo.js';
 import { getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
+import { getActiveBoss, spawnRaidBoss } from './rpgBossService.js';
+import { expireOldMarketListings } from './rpgMarketRepo.js';
 
 export async function spawnChestDrop(
   client: Client,
@@ -171,7 +173,26 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
         });
       }
     }
+
+    // 3. Scheduled server Raid Boss
+    if (
+      globalCfg.allowPveGlobal &&
+      settings.economyEnableBoss &&
+      (settings.economyBossChannelId || settings.economyHubChannelId) &&
+      !getActiveBoss(guild.id)
+    ) {
+      const bossIntervalMs = Math.max(1, settings.economyBossIntervalHours ?? 24) * 60 * 60 * 1000;
+      const lastBossAt = settings.economyLastBossAt ?? 0;
+      if (now - lastBossAt >= bossIntervalMs) {
+        await spawnRaidBoss(client, guild.id, settings.economyBossChannelId).catch(err => {
+          console.error(`[RPG BOSS] Failed in ${guild.name}:`, err);
+        });
+      }
+    }
   }
+
+  // 4. Expire old market listings safely back to sellers
+  expireOldMarketListings();
 
   // 3. Clean up expired unclaimed drop messages
   const expired = getExpiredUnclaimedDrops(10);

@@ -139,6 +139,11 @@ export const commands = [
     .addUserOption(opt => opt.setName('opponent').setDescription('User to challenge').setRequired(true))
     .addIntegerOption(opt => opt.setName('bet').setDescription('Optional coin wager').setMinValue(1)),
 
+  new SlashCommandBuilder()
+    .setName('rob')
+    .setDescription('Attempt to rob coins from a member (cash only, bank is safe)')
+    .addUserOption(opt => opt.setName('target').setDescription('Member to rob').setRequired(true)),
+
   // Giveaway commands
   new SlashCommandBuilder()
     .setName('giveaway')

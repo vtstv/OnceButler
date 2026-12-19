@@ -1065,4 +1065,174 @@ export function runMigrations(): void {
     CREATE INDEX IF NOT EXISTS idx_rpg_drops_message ON rpg_drops(message_id);
     CREATE INDEX IF NOT EXISTS idx_rpg_drops_expires ON rpg_drops(expires_at);
   `);
+
+  // ==================== EXPANDED RPG SYSTEMS (v2) ====================
+  const rpgWalletV2Cols = [
+    'ALTER TABLE economy_wallets ADD COLUMN shards INTEGER DEFAULT 0',
+    "ALTER TABLE economy_wallets ADD COLUMN rpg_class TEXT DEFAULT 'none'",
+    'ALTER TABLE economy_wallets ADD COLUMN last_class_change INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN pet_key TEXT DEFAULT NULL',
+    'ALTER TABLE economy_wallets ADD COLUMN pet_level INTEGER DEFAULT 1',
+    'ALTER TABLE economy_wallets ADD COLUMN pet_xp INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN last_rob INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN rob_wins INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN rob_losses INTEGER DEFAULT 0',
+  ];
+  for (const sql of rpgWalletV2Cols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  try {
+    db.exec('ALTER TABLE user_inventory ADD COLUMN upgrade_level INTEGER DEFAULT 0');
+  } catch (e: any) {
+    if (!e.message.includes('duplicate column')) throw e;
+  }
+
+  const rpgGuildV2Cols = [
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableQuests INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyQuestRewardMult REAL DEFAULT 1.0',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableCrafting INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyUpgradeMaxLevel INTEGER DEFAULT 5',
+    'ALTER TABLE guild_settings ADD COLUMN economyUpgradeSuccessRate INTEGER DEFAULT 75',
+    'ALTER TABLE guild_settings ADD COLUMN economyUpgradeBaseCost INTEGER DEFAULT 75',
+    'ALTER TABLE guild_settings ADD COLUMN economySalvageCoinPct INTEGER DEFAULT 35',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableMarket INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyMarketMaxListings INTEGER DEFAULT 5',
+    'ALTER TABLE guild_settings ADD COLUMN economyMarketTtlHours INTEGER DEFAULT 72',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableBoss INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossIntervalHours INTEGER DEFAULT 24',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossBaseHp INTEGER DEFAULT 1200',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossRewardPool INTEGER DEFAULT 1500',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossHitCooldownSec INTEGER DEFAULT 30',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossEnergyCost INTEGER DEFAULT 10',
+    'ALTER TABLE guild_settings ADD COLUMN economyLastBossAt INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableClans INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyClanCreateCost INTEGER DEFAULT 1000',
+    'ALTER TABLE guild_settings ADD COLUMN economyClanMaxMembers INTEGER DEFAULT 20',
+    'ALTER TABLE guild_settings ADD COLUMN economyClanMaxLevel INTEGER DEFAULT 5',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableClasses INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyClassSwitchCost INTEGER DEFAULT 200',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnablePets INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyPetUnlockCost INTEGER DEFAULT 500',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableRob INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyRobSuccessChance INTEGER DEFAULT 40',
+    'ALTER TABLE guild_settings ADD COLUMN economyRobMaxStealPct INTEGER DEFAULT 20',
+    'ALTER TABLE guild_settings ADD COLUMN economyRobFinePct INTEGER DEFAULT 15',
+    'ALTER TABLE guild_settings ADD COLUMN economyRobCooldownMinutes INTEGER DEFAULT 60',
+    'ALTER TABLE guild_settings ADD COLUMN economyRobMinTargetCash INTEGER DEFAULT 100',
+    'ALTER TABLE guild_settings ADD COLUMN economyCoinsPerMessage INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyMessageCooldownSec INTEGER DEFAULT 60',
+    'ALTER TABLE guild_settings ADD COLUMN economyCoinsPerVoiceMin INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economySeasonNumber INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economySeasonRole1Id TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economySeasonRole2Id TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economySeasonRole3Id TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableEncounters INTEGER DEFAULT 1',
+  ];
+  for (const sql of rpgGuildV2Cols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rpg_daily_quests (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      quest_date TEXT NOT NULL,
+      quest_key TEXT NOT NULL,
+      target INTEGER NOT NULL,
+      progress INTEGER DEFAULT 0,
+      reward_coins INTEGER NOT NULL,
+      reward_xp INTEGER NOT NULL,
+      claimed INTEGER DEFAULT 0,
+      PRIMARY KEY (guild_id, user_id, quest_date, quest_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS rpg_market_listings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      seller_id TEXT NOT NULL,
+      item_id INTEGER NOT NULL,
+      upgrade_level INTEGER DEFAULT 0,
+      price INTEGER NOT NULL,
+      status TEXT DEFAULT 'active',
+      buyer_id TEXT DEFAULT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_market_guild ON rpg_market_listings(guild_id, status);
+
+    CREATE TABLE IF NOT EXISTS rpg_raid_bosses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      max_hp INTEGER NOT NULL,
+      current_hp INTEGER NOT NULL,
+      reward_pool INTEGER NOT NULL,
+      status TEXT DEFAULT 'active',
+      spawned_at INTEGER NOT NULL,
+      ends_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_boss_guild ON rpg_raid_bosses(guild_id, status);
+
+    CREATE TABLE IF NOT EXISTS rpg_raid_damage (
+      boss_id INTEGER NOT NULL,
+      user_id TEXT NOT NULL,
+      damage INTEGER DEFAULT 0,
+      hits INTEGER DEFAULT 0,
+      last_hit_at INTEGER DEFAULT 0,
+      PRIMARY KEY (boss_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS rpg_clans (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL COLLATE NOCASE,
+      owner_id TEXT NOT NULL,
+      treasury INTEGER DEFAULT 0,
+      level INTEGER DEFAULT 1,
+      hunt_bonus_pct INTEGER DEFAULT 5,
+      created_at INTEGER NOT NULL,
+      UNIQUE(guild_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS rpg_clan_members (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      clan_id INTEGER NOT NULL,
+      role TEXT DEFAULT 'member',
+      donated INTEGER DEFAULT 0,
+      joined_at INTEGER NOT NULL,
+      PRIMARY KEY (guild_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_clan_members_clan ON rpg_clan_members(clan_id);
+
+    CREATE TABLE IF NOT EXISTS rpg_user_achievements (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      achievement_id TEXT NOT NULL,
+      unlocked_at INTEGER NOT NULL,
+      PRIMARY KEY (guild_id, user_id, achievement_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS rpg_seasons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      season_number INTEGER NOT NULL,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER NOT NULL,
+      winners_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_seasons_guild ON rpg_seasons(guild_id);
+  `);
 }

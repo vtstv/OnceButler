@@ -28,8 +28,9 @@ import { doUse } from '../bot/commands/inventory/actions.js';
 import { buildCasinoComponents, buildCasinoMenu } from '../bot/commands/casino/menuBuilder.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { executeDailyClaim, executeWorkClaim } from './rpgActions.js';
-import { buildHuntDescription, executeHunt, type HuntDifficulty } from './rpgCombat.js';
+import { buildHuntDescription, executeHunt, type HuntDifficulty, type HuntEncounterMode } from './rpgCombat.js';
 import { handleDropClaimButton } from './rpgDropsService.js';
+import { handleRpgV2Interaction } from './rpgInteractionsV2.js';
 import { formatRelativeTimestamp, getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
 import {
   buildHuntMenuView,
@@ -63,6 +64,10 @@ export async function handleRpgInteraction(
       }),
       flags: MessageFlags.Ephemeral,
     }).catch(() => {});
+    return;
+  }
+
+  if (await handleRpgV2Interaction(interaction)) {
     return;
   }
 
@@ -140,8 +145,10 @@ export async function handleRpgInteraction(
     }
 
     if (id.startsWith('rpg_hub:hunt_go:')) {
-      const diff = id.split(':')[2] as HuntDifficulty;
-      const outcome = executeHunt(guild.id, interaction.user.id, diff, settings, locale);
+      const parts = id.split(':');
+      const diff = parts[2] as HuntDifficulty;
+      const enc = (parts[3] as HuntEncounterMode | undefined) ?? 'attack';
+      const outcome = executeHunt(guild.id, interaction.user.id, diff, settings, locale, enc);
       if (!outcome.ok) {
         const msg =
           outcome.error === 'cooldown'

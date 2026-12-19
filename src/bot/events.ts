@@ -20,6 +20,7 @@ import { handleTicketInteraction } from './commands/tickets.js';
 import { handleLfgButton } from './commands/lfg.js';
 import { handleBirthdayInteraction } from './commands/birthdays.js';
 import { handleRpgInteraction } from '../rpg/rpgInteractionHandler.js';
+import { handleEconomyMessageActivity } from '../rpg/rpgActivityService.js';
 import { handleProfileModalSubmit } from './commands/profile.js';
 import { updateGuildSettings, getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { handleAdminDM } from './adminCommands.js';
@@ -76,6 +77,7 @@ export function registerEvents(client: Client): void {
     boostActivityOnMessage(message.guild.id, message.author.id, 2.0);
     
     await handleMessageXp(message);
+    handleEconomyMessageActivity(message.guild.id, message.author.id);
     await handleAIReplyMessage(message);
   });
 
@@ -146,7 +148,7 @@ export function registerEvents(client: Client): void {
     }
 
     if (interaction.isModalSubmit()) {
-      if (interaction.customId === 'rpg_bank_modal') {
+      if (interaction.customId.startsWith('rpg_')) {
         await handleRpgInteraction(interaction);
         return;
       }

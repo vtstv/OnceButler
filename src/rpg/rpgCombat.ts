@@ -20,9 +20,14 @@ import { getMemberStats, upsertMemberStats } from '../database/repositories/memb
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import type { Locale } from '../utils/i18n.js';
 import { randomInt } from '../utils/random.js';
+import { checkWalletAchievements } from './rpgAchievements.js';
+import { getUserClanHuntBonusPct } from './rpgClansRepo.js';
+import { getActiveModifiers } from './rpgClassesPets.js';
 import { pickText } from './rpgFormat.js';
+import { incrementQuestProgress } from './rpgQuestsService.js';
 
 export type HuntDifficulty = 'easy' | 'normal' | 'hard' | 'boss';
+export type HuntEncounterMode = 'attack' | 'stealth' | 'scout';
 
 interface DifficultySpec {
   key: HuntDifficulty;
@@ -129,7 +134,8 @@ export function executeHunt(
   userId: string,
   difficulty: HuntDifficulty,
   settings: GuildSettings,
-  locale: Locale
+  locale: Locale,
+  encounter: HuntEncounterMode = 'attack'
 ): HuntOutcome {
   const globalCfg = getGlobalEconomyRpgConfig();
   if (!settings.enableEconomy || !settings.economyEnableRpg || !settings.economyEnablePve || !globalCfg.allowPveGlobal) {
@@ -147,7 +153,8 @@ export function executeHunt(
 
   const tier = HUNT_TIERS[difficulty] ?? HUNT_TIERS.normal;
   const baseEnergyCost = Math.max(1, settings.economyHuntEnergyCost ?? 15);
-  const energyCost = Math.max(1, Math.round(baseEnergyCost * tier.energyMult));
+  const modeEnergyMult = encounter === 'scout' ? 0.6 : encounter === 'stealth' ? 0.85 : 1;
+  const energyCost = Math.max(1, Math.round(baseEnergyCost * tier.energyMult * modeEnergyMult));
   const memberStats = getMemberStats(guildId, userId);
 
   if (memberStats.energy < energyCost) {
@@ -155,13 +162,22 @@ export function executeHunt(
   }
 
   const combat = getCombatStats(guildId, userId);
+  const mods = getActiveModifiers(guildId, userId);
+  const clanBonusPct = settings.economyEnableClans ? getUserClanHuntBonusPct(guildId, userId) : 0;
   const levelBonus = (wallet.rpgLevel - 1) * 6;
-  const basePower = 30 + levelBonus + combat.attackBonus * 1.4 + combat.defenseBonus * 0.9 + combat.healthBonus * 0.5;
-  const crit = randomInt(1, 100) <= Math.min(80, 5 + combat.critChanceBonus);
+  const atk = combat.attackBonus * 1.4 * mods.atkMult;
+  const def = combat.defenseBonus * 0.9 * mods.defMult;
+  const hp = combat.healthBonus * 0.5 * mods.hpMult;
+  const basePower = 30 + levelBonus + atk + def + hp;
+  const critBonus = (encounter === 'stealth' ? 15 : 0) + mods.critBonus;
+  const crit = randomInt(1, 100) <= Math.min(85, 5 + combat.critChanceBonus + critBonus);
   const playerPower = Math.round((basePower + randomInt(0, 28)) * (crit ? 1.45 : 1));
-  const enemyPower = Math.round(tier.enemyPower + randomInt(-10, 18));
+  const enemyPowerMult = encounter === 'stealth' ? 0.88 : encounter === 'scout' ? 0.78 : 1;
+  const enemyPower = Math.round((tier.enemyPower + randomInt(-10, 18)) * enemyPowerMult);
 
-  const won = playerPower >= enemyPower;
+  // Scout mode can occasionally find treasure directly without heavy combat
+  const scoutLucky = encounter === 'scout' && randomInt(1, 100) <= 35;
+  const won = scoutLucky || playerPower >= enemyPower;
   memberStats.energy = Math.max(0, memberStats.energy - energyCost);
   if (won) {
     memberStats.mood = Math.min(100, memberStats.mood + randomInt(2, 6));
@@ -175,20 +191,24 @@ export function executeHunt(
   const enemyName = enemies[randomInt(0, enemies.length - 1)];
 
   let coinsEarned = 0;
-  let xpEarned = Math.round(tier.xpReward * (won ? 1 : 0.25));
+  let xpEarned = Math.round(tier.xpReward * mods.xpMult * (won ? 1 : 0.25));
   let lootItem: ItemDefinition | null = null;
 
   if (won) {
     const minReward = Math.max(1, settings.economyHuntRewardMin ?? 20);
     const maxReward = Math.max(minReward, settings.economyHuntRewardMax ?? 80);
     const baseReward = randomInt(minReward, maxReward);
-    coinsEarned = Math.round(baseReward * tier.rewardMult * (crit ? 1.15 : 1));
+    const modeRewardMult = encounter === 'stealth' ? 0.9 : encounter === 'scout' ? 0.8 : 1;
+    coinsEarned = Math.round(baseReward * tier.rewardMult * modeRewardMult * (1 + clanBonusPct / 100) * (crit ? 1.15 : 1));
     coinsEarned = Math.min(globalCfg.maxWorkReward * 4, Math.max(1, coinsEarned));
 
     addBalance(guildId, userId, coinsEarned);
-    logTransaction(guildId, userId, 'hunt', coinsEarned, `Defeated ${enemyName} (${tier.key})`);
+    logTransaction(guildId, userId, 'hunt', coinsEarned, `Defeated ${enemyName} (${tier.key}/${encounter})`);
 
-    const dropChance = Math.min(100, Math.max(0, (settings.economyHuntItemChance ?? 20) + tier.lootBonus));
+    const dropChance = Math.min(
+      100,
+      Math.max(0, (settings.economyHuntItemChance ?? 20) + tier.lootBonus + mods.lootBonus + (encounter === 'scout' ? 15 : 0))
+    );
     if (randomInt(1, 100) <= dropChance) {
       lootItem = pickRandomLootItem(guildId, difficulty);
       if (lootItem) {
@@ -198,6 +218,10 @@ export function executeHunt(
   }
 
   const xpResult = addRpgXp(guildId, userId, xpEarned);
+  if (settings.economyEnableQuests) {
+    incrementQuestProgress(guildId, userId, 'hunt', 1, settings);
+  }
+  checkWalletAchievements(guildId, userId);
 
   return {
     ok: true,

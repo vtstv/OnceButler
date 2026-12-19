@@ -14,6 +14,7 @@ import { registerAdminRoutes } from './routes/adminRoutes.js';
 import { registerAdminEconomyRoutes } from './routes/adminEconomyRoutes.js';
 import { registerGuildCommunityRoutes } from './routes/guildCommunityRoutes.js';
 import { registerGuildEconomyRoutes } from './routes/guildEconomyRoutes.js';
+import { registerGuildRpgV2Routes } from './routes/guildRpgV2Routes.js';
 import { registerGuildMetaRoutes } from './routes/guildMetaRoutes.js';
 import { registerGuildModulesRoutes } from './routes/guildModulesRoutes.js';
 import { registerGuildExtendedModulesRoutes } from './routes/guildExtendedModulesRoutes.js';
@@ -114,6 +115,7 @@ export async function createControlApiServer(
   registerGuildModulesRoutes(app, client, botAdminIds);
   registerGuildCommunityRoutes(app, client, botAdminIds);
   registerGuildEconomyRoutes(app, client, botAdminIds);
+  registerGuildRpgV2Routes(app, client, botAdminIds);
   registerGuildExtendedModulesRoutes(app, client, botAdminIds);
   registerGuildTwitchDropsRoutes(app, client, botAdminIds);
   registerGuildAiRoutes(app, client, botAdminIds);

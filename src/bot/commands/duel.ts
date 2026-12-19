@@ -18,6 +18,7 @@ import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettin
 import { addRpgXp, getWallet, recordDuelOutcome } from '../../database/repositories/economyRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { getCurrencyEmoji, pickText, resolveEconomyLocale } from '../../rpg/rpgFormat.js';
+import { incrementQuestProgress } from '../../rpg/rpgQuestsService.js';
 import { t, type Locale } from '../../utils/i18n.js';
 import { randomInt } from '../../utils/random.js';
 
@@ -208,6 +209,10 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
     if (settings.enableEconomy && settings.economyEnableRpg) {
       addRpgXp(guildId, result.winnerId, 30);
       addRpgXp(guildId, result.loserId, 10);
+      if (settings.economyEnableQuests) {
+        incrementQuestProgress(guildId, challenger.id, 'duel', 1, settings);
+        incrementQuestProgress(guildId, opponent.id, 'duel', 1, settings);
+      }
     }
     
     // Set cooldown for both

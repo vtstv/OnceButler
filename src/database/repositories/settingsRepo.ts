@@ -75,6 +75,46 @@ export interface GuildSettings {
   economyHubTitle: string | null;
   economyHubDescription: string | null;
   economyHubColor: string | null;
+  economyEnableQuests: boolean;
+  economyQuestRewardMult: number;
+  economyEnableCrafting: boolean;
+  economyUpgradeMaxLevel: number;
+  economyUpgradeSuccessRate: number;
+  economyUpgradeBaseCost: number;
+  economySalvageCoinPct: number;
+  economyEnableMarket: boolean;
+  economyMarketMaxListings: number;
+  economyMarketTtlHours: number;
+  economyEnableBoss: boolean;
+  economyBossChannelId: string | null;
+  economyBossIntervalHours: number;
+  economyBossBaseHp: number;
+  economyBossRewardPool: number;
+  economyBossHitCooldownSec: number;
+  economyBossEnergyCost: number;
+  economyLastBossAt: number;
+  economyEnableClans: boolean;
+  economyClanCreateCost: number;
+  economyClanMaxMembers: number;
+  economyClanMaxLevel: number;
+  economyEnableClasses: boolean;
+  economyClassSwitchCost: number;
+  economyEnablePets: boolean;
+  economyPetUnlockCost: number;
+  economyEnableRob: boolean;
+  economyRobSuccessChance: number;
+  economyRobMaxStealPct: number;
+  economyRobFinePct: number;
+  economyRobCooldownMinutes: number;
+  economyRobMinTargetCash: number;
+  economyCoinsPerMessage: number;
+  economyMessageCooldownSec: number;
+  economyCoinsPerVoiceMin: number;
+  economySeasonNumber: number;
+  economySeasonRole1Id: string | null;
+  economySeasonRole2Id: string | null;
+  economySeasonRole3Id: string | null;
+  economyEnableEncounters: boolean;
   // Giveaways module
   enableGiveaways: boolean;
   giveawayMinDuration: number;
@@ -272,6 +312,46 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyHubTitle: null,
   economyHubDescription: null,
   economyHubColor: null,
+  economyEnableQuests: true,
+  economyQuestRewardMult: 1.0,
+  economyEnableCrafting: true,
+  economyUpgradeMaxLevel: 5,
+  economyUpgradeSuccessRate: 75,
+  economyUpgradeBaseCost: 75,
+  economySalvageCoinPct: 35,
+  economyEnableMarket: true,
+  economyMarketMaxListings: 5,
+  economyMarketTtlHours: 72,
+  economyEnableBoss: true,
+  economyBossChannelId: null,
+  economyBossIntervalHours: 24,
+  economyBossBaseHp: 1200,
+  economyBossRewardPool: 1500,
+  economyBossHitCooldownSec: 30,
+  economyBossEnergyCost: 10,
+  economyLastBossAt: 0,
+  economyEnableClans: true,
+  economyClanCreateCost: 1000,
+  economyClanMaxMembers: 20,
+  economyClanMaxLevel: 5,
+  economyEnableClasses: true,
+  economyClassSwitchCost: 200,
+  economyEnablePets: true,
+  economyPetUnlockCost: 500,
+  economyEnableRob: true,
+  economyRobSuccessChance: 40,
+  economyRobMaxStealPct: 20,
+  economyRobFinePct: 15,
+  economyRobCooldownMinutes: 60,
+  economyRobMinTargetCash: 100,
+  economyCoinsPerMessage: 0,
+  economyMessageCooldownSec: 60,
+  economyCoinsPerVoiceMin: 0,
+  economySeasonNumber: 1,
+  economySeasonRole1Id: null,
+  economySeasonRole2Id: null,
+  economySeasonRole3Id: null,
+  economyEnableEncounters: true,
   // Giveaways module
   enableGiveaways: true,
   giveawayMinDuration: 1,
@@ -421,6 +501,14 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyHuntCooldownMinutes, economyHuntEnergyCost, economyHuntRewardMin, economyHuntRewardMax, economyHuntItemChance,
            economyDuelMaxBet, economyBankInterestIntervalHours, economyLastDropAt,
            economyHubTitle, economyHubDescription, economyHubColor,
+           economyEnableQuests, economyQuestRewardMult, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
+           economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
+           economyEnableBoss, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+           economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
+           economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
+           economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
+           economyCoinsPerMessage, economyMessageCooldownSec, economyCoinsPerVoiceMin,
+           economySeasonNumber, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
            enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
            enableReactionRoles, reactionRolesChannelId,
            enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -515,6 +603,46 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyHubTitle: row.economyHubTitle ?? null,
     economyHubDescription: row.economyHubDescription ?? null,
     economyHubColor: row.economyHubColor ?? null,
+    economyEnableQuests: row.economyEnableQuests !== 0,
+    economyQuestRewardMult: row.economyQuestRewardMult ?? 1.0,
+    economyEnableCrafting: row.economyEnableCrafting !== 0,
+    economyUpgradeMaxLevel: row.economyUpgradeMaxLevel ?? 5,
+    economyUpgradeSuccessRate: row.economyUpgradeSuccessRate ?? 75,
+    economyUpgradeBaseCost: row.economyUpgradeBaseCost ?? 75,
+    economySalvageCoinPct: row.economySalvageCoinPct ?? 35,
+    economyEnableMarket: row.economyEnableMarket !== 0,
+    economyMarketMaxListings: row.economyMarketMaxListings ?? 5,
+    economyMarketTtlHours: row.economyMarketTtlHours ?? 72,
+    economyEnableBoss: row.economyEnableBoss !== 0,
+    economyBossChannelId: row.economyBossChannelId ?? null,
+    economyBossIntervalHours: row.economyBossIntervalHours ?? 24,
+    economyBossBaseHp: row.economyBossBaseHp ?? 1200,
+    economyBossRewardPool: row.economyBossRewardPool ?? 1500,
+    economyBossHitCooldownSec: row.economyBossHitCooldownSec ?? 30,
+    economyBossEnergyCost: row.economyBossEnergyCost ?? 10,
+    economyLastBossAt: row.economyLastBossAt ?? 0,
+    economyEnableClans: row.economyEnableClans !== 0,
+    economyClanCreateCost: row.economyClanCreateCost ?? 1000,
+    economyClanMaxMembers: row.economyClanMaxMembers ?? 20,
+    economyClanMaxLevel: row.economyClanMaxLevel ?? 5,
+    economyEnableClasses: row.economyEnableClasses !== 0,
+    economyClassSwitchCost: row.economyClassSwitchCost ?? 200,
+    economyEnablePets: row.economyEnablePets !== 0,
+    economyPetUnlockCost: row.economyPetUnlockCost ?? 500,
+    economyEnableRob: row.economyEnableRob !== 0,
+    economyRobSuccessChance: row.economyRobSuccessChance ?? 40,
+    economyRobMaxStealPct: row.economyRobMaxStealPct ?? 20,
+    economyRobFinePct: row.economyRobFinePct ?? 15,
+    economyRobCooldownMinutes: row.economyRobCooldownMinutes ?? 60,
+    economyRobMinTargetCash: row.economyRobMinTargetCash ?? 100,
+    economyCoinsPerMessage: row.economyCoinsPerMessage ?? 0,
+    economyMessageCooldownSec: row.economyMessageCooldownSec ?? 60,
+    economyCoinsPerVoiceMin: row.economyCoinsPerVoiceMin ?? 0,
+    economySeasonNumber: row.economySeasonNumber ?? 1,
+    economySeasonRole1Id: row.economySeasonRole1Id ?? null,
+    economySeasonRole2Id: row.economySeasonRole2Id ?? null,
+    economySeasonRole3Id: row.economySeasonRole3Id ?? null,
+    economyEnableEncounters: row.economyEnableEncounters !== 0,
     enableGiveaways: row.enableGiveaways !== 0,
     giveawayMinDuration: row.giveawayMinDuration ?? 5,
     giveawayMaxDuration: row.giveawayMaxDuration ?? 10080,
@@ -670,6 +798,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyHuntCooldownMinutes, economyHuntEnergyCost, economyHuntRewardMin, economyHuntRewardMax, economyHuntItemChance,
                                 economyDuelMaxBet, economyBankInterestIntervalHours, economyLastDropAt,
                                 economyHubTitle, economyHubDescription, economyHubColor,
+                                economyEnableQuests, economyQuestRewardMult, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
+                                economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
+                                economyEnableBoss, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+                                economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
+                                economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
+                                economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
+                                economyCoinsPerMessage, economyMessageCooldownSec, economyCoinsPerVoiceMin,
+                                economySeasonNumber, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
                                 enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
                                 enableReactionRoles, reactionRolesChannelId,
                                 enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -694,7 +830,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (${Array(218).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -756,6 +892,46 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyHubTitle = excluded.economyHubTitle,
       economyHubDescription = excluded.economyHubDescription,
       economyHubColor = excluded.economyHubColor,
+      economyEnableQuests = excluded.economyEnableQuests,
+      economyQuestRewardMult = excluded.economyQuestRewardMult,
+      economyEnableCrafting = excluded.economyEnableCrafting,
+      economyUpgradeMaxLevel = excluded.economyUpgradeMaxLevel,
+      economyUpgradeSuccessRate = excluded.economyUpgradeSuccessRate,
+      economyUpgradeBaseCost = excluded.economyUpgradeBaseCost,
+      economySalvageCoinPct = excluded.economySalvageCoinPct,
+      economyEnableMarket = excluded.economyEnableMarket,
+      economyMarketMaxListings = excluded.economyMarketMaxListings,
+      economyMarketTtlHours = excluded.economyMarketTtlHours,
+      economyEnableBoss = excluded.economyEnableBoss,
+      economyBossChannelId = excluded.economyBossChannelId,
+      economyBossIntervalHours = excluded.economyBossIntervalHours,
+      economyBossBaseHp = excluded.economyBossBaseHp,
+      economyBossRewardPool = excluded.economyBossRewardPool,
+      economyBossHitCooldownSec = excluded.economyBossHitCooldownSec,
+      economyBossEnergyCost = excluded.economyBossEnergyCost,
+      economyLastBossAt = excluded.economyLastBossAt,
+      economyEnableClans = excluded.economyEnableClans,
+      economyClanCreateCost = excluded.economyClanCreateCost,
+      economyClanMaxMembers = excluded.economyClanMaxMembers,
+      economyClanMaxLevel = excluded.economyClanMaxLevel,
+      economyEnableClasses = excluded.economyEnableClasses,
+      economyClassSwitchCost = excluded.economyClassSwitchCost,
+      economyEnablePets = excluded.economyEnablePets,
+      economyPetUnlockCost = excluded.economyPetUnlockCost,
+      economyEnableRob = excluded.economyEnableRob,
+      economyRobSuccessChance = excluded.economyRobSuccessChance,
+      economyRobMaxStealPct = excluded.economyRobMaxStealPct,
+      economyRobFinePct = excluded.economyRobFinePct,
+      economyRobCooldownMinutes = excluded.economyRobCooldownMinutes,
+      economyRobMinTargetCash = excluded.economyRobMinTargetCash,
+      economyCoinsPerMessage = excluded.economyCoinsPerMessage,
+      economyMessageCooldownSec = excluded.economyMessageCooldownSec,
+      economyCoinsPerVoiceMin = excluded.economyCoinsPerVoiceMin,
+      economySeasonNumber = excluded.economySeasonNumber,
+      economySeasonRole1Id = excluded.economySeasonRole1Id,
+      economySeasonRole2Id = excluded.economySeasonRole2Id,
+      economySeasonRole3Id = excluded.economySeasonRole3Id,
+      economyEnableEncounters = excluded.economyEnableEncounters,
       enableGiveaways = excluded.enableGiveaways,
       giveawayMinDuration = excluded.giveawayMinDuration,
       giveawayMaxDuration = excluded.giveawayMaxDuration,
@@ -935,6 +1111,46 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyHubTitle,
     merged.economyHubDescription,
     merged.economyHubColor,
+    merged.economyEnableQuests ? 1 : 0,
+    merged.economyQuestRewardMult,
+    merged.economyEnableCrafting ? 1 : 0,
+    merged.economyUpgradeMaxLevel,
+    merged.economyUpgradeSuccessRate,
+    merged.economyUpgradeBaseCost,
+    merged.economySalvageCoinPct,
+    merged.economyEnableMarket ? 1 : 0,
+    merged.economyMarketMaxListings,
+    merged.economyMarketTtlHours,
+    merged.economyEnableBoss ? 1 : 0,
+    merged.economyBossChannelId,
+    merged.economyBossIntervalHours,
+    merged.economyBossBaseHp,
+    merged.economyBossRewardPool,
+    merged.economyBossHitCooldownSec,
+    merged.economyBossEnergyCost,
+    merged.economyLastBossAt,
+    merged.economyEnableClans ? 1 : 0,
+    merged.economyClanCreateCost,
+    merged.economyClanMaxMembers,
+    merged.economyClanMaxLevel,
+    merged.economyEnableClasses ? 1 : 0,
+    merged.economyClassSwitchCost,
+    merged.economyEnablePets ? 1 : 0,
+    merged.economyPetUnlockCost,
+    merged.economyEnableRob ? 1 : 0,
+    merged.economyRobSuccessChance,
+    merged.economyRobMaxStealPct,
+    merged.economyRobFinePct,
+    merged.economyRobCooldownMinutes,
+    merged.economyRobMinTargetCash,
+    merged.economyCoinsPerMessage,
+    merged.economyMessageCooldownSec,
+    merged.economyCoinsPerVoiceMin,
+    merged.economySeasonNumber,
+    merged.economySeasonRole1Id,
+    merged.economySeasonRole2Id,
+    merged.economySeasonRole3Id,
+    merged.economyEnableEncounters ? 1 : 0,
     merged.enableGiveaways ? 1 : 0,
     merged.giveawayMinDuration,
     merged.giveawayMaxDuration,
