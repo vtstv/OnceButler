@@ -198,7 +198,9 @@ export function registerGuildRpgGameRoutes(
     }));
 
     const seasons = getSeasonArchive(guildId).slice(0, 5);
-    const recentTx = getRecentTransactions(guildId, 15, userId);
+    const recentTxAll = getRecentTransactions(guildId, 50, userId);
+    const recentTx = recentTxAll.slice(0, 15);
+    const casinoLog = recentTxAll.filter((tx) => tx.type === 'gamble').slice(0, 12);
     const duels = getPlayerDuels(guildId, userId, 15).map((d) => ({
       ...d,
       challengerName: resolveMemberInfo(guild, d.challengerId).displayName,
@@ -323,6 +325,7 @@ export function registerGuildRpgGameRoutes(
       leaderboard,
       seasons,
       recentTx,
+      casinoLog,
       duels,
       events,
       catalog: {

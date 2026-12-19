@@ -819,5 +819,15 @@
   "rpg.item.hunter_band.name": "Кольцо охотника",
   "rpg.item.crimson_ring.name": "Багровое кольцо",
   "rpg.item.frostfire_signet.name": "Перстень ледяного огня",
-  "rpg.item.phoenix_band.name": "Кольцо феникса"
+  "rpg.item.phoenix_band.name": "Кольцо феникса",
+  "rpg.duel.btnDiscord": "В Discord",
+  "rpg.duel.btnWeb": "В вебе",
+  "rpg.duel.btnDecline": "Отклонить",
+  "rpg.duel.onlyOpponent": "Принять эту дуэль может только вызванный игрок.",
+  "rpg.duel.onlyParticipants": "Отклонить или отменить дуэль могут только её участники.",
+  "rpg.duel.notPending": "Эта дуэль уже завершена или истекла.",
+  "rpg.duel.resultTitle": "⚔️ Дуэль завершена",
+  "rpg.duel.resultDesc": "🏆 <@{winnerId}> победил <@{loserId}>!{critLine}\n⚡ **+{energyWon}** / **-{energyLost}**{betLine}",
+  "rpg.duel.declinedTitle": "✖️ Дуэль отклонена",
+  "rpg.duel.declinedDesc": "<@{userId}> завершил вызов на дуэль."
 }

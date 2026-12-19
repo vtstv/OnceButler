@@ -819,5 +819,15 @@
   "rpg.item.hunter_band.name": "Jägerreif",
   "rpg.item.crimson_ring.name": "Purpurring",
   "rpg.item.frostfire_signet.name": "Frostfeuersiegel",
-  "rpg.item.phoenix_band.name": "Phönixreif"
+  "rpg.item.phoenix_band.name": "Phönixreif",
+  "rpg.duel.btnDiscord": "Discord",
+  "rpg.duel.btnWeb": "Web",
+  "rpg.duel.btnDecline": "Ablehnen",
+  "rpg.duel.onlyOpponent": "Nur der herausgeforderte Spieler kann annehmen.",
+  "rpg.duel.onlyParticipants": "Nur Duellanten können ablehnen oder abbrechen.",
+  "rpg.duel.notPending": "Dieses Duell ist nicht mehr aktiv.",
+  "rpg.duel.resultTitle": "⚔️ Duell beendet",
+  "rpg.duel.resultDesc": "🏆 <@{winnerId}> hat <@{loserId}> besiegt!{critLine}\n⚡ **+{energyWon}** / **-{energyLost}**{betLine}",
+  "rpg.duel.declinedTitle": "✖️ Duell abgelehnt",
+  "rpg.duel.declinedDesc": "<@{userId}> hat die Herausforderung beendet."
 }

@@ -253,8 +253,10 @@ export function updateItemDefinition(
 export function purchaseItemDefinition(
   guildId: string,
   userId: string,
-  itemId: number
-): { success: boolean; error?: string; item?: ItemDefinition } {
+  itemId: number,
+  quantity: number = 1
+): { success: boolean; error?: string; item?: ItemDefinition; quantity?: number; totalCost?: number } {
+  const qty = Math.min(99, Math.max(1, Math.floor(quantity || 1)));
   const db = getDb();
   const tx = db.transaction(() => {
     const item = getItemDefinition(itemId);
@@ -264,20 +266,21 @@ export function purchaseItemDefinition(
     if (!item.enabled) {
       return { success: false, error: 'Item is disabled' };
     }
+    const totalCost = item.price * qty;
     const debit = db.prepare(
       `UPDATE economy_wallets
        SET balance = balance - ?
        WHERE guild_id = ? AND user_id = ? AND balance >= ?`
-    ).run(item.price, guildId, userId, item.price);
+    ).run(totalCost, guildId, userId, totalCost);
     if (debit.changes === 0) {
       return { success: false, error: 'Insufficient balance' };
     }
-    addToInventory(guildId, userId, itemId, 1);
+    addToInventory(guildId, userId, itemId, qty);
     db.prepare(
       `INSERT INTO economy_transactions (guild_id, user_id, type, amount, description)
        VALUES (?, ?, 'purchase', ?, ?)`
-    ).run(guildId, userId, -item.price, `Bought ${item.name}`);
-    return { success: true, item };
+    ).run(guildId, userId, -totalCost, qty > 1 ? `Bought ${item.name} ×${qty}` : `Bought ${item.name}`);
+    return { success: true, item, quantity: qty, totalCost };
   });
   return tx();
 }

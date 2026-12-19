@@ -819,5 +819,15 @@
   "rpg.item.hunter_band.name": "Hunter Band",
   "rpg.item.crimson_ring.name": "Crimson Ring",
   "rpg.item.frostfire_signet.name": "Frostfire Signet",
-  "rpg.item.phoenix_band.name": "Phoenix Band"
+  "rpg.item.phoenix_band.name": "Phoenix Band",
+  "rpg.duel.btnDiscord": "Discord",
+  "rpg.duel.btnWeb": "Web",
+  "rpg.duel.btnDecline": "Decline",
+  "rpg.duel.onlyOpponent": "Only the challenged player can accept this duel.",
+  "rpg.duel.onlyParticipants": "Only duel participants can decline or cancel.",
+  "rpg.duel.notPending": "This duel is no longer active.",
+  "rpg.duel.resultTitle": "⚔️ Duel Finished",
+  "rpg.duel.resultDesc": "🏆 <@{winnerId}> defeated <@{loserId}>!{critLine}\n⚡ **+{energyWon}** / **-{energyLost}**{betLine}",
+  "rpg.duel.declinedTitle": "✖️ Duel Declined",
+  "rpg.duel.declinedDesc": "<@{userId}> ended the duel challenge."
 }

@@ -30,6 +30,7 @@ import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { executeDailyClaim, executeWorkClaim } from './rpgActions.js';
 import { buildHuntDescription, executeHunt, type HuntDifficulty, type HuntEncounterMode } from './rpgCombat.js';
 import { handleDropClaimButton } from './rpgDropsService.js';
+import { handleDuelChallengeButton } from './rpgDuelButtonHandler.js';
 import { handleRpgV2Interaction } from './rpgInteractionsV2.js';
 import { formatRelativeTimestamp, getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import {
@@ -43,6 +44,11 @@ import {
 export async function handleRpgInteraction(
   interaction: ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction
 ): Promise<void> {
+  // Handle cross-platform duel buttons first so they work from both guild channels AND DMs
+  if (interaction.isButton() && (await handleDuelChallengeButton(interaction))) {
+    return;
+  }
+
   if (!interaction.guild) {
     if (interaction.isRepliable()) {
       await interaction.reply({ content: tRpg('en', 'rpg.int.serverOnly'), flags: MessageFlags.Ephemeral }).catch(() => {});

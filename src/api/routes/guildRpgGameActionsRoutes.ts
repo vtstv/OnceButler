@@ -2,7 +2,7 @@
 // OnceButler Control API - Web RPG Player Mutation Routes
 // Licensed under MIT License
 
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, TextChannel, type Client } from 'discord.js';
+import { EmbedBuilder, TextChannel, type Client } from 'discord.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
@@ -32,6 +32,8 @@ import { executeHunt } from '../../rpg/rpgCombat.js';
 import { salvageBulkItems, salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
 import { recordRpgEvent } from '../../rpg/rpgFeedRepo.js';
 import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
+import { buildDuelChallengeButtons } from '../../rpg/rpgDuelButtonHandler.js';
+import { registerWebRpgCasinoRoutes } from './guildRpgCasinoRoutes.js';
 import { acceptWebDuel, cancelOrDeclineWebDuel, createWebDuelChallenge } from '../../rpg/rpgDuelService.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
@@ -76,6 +78,7 @@ const duelChallengeSchema = z.object({
   opponentId: z.string().regex(SNOWFLAKE_REGEX),
   betCoins: z.number().int().min(0).max(1_000_000).optional().default(0),
 });
+const shopBuySchema = z.object({ quantity: z.number().int().min(1).max(99).default(1) });
 const flipSchema = z.object({
   bet: z.number().int().positive().max(1_000_000),
   choice: z.enum(['heads', 'tails']),
@@ -281,7 +284,9 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.enableEconomy || !settings.economyEnableShop) return sendError(reply, 403, 'MODULE_DISABLED', 'Shop disabled');
     const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
     if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
-    const res = purchaseItemDefinition(guildId, userId, itemId);
+    const parsedBody = shopBuySchema.safeParse(request.body ?? {});
+    const qty = parsedBody.success ? parsedBody.data.quantity : 1;
+    const res = purchaseItemDefinition(guildId, userId, itemId, qty);
     if (!res.success) return sendError(reply, 409, 'PURCHASE_FAILED', res.error ?? 'Purchase failed');
     return sendOk(reply, res);
   });
@@ -505,6 +510,8 @@ export function registerGuildRpgGameActionsRoutes(
     return sendOk(reply, { won, reels, mult, bet: parsed.data.bet, payout, net: payout - parsed.data.bet });
   });
 
+  registerWebRpgCasinoRoutes(app, base, guard, getContext);
+
   app.post(`${base}/duel/challenge`, { preHandler: guard }, async (request, reply) => {
     const { guildId, userId, settings } = getContext(request);
     if (!settings.enableEconomy) return sendError(reply, 403, 'MODULE_DISABLED', 'Economy disabled');
@@ -526,13 +533,7 @@ export function registerGuildRpgGameActionsRoutes(
       const betLine = duel.betCoins > 0
         ? tRpg(locale, 'rpg.duel.dmBetLine', { bet: duel.betCoins.toLocaleString(), emoji })
         : '';
-      const duelButtonRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setLabel(tRpg(locale, 'rpg.duel.dmButton'))
-          .setEmoji('⚔️')
-          .setStyle(ButtonStyle.Link)
-          .setURL(`https://rpg.murr.li/play/${guildId}`)
-      );
+      const duelButtonRow = buildDuelChallengeButtons(locale, guildId, duel.id);
 
       // 1. Announce in the guild's game Discord channel
       const gameChannelId = settings.economyHubChannelId || settings.economyBossChannelId || settings.economyDropChannelId;
