@@ -59,7 +59,7 @@ export async function handleRpgV2Interaction(
     }
     if (id.startsWith('rpg_quest:claim:')) {
       const questKey = id.split(':')[2] as QuestKey;
-      const res = claimDailyQuest(guild.id, interaction.user.id, questKey);
+      const res = claimDailyQuest(guild.id, interaction.user.id, questKey, settings);
       if (!res.ok) {
         await interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
         return true;

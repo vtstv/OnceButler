@@ -190,7 +190,44 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
     // Opponent accepted - FIGHT!
     await buttonInteraction.deferUpdate();
     
-    // Check opponent's energy
+    // Re-read fresh settings & global config at resolution time
+    const freshSettings = getGuildSettings(guildId);
+    const freshGlobalCfg = getGlobalEconomyRpgConfig();
+    if (requestedBet > 0) {
+      const maxBetNow = Math.min(freshGlobalCfg.maxDuelBet, freshSettings.economyDuelMaxBet ?? 1000);
+      if (!freshSettings.enableEconomy || !freshSettings.economyEnableDuels || !freshGlobalCfg.allowDuelsCoinsGlobal || requestedBet > maxBetNow) {
+        const disabledEmbed = new EmbedBuilder()
+          .setColor(0x808080)
+          .setDescription(pickText(locale, {
+            en: '❌ Coin wager duels are no longer permitted with this wager.',
+            ru: '❌ Дуэли на монеты с такой ставкой больше недоступны.',
+            de: '❌ Münz-Duelle mit diesem Einsatz sind nicht mehr erlaubt.',
+          }));
+        await interaction.editReply({ embeds: [disabledEmbed], components: [] });
+        return;
+      }
+      if (getWallet(guildId, challenger.id).balance < requestedBet || getWallet(guildId, opponent.id).balance < requestedBet) {
+        const noFundsEmbed = new EmbedBuilder()
+          .setColor(0x808080)
+          .setDescription(pickText(locale, {
+            en: '❌ Insufficient balance for the agreed wager.',
+            ru: '❌ Недостаточно средств для согласованной ставки.',
+            de: '❌ Nicht genug Guthaben für den vereinbarten Einsatz.',
+          }));
+        await interaction.editReply({ embeds: [noFundsEmbed], components: [] });
+        return;
+      }
+    }
+
+    // Check both challenger's and opponent's energy at resolution time
+    const freshChallengerStats = getMemberStats(guildId, challenger.id);
+    if (freshChallengerStats.energy < MIN_ENERGY_TO_DUEL) {
+      const noEnergyEmbed = new EmbedBuilder()
+        .setColor(0x808080)
+        .setDescription(t(locale, 'duel.opponentNoEnergy', { opponent: challenger.displayName }));
+      await interaction.editReply({ embeds: [noEnergyEmbed], components: [] });
+      return;
+    }
     const freshOpponentStats = getMemberStats(guildId, opponent.id);
     if (freshOpponentStats.energy < MIN_ENERGY_TO_DUEL) {
       const noEnergyEmbed = new EmbedBuilder()
@@ -203,15 +240,15 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
 
     // Execute duel
     const result = executeDuel(guildId, challenger.id, opponent.id, betAmount, locale);
-    const coinOutcome = requestedBet > 0 || settings.enableEconomy
+    const coinOutcome = requestedBet > 0 || freshSettings.enableEconomy
       ? recordDuelOutcome(guildId, result.winnerId, result.loserId, requestedBet, 0.05)
       : { winnerGain: 0, loserLoss: 0, tax: 0 };
-    if (settings.enableEconomy && settings.economyEnableRpg) {
+    if (freshSettings.enableEconomy && freshSettings.economyEnableRpg) {
       addRpgXp(guildId, result.winnerId, 30);
       addRpgXp(guildId, result.loserId, 10);
-      if (settings.economyEnableQuests) {
-        incrementQuestProgress(guildId, challenger.id, 'duel', 1, settings);
-        incrementQuestProgress(guildId, opponent.id, 'duel', 1, settings);
+      if (freshSettings.economyEnableQuests) {
+        incrementQuestProgress(guildId, challenger.id, 'duel', 1, freshSettings);
+        incrementQuestProgress(guildId, opponent.id, 'duel', 1, freshSettings);
       }
     }
     

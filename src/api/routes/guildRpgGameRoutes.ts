@@ -30,7 +30,7 @@ import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
 import { getPlayerDuels } from '../../rpg/rpgDuelService.js';
 import { getRecentRpgEvents } from '../../rpg/rpgFeedRepo.js';
 import { getActiveMarketListings } from '../../rpg/rpgMarketRepo.js';
-import { ensureDailyQuests } from '../../rpg/rpgQuestsService.js';
+import { QUEST_TIMEZONE, ensureDailyQuests, getNextQuestResetAt } from '../../rpg/rpgQuestsService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
 import { requireGuildMember } from '../auth/rbac.js';
 import { sendError, sendOk } from '../utils/httpHelpers.js';
@@ -133,6 +133,7 @@ export function registerGuildRpgGameRoutes(
       ? {
           id: activeBossRow.id,
           name: activeBossRow.name,
+          status: activeBossRow.status,
           maxHp: activeBossRow.max_hp,
           currentHp: activeBossRow.current_hp,
           rewardPool: activeBossRow.reward_pool,
@@ -259,6 +260,9 @@ export function registerGuildRpgGameRoutes(
         enableEncounters: settings.economyEnableEncounters,
         enableDrops: settings.economyEnableDrops && globalCfg.allowDropsGlobal,
         enableQuests: settings.economyEnableQuests,
+        questQuietMode: settings.economyQuestQuietMode,
+        questTimezone: QUEST_TIMEZONE,
+        questResetAt: getNextQuestResetAt(),
         enableCrafting: settings.economyEnableCrafting,
         upgradeMaxLevel: settings.economyUpgradeMaxLevel,
         upgradeSuccessRate: settings.economyUpgradeSuccessRate,
