@@ -1279,4 +1279,69 @@ export function runMigrations(): void {
   `);
 
   migrateRpgNineSlots(db);
+  migrateRpgV2Integrity(db);
+}
+
+/**
+ * RPG v2 Integrity Migration:
+ * - Quiet-mode quest toggle & factual season start timestamp on guild_settings
+ * - Season metadata (started_at_known, reset_options_json, prize_status, prize_results_json, created_by)
+ * - Raid boss ended_at & message_sync_failed tracking
+ * - Partial unique index enforcing at most ONE active raid boss per guild
+ * - Unique index on (guild_id, season_number) when no legacy duplicates exist
+ */
+function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
+  const cols = [
+    'ALTER TABLE guild_settings ADD COLUMN economyQuestQuietMode INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economySeasonStartedAt INTEGER DEFAULT NULL',
+    'ALTER TABLE rpg_seasons ADD COLUMN started_at_known INTEGER DEFAULT 0',
+    "ALTER TABLE rpg_seasons ADD COLUMN reset_options_json TEXT DEFAULT '{}'",
+    "ALTER TABLE rpg_seasons ADD COLUMN prize_status TEXT DEFAULT 'none'",
+    "ALTER TABLE rpg_seasons ADD COLUMN prize_results_json TEXT DEFAULT '[]'",
+    'ALTER TABLE rpg_seasons ADD COLUMN created_by TEXT DEFAULT NULL',
+    'ALTER TABLE rpg_raid_bosses ADD COLUMN ended_at INTEGER DEFAULT NULL',
+    'ALTER TABLE rpg_raid_bosses ADD COLUMN message_sync_failed INTEGER DEFAULT 0',
+  ];
+  for (const sql of cols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  // Deduplicate any legacy concurrent active bosses (keep newest active per guild, expire older ones)
+  const now = Date.now();
+  db.prepare(`
+    UPDATE rpg_raid_bosses
+    SET status = 'expired', ended_at = COALESCE(ended_at, ?)
+    WHERE status = 'active'
+      AND id NOT IN (
+        SELECT MAX(id) FROM rpg_raid_bosses WHERE status = 'active' GROUP BY guild_id
+      )
+  `).run(now);
+
+  // Also expire any already-past-due active bosses during migration
+  db.prepare(`
+    UPDATE rpg_raid_bosses
+    SET status = 'expired', ended_at = COALESCE(ended_at, ?)
+    WHERE status = 'active' AND ends_at <= ?
+  `).run(now, now);
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_boss_one_active
+    ON rpg_raid_bosses(guild_id)
+    WHERE status = 'active'
+  `);
+
+  // Add unique constraint on (guild_id, season_number) if no legacy duplicates exist
+  const dupSeasons = db.prepare(`
+    SELECT 1 FROM rpg_seasons GROUP BY guild_id, season_number HAVING COUNT(*) > 1 LIMIT 1
+  `).get();
+  if (!dupSeasons) {
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_seasons_unique
+      ON rpg_seasons(guild_id, season_number)
+    `);
+  }
 }

@@ -77,6 +77,7 @@ export interface GuildSettings {
   economyHubColor: string | null;
   economyEnableQuests: boolean;
   economyQuestRewardMult: number;
+  economyQuestQuietMode: boolean;
   economyEnableCrafting: boolean;
   economyUpgradeMaxLevel: number;
   economyUpgradeSuccessRate: number;
@@ -111,6 +112,7 @@ export interface GuildSettings {
   economyMessageCooldownSec: number;
   economyCoinsPerVoiceMin: number;
   economySeasonNumber: number;
+  economySeasonStartedAt: number | null;
   economySeasonRole1Id: string | null;
   economySeasonRole2Id: string | null;
   economySeasonRole3Id: string | null;
@@ -314,6 +316,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyHubColor: null,
   economyEnableQuests: true,
   economyQuestRewardMult: 1.0,
+  economyQuestQuietMode: false,
   economyEnableCrafting: true,
   economyUpgradeMaxLevel: 5,
   economyUpgradeSuccessRate: 75,
@@ -348,6 +351,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyMessageCooldownSec: 60,
   economyCoinsPerVoiceMin: 0,
   economySeasonNumber: 1,
+  economySeasonStartedAt: null,
   economySeasonRole1Id: null,
   economySeasonRole2Id: null,
   economySeasonRole3Id: null,
@@ -547,14 +551,14 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyHuntCooldownMinutes, economyHuntEnergyCost, economyHuntRewardMin, economyHuntRewardMax, economyHuntItemChance,
            economyDuelMaxBet, economyBankInterestIntervalHours, economyLastDropAt,
            economyHubTitle, economyHubDescription, economyHubColor,
-           economyEnableQuests, economyQuestRewardMult, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
+           economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
            economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
            economyEnableBoss, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
            economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
            economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
            economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
            economyCoinsPerMessage, economyMessageCooldownSec, economyCoinsPerVoiceMin,
-           economySeasonNumber, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
+           economySeasonNumber, economySeasonStartedAt, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
            enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
            enableReactionRoles, reactionRolesChannelId,
            enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -647,6 +651,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyHubColor: row.economyHubColor ?? null,
     economyEnableQuests: row.economyEnableQuests !== 0,
     economyQuestRewardMult: row.economyQuestRewardMult ?? 1.0,
+    economyQuestQuietMode: Boolean(row.economyQuestQuietMode),
     economyEnableCrafting: row.economyEnableCrafting !== 0,
     economyUpgradeMaxLevel: row.economyUpgradeMaxLevel ?? 5,
     economyUpgradeSuccessRate: row.economyUpgradeSuccessRate ?? 75,
@@ -681,6 +686,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyMessageCooldownSec: row.economyMessageCooldownSec ?? 60,
     economyCoinsPerVoiceMin: row.economyCoinsPerVoiceMin ?? 0,
     economySeasonNumber: row.economySeasonNumber ?? 1,
+    economySeasonStartedAt: row.economySeasonStartedAt ?? null,
     economySeasonRole1Id: row.economySeasonRole1Id ?? null,
     economySeasonRole2Id: row.economySeasonRole2Id ?? null,
     economySeasonRole3Id: row.economySeasonRole3Id ?? null,
@@ -853,14 +859,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyHuntCooldownMinutes, economyHuntEnergyCost, economyHuntRewardMin, economyHuntRewardMax, economyHuntItemChance,
                                 economyDuelMaxBet, economyBankInterestIntervalHours, economyLastDropAt,
                                 economyHubTitle, economyHubDescription, economyHubColor,
-                                economyEnableQuests, economyQuestRewardMult, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
+                                economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
                                 economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
                                 economyEnableBoss, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
                                 economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
                                 economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
                                 economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
                                 economyCoinsPerMessage, economyMessageCooldownSec, economyCoinsPerVoiceMin,
-                                economySeasonNumber, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
+                                economySeasonNumber, economySeasonStartedAt, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
                                 enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
                                 enableReactionRoles, reactionRolesChannelId,
                                 enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -885,7 +891,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(218).fill('?').join(', ')})
+    VALUES (${Array(220).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -949,6 +955,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyHubColor = excluded.economyHubColor,
       economyEnableQuests = excluded.economyEnableQuests,
       economyQuestRewardMult = excluded.economyQuestRewardMult,
+      economyQuestQuietMode = excluded.economyQuestQuietMode,
       economyEnableCrafting = excluded.economyEnableCrafting,
       economyUpgradeMaxLevel = excluded.economyUpgradeMaxLevel,
       economyUpgradeSuccessRate = excluded.economyUpgradeSuccessRate,
@@ -983,6 +990,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyMessageCooldownSec = excluded.economyMessageCooldownSec,
       economyCoinsPerVoiceMin = excluded.economyCoinsPerVoiceMin,
       economySeasonNumber = excluded.economySeasonNumber,
+      economySeasonStartedAt = excluded.economySeasonStartedAt,
       economySeasonRole1Id = excluded.economySeasonRole1Id,
       economySeasonRole2Id = excluded.economySeasonRole2Id,
       economySeasonRole3Id = excluded.economySeasonRole3Id,
@@ -1168,6 +1176,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyHubColor,
     merged.economyEnableQuests ? 1 : 0,
     merged.economyQuestRewardMult,
+    merged.economyQuestQuietMode ? 1 : 0,
     merged.economyEnableCrafting ? 1 : 0,
     merged.economyUpgradeMaxLevel,
     merged.economyUpgradeSuccessRate,
@@ -1202,6 +1211,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyMessageCooldownSec,
     merged.economyCoinsPerVoiceMin,
     merged.economySeasonNumber,
+    merged.economySeasonStartedAt,
     merged.economySeasonRole1Id,
     merged.economySeasonRole2Id,
     merged.economySeasonRole3Id,

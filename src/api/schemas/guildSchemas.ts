@@ -78,6 +78,7 @@ export const guildSettingsPatchSchema = z
     economyHubColor: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.literal('')]).nullable().optional(),
     economyEnableQuests: z.boolean().optional(),
     economyQuestRewardMult: z.number().min(0.1).max(5).optional(),
+    economyQuestQuietMode: z.boolean().optional(),
     economyEnableCrafting: z.boolean().optional(),
     economyUpgradeMaxLevel: z.number().int().min(1).max(10).optional(),
     economyUpgradeSuccessRate: z.number().int().min(10).max(100).optional(),
