@@ -8,6 +8,7 @@ import { getInventoryItem, getItemDefinition, removeFromInventory, setInventoryU
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { unlockAchievement } from './rpgAchievements.js';
+import { recordRpgEvent } from './rpgFeedRepo.js';
 
 const RARITY_SHARDS: Record<ItemRarity, number> = {
   common: 1,
@@ -43,6 +44,80 @@ export function salvageItem(
     addShards(guildId, userId, shards);
     logTransaction(guildId, userId, 'salvage', coins, `Salvaged ${def.name} (+${shards} shards)`);
     return { ok: true, coins, shards, itemName: def.name };
+  });
+  return tx();
+}
+
+export type BulkSalvageMode = 'duplicates' | 'common' | 'common_uncommon';
+
+export function salvageBulkItems(
+  guildId: string,
+  userId: string,
+  mode: BulkSalvageMode,
+  settings: GuildSettings
+): { ok: boolean; error?: string; count?: number; coins?: number; shards?: number } {
+  if (!settings.economyEnableRpg || !settings.economyEnableCrafting) {
+    return { ok: false, error: 'Crafting is disabled on this server.' };
+  }
+  const db = getDb();
+  const tx = db.transaction(() => {
+    const rows = db.prepare(`
+      SELECT ui.item_id, ui.quantity, ui.equipped, ui.upgrade_level, id.name, id.type, id.rarity, id.price
+      FROM user_inventory ui
+      JOIN item_definitions id ON ui.item_id = id.id
+      WHERE ui.guild_id = ? AND ui.user_id = ? AND id.type != 'potion' AND ui.quantity > 0
+    `).all(guildId, userId) as Array<{
+      item_id: number;
+      quantity: number;
+      equipped: number;
+      upgrade_level: number;
+      name: string;
+      type: string;
+      rarity: ItemRarity;
+      price: number;
+    }>;
+
+    const pct = Math.min(90, Math.max(5, settings.economySalvageCoinPct ?? 35));
+    let totalCount = 0;
+    let totalCoins = 0;
+    let totalShards = 0;
+
+    for (const row of rows) {
+      // Never auto-salvage upgraded items (+1 or higher)
+      if ((row.upgrade_level ?? 0) > 0) continue;
+
+      let qtyToSalvage = 0;
+      if (mode === 'duplicates') {
+        qtyToSalvage = Math.max(0, row.quantity - 1);
+      } else if (mode === 'common') {
+        if (row.rarity === 'common') {
+          qtyToSalvage = row.equipped === 1 ? Math.max(0, row.quantity - 1) : row.quantity;
+        }
+      } else if (mode === 'common_uncommon') {
+        if (row.rarity === 'common' || row.rarity === 'uncommon') {
+          qtyToSalvage = row.equipped === 1 ? Math.max(0, row.quantity - 1) : row.quantity;
+        }
+      }
+
+      if (qtyToSalvage <= 0) continue;
+
+      const unitCoins = Math.max(5, Math.floor(row.price * (pct / 100)));
+      const unitShards = RARITY_SHARDS[row.rarity] ?? 1;
+
+      removeFromInventory(guildId, userId, row.item_id, qtyToSalvage);
+      totalCount += qtyToSalvage;
+      totalCoins += unitCoins * qtyToSalvage;
+      totalShards += unitShards * qtyToSalvage;
+    }
+
+    if (totalCount === 0) {
+      return { ok: false, error: 'No matching spare items to salvage.' };
+    }
+
+    addBalance(guildId, userId, totalCoins);
+    addShards(guildId, userId, totalShards);
+    logTransaction(guildId, userId, 'salvage', totalCoins, `Bulk salvage (${mode}): ${totalCount} items (+${totalShards} shards)`);
+    return { ok: true, count: totalCount, coins: totalCoins, shards: totalShards };
   });
   return tx();
 }
@@ -110,6 +185,15 @@ export function upgradeItem(
   if (succeeded) {
     if (newLevel >= 1 && unlockAchievement(guildId, userId, 'first_upgrade')) achievement = 'first_upgrade';
     if (newLevel >= 5 && unlockAchievement(guildId, userId, 'max_upgrade')) achievement = 'max_upgrade';
+    if (newLevel >= 3) {
+      recordRpgEvent({
+        guildId,
+        eventType: 'upgrade',
+        actorId: userId,
+        summary: `${def.name} +${newLevel}`,
+        meta: { itemName: def.name, level: newLevel, rarity: def.rarity },
+      });
+    }
   }
 
   return { ok: true, succeeded, newLevel, costCoins, costShards, itemName: def.name, achievement };

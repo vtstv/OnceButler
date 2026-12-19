@@ -28,6 +28,7 @@ import { RPG_CLASSES, RPG_PETS, getActiveModifiers } from '../../rpg/rpgClassesP
 import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
 import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
 import { getPlayerDuels } from '../../rpg/rpgDuelService.js';
+import { getRecentRpgEvents } from '../../rpg/rpgFeedRepo.js';
 import { getActiveMarketListings } from '../../rpg/rpgMarketRepo.js';
 import { ensureDailyQuests } from '../../rpg/rpgQuestsService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
@@ -205,6 +206,18 @@ export function registerGuildRpgGameRoutes(
       isIncoming: d.opponentId === userId,
     }));
 
+    const events = getRecentRpgEvents(guildId, 30).map((ev) => ({
+      id: ev.id,
+      eventType: ev.eventType,
+      actorId: ev.actorId,
+      actorName: ev.actorId ? resolveMemberInfo(guild, ev.actorId).displayName : null,
+      targetId: ev.targetId,
+      targetName: ev.targetId ? resolveMemberInfo(guild, ev.targetId).displayName : null,
+      summary: ev.summary,
+      meta: ev.meta,
+      createdAt: ev.createdAt,
+    }));
+
     const lastWorkMs = wallet.lastWork ? new Date(wallet.lastWork).getTime() : 0;
     const workCdMs = Math.max(globalCfg.minWorkCooldownMinutes, settings.economyWorkCooldown ?? 30) * 60 * 1000;
     const lastHuntMs = wallet.lastHunt ? new Date(wallet.lastHunt).getTime() : 0;
@@ -306,6 +319,7 @@ export function registerGuildRpgGameRoutes(
       seasons,
       recentTx,
       duels,
+      events,
       catalog: {
         huntTiers: Object.values(HUNT_TIERS).map((t) => ({
           key: t.key,

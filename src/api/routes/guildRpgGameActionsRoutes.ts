@@ -2,7 +2,7 @@
 // OnceButler Control API - Web RPG Player Mutation Routes
 // Licensed under MIT License
 
-import { EmbedBuilder, TextChannel, type Client } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, TextChannel, type Client } from 'discord.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
@@ -27,7 +27,8 @@ import { executeBossHit } from '../../rpg/rpgBossService.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from '../../rpg/rpgClansRepo.js';
 import { adoptOrUpgradePet, selectRpgClass } from '../../rpg/rpgClassesPets.js';
 import { executeHunt } from '../../rpg/rpgCombat.js';
-import { salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
+import { salvageBulkItems, salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
+import { recordRpgEvent } from '../../rpg/rpgFeedRepo.js';
 import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
 import { acceptWebDuel, cancelOrDeclineWebDuel, createWebDuelChallenge } from '../../rpg/rpgDuelService.js';
 import { getCurrencyEmoji, pickText, resolveEconomyLocale } from '../../rpg/rpgFormat.js';
@@ -54,6 +55,9 @@ const craftUpgradeSchema = z.object({
   safe: z.boolean().optional().default(false),
 });
 const itemIdSchema = z.object({ itemId: z.number().int().positive() });
+const salvageBulkSchema = z.object({
+  mode: z.enum(['duplicates', 'common', 'common_uncommon']),
+});
 const marketListSchema = z.object({
   itemId: z.number().int().positive(),
   price: z.number().int().positive().max(100_000_000),
@@ -201,6 +205,13 @@ export function registerGuildRpgGameActionsRoutes(
       }
     }
     const item = res.drop.rewardItemId ? getItemDefinition(res.drop.rewardItemId) : null;
+    recordRpgEvent({
+      guildId,
+      eventType: 'chest',
+      actorId: userId,
+      summary: item ? `${res.drop.rewardCoins} + ${item.name}` : String(res.drop.rewardCoins),
+      meta: { coins: res.drop.rewardCoins, itemName: item?.name ?? null, rarity: item?.rarity ?? null },
+    });
     return sendOk(reply, { dropId, rewardCoins: res.drop.rewardCoins, rewardItemName: item?.name ?? null });
   });
 
@@ -271,6 +282,16 @@ export function registerGuildRpgGameActionsRoutes(
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid salvage payload');
     const res = salvageItem(guildId, userId, parsed.data.itemId, settings);
     if (!res.ok) return sendError(reply, 409, 'SALVAGE_FAILED', res.error ?? 'Salvage failed');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/craft/salvage-bulk`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableCrafting) return sendError(reply, 403, 'MODULE_DISABLED', 'Forge disabled');
+    const parsed = salvageBulkSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid bulk salvage payload');
+    const res = salvageBulkItems(guildId, userId, parsed.data.mode, settings);
+    if (!res.ok) return sendError(reply, 409, 'SALVAGE_FAILED', res.error ?? 'Nothing to salvage');
     return sendOk(reply, res);
   });
 
@@ -434,6 +455,41 @@ export function registerGuildRpgGameActionsRoutes(
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid duel payload');
     const res = createWebDuelChallenge(guildId, userId, parsed.data.opponentId, parsed.data.betCoins, settings);
     if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not create duel', { retryAfterMs: res.retryAfterMs });
+
+    // Best-effort Discord DM notification to challenged player
+    if (res.duel && typeof client.users?.fetch === 'function') {
+      const guild = client.guilds.cache.get(guildId);
+      const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
+      const emoji = getCurrencyEmoji(settings);
+      const challengerName = guild?.members.cache.get(userId)?.displayName ?? userId;
+      const guildName = guild?.name ?? 'Discord';
+      const duel = res.duel;
+      void client.users.fetch(parsed.data.opponentId).then((opponent) => {
+        const embed = new EmbedBuilder()
+          .setColor(0xD9A441)
+          .setTitle(pickText(locale, {
+            en: '⚔️ PvP Duel Challenge!',
+            ru: '⚔️ Вызов на PvP-дуэль!',
+            de: '⚔️ PvP-Duell-Herausforderung!',
+          }))
+          .setDescription(pickText(locale, {
+            en: `**${challengerName}** challenged you to a duel on **${guildName}**!\n\n⚡ Energy stake: **${duel.betEnergy}**${duel.betCoins > 0 ? `\n💰 Coin wager: **${duel.betCoins.toLocaleString()}** ${emoji}` : ''}\n⏳ Expires in 10 minutes.`,
+            ru: `**${challengerName}** вызывает вас на дуэль на сервере **${guildName}**!\n\n⚡ Энергия: **${duel.betEnergy}**${duel.betCoins > 0 ? `\n💰 Ставка: **${duel.betCoins.toLocaleString()}** ${emoji}` : ''}\n⏳ Истекает через 10 минут.`,
+            de: `**${challengerName}** fordert dich auf **${guildName}** zum Duell heraus!\n\n⚡ Energie: **${duel.betEnergy}**${duel.betCoins > 0 ? `\n💰 Einsatz: **${duel.betCoins.toLocaleString()}** ${emoji}` : ''}\n⏳ Läuft in 10 Minuten ab.`,
+          }));
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder()
+            .setLabel(pickText(locale, { en: 'Open PvP Arena', ru: 'Открыть арену PvP', de: 'PvP-Arena öffnen' }))
+            .setEmoji('⚔️')
+            .setStyle(ButtonStyle.Link)
+            .setURL(`https://rpg.murr.li/play/${guildId}`)
+        );
+        return opponent.send({ embeds: [embed], components: [row] });
+      }).catch(() => {
+        // Ignore closed DMs / mock clients
+      });
+    }
+
     return sendOk(reply, res);
   });
 

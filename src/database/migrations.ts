@@ -1256,5 +1256,17 @@ export function runMigrations(): void {
       resolved_at INTEGER DEFAULT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_rpg_duels_guild ON rpg_duels(guild_id, status, expires_at);
+
+    CREATE TABLE IF NOT EXISTS rpg_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      actor_id TEXT DEFAULT NULL,
+      target_id TEXT DEFAULT NULL,
+      summary TEXT NOT NULL,
+      meta_json TEXT DEFAULT '{}',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_events_guild_time ON rpg_events(guild_id, id DESC);
   `);
 }

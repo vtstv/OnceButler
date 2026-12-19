@@ -7,6 +7,7 @@ import { addBalance, getWallet, logTransaction, removeBalance, updateWallet } fr
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { checkWalletAchievements } from './rpgAchievements.js';
+import { recordRpgEvent } from './rpgFeedRepo.js';
 
 export interface RobOutcome {
   ok: boolean;
@@ -56,6 +57,14 @@ export function executeRobbery(
       updateWallet(guildId, robberId, { lastRob: now, robWins: robber.robWins + 1 });
       logTransaction(guildId, robberId, 'rob', stolen, `Robbed ${targetId}`);
       logTransaction(guildId, targetId, 'rob', -stolen, `Robbed by ${robberId}`);
+      recordRpgEvent({
+        guildId,
+        eventType: 'rob',
+        actorId: robberId,
+        targetId,
+        summary: String(stolen),
+        meta: { amount: stolen },
+      });
       return { ok: true as const, succeeded: true, amount: stolen };
     } else {
       const fine = Math.max(10, Math.min(robber.balance, Math.floor(target.balance * (finePct / 100))));

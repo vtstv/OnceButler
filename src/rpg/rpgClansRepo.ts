@@ -6,6 +6,7 @@ import { getDb } from '../database/db.js';
 import { logTransaction, removeBalance } from '../database/repositories/economyRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { unlockAchievement } from './rpgAchievements.js';
+import { recordRpgEvent } from './rpgFeedRepo.js';
 
 export interface RpgClan {
   id: number;
@@ -103,6 +104,13 @@ export function createClan(
 
     if (cost > 0) logTransaction(guildId, ownerId, 'clan', -cost, `Founded clan ${cleanName}`);
     unlockAchievement(guildId, ownerId, 'clan_founder');
+    recordRpgEvent({
+      guildId,
+      eventType: 'clan_create',
+      actorId: ownerId,
+      summary: cleanName,
+      meta: { clanName: cleanName },
+    });
     return { ok: true as const, clanId };
   });
   return tx();

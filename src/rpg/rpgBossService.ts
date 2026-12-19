@@ -23,6 +23,7 @@ import { getActiveModifiers } from './rpgClassesPets.js';
 import { pickRandomLootItem } from './rpgCombat.js';
 import { getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
+import { recordRpgEvent } from './rpgFeedRepo.js';
 
 const BOSS_NAMES = {
   en: ['Ancient Wyrm', 'Obsidian Titan', 'Abyssal Sovereign', 'Storm Leviathan', 'Iron Colossus'],
@@ -216,6 +217,13 @@ export function executeBossHit(
           if (loot) addToInventory(guildId, p.user_id, loot.id, 1);
         }
       }
+      recordRpgEvent({
+        guildId,
+        eventType: 'boss_defeat',
+        actorId: userId,
+        summary: boss.name,
+        meta: { bossName: boss.name, rewardPool: boss.reward_pool, participants: allDmg.length },
+      });
     }
   });
   tx();

@@ -12,6 +12,7 @@ import { randomInt } from '../utils/random.js';
 import { checkWalletAchievements } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
+import { recordRpgEvent } from './rpgFeedRepo.js';
 
 export const MIN_ENERGY_TO_DUEL = 10;
 const WEB_DUEL_EXPIRE_MS = 10 * 60 * 1000; // 10 min for async web challenges
@@ -212,6 +213,15 @@ export function acceptWebDuel(
       SET status = 'completed', winner_id = ?, loser_id = ?, energy_won = ?, energy_lost = ?, crit = ?, resolved_at = ?
       WHERE id = ?
     `).run(winnerId, loserId, energyWon, actualLoss, winnerCrit ? 1 : 0, now, duelId);
+
+    recordRpgEvent({
+      guildId,
+      eventType: 'duel_win',
+      actorId: winnerId,
+      targetId: loserId,
+      summary: betCoins > 0 ? `+${betCoins}` : 'energy',
+      meta: { betCoins, crit: winnerCrit },
+    });
 
     const updated = db.prepare(`SELECT * FROM rpg_duels WHERE id = ?`).get(duelId) as any;
     return { ok: true, duel: mapDuel(updated) };
