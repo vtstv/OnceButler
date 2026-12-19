@@ -11,14 +11,13 @@ import { t, type Locale } from '../../utils/i18n.js';
 import {
   addBalance,
   removeBalance,
-  depositToBank,
-  withdrawFromBank,
   getShopItem,
   purchaseItem,
   logTransaction,
   createShopItem,
   deleteShopItem,
 } from '../../database/repositories/economyRepo.js';
+import { executeBankDeposit, executeBankWithdraw } from '../../rpg/rpgBankService.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { hasAdminPermission } from './utils.js';
 import { executeDailyClaim, executePlayerTransfer, executeWorkClaim } from '../../rpg/rpgActions.js';
@@ -277,9 +276,15 @@ async function handleDeposit(interaction: ChatInputCommandInteraction, locale: L
     await interaction.reply({ content: t(locale, 'economy.amountPositive'), flags: MessageFlags.Ephemeral });
     return;
   }
-  const success = depositToBank(interaction.guild!.id, interaction.user.id, amount);
-  if (!success) {
-    await interaction.reply({ content: t(locale, 'economy.deposit.failed'), flags: MessageFlags.Ephemeral });
+  const res = executeBankDeposit(interaction.guild!.id, interaction.user.id, amount, settings, 'discord');
+  if (!res.ok) {
+    const msg =
+      res.error === 'cooldown' && res.nextReadyAtMs
+        ? t(locale, 'economy.bank.cooldown', { unix: String(Math.ceil(res.nextReadyAtMs / 1000)) })
+        : res.error === 'daily_limit'
+          ? t(locale, 'economy.bank.dailyLimit', { limit: String(res.dailyLimit ?? 0) })
+          : t(locale, 'economy.deposit.failed');
+    await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
     return;
   }
   const embed = new EmbedBuilder()
@@ -301,14 +306,23 @@ async function handleWithdraw(interaction: ChatInputCommandInteraction, locale: 
     await interaction.reply({ content: t(locale, 'economy.amountPositive'), flags: MessageFlags.Ephemeral });
     return;
   }
-  const success = withdrawFromBank(interaction.guild!.id, interaction.user.id, amount);
-  if (!success) {
-    await interaction.reply({ content: t(locale, 'economy.withdraw.failed'), flags: MessageFlags.Ephemeral });
+  const res = executeBankWithdraw(interaction.guild!.id, interaction.user.id, amount, settings, 'discord');
+  if (!res.ok) {
+    const msg =
+      res.error === 'cooldown' && res.nextReadyAtMs
+        ? t(locale, 'economy.bank.cooldown', { unix: String(Math.ceil(res.nextReadyAtMs / 1000)) })
+        : res.error === 'daily_limit'
+          ? t(locale, 'economy.bank.dailyLimit', { limit: String(res.dailyLimit ?? 0) })
+          : t(locale, 'economy.withdraw.failed');
+    await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
     return;
   }
+  const feeNote = res.fee && res.fee > 0
+    ? `\n${t(locale, 'economy.bank.feeNote', { fee: res.fee.toLocaleString(), net: (res.netReceived ?? amount).toLocaleString(), emoji })}`
+    : '';
   const embed = new EmbedBuilder()
     .setTitle(t(locale, 'economy.withdraw.title'))
-    .setDescription(t(locale, 'economy.withdraw.desc', { amount: amount.toLocaleString(), emoji }))
+    .setDescription(t(locale, 'economy.withdraw.desc', { amount: amount.toLocaleString(), emoji }) + feeNote)
     .setColor(0x3498DB);
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }

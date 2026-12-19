@@ -25,6 +25,7 @@ import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { doEquip, doUnequip, doUse } from '../../bot/commands/inventory/actions.js';
 import { checkWalletAchievements } from '../../rpg/rpgAchievements.js';
 import { executeDailyClaim, executePlayerTransfer, executeWorkClaim } from '../../rpg/rpgActions.js';
+import { executeBankDeposit, executeBankWithdraw } from '../../rpg/rpgBankService.js';
 import { executeBossHit, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from '../../rpg/rpgClansRepo.js';
 import { adoptOrUpgradePet, selectRpgClass } from '../../rpg/rpgClassesPets.js';
@@ -35,6 +36,7 @@ import { recordRpgEvent } from '../../rpg/rpgFeedRepo.js';
 import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
 import { buildDuelChallengeButtons } from '../../rpg/rpgDuelButtonHandler.js';
 import { registerWebRpgCasinoRoutes } from './guildRpgCasinoRoutes.js';
+import { registerWebRpgMpRoutes } from './guildRpgMpRoutes.js';
 import { acceptWebDuel, cancelOrDeclineWebDuel, createWebDuelChallenge } from '../../rpg/rpgDuelService.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
@@ -125,11 +127,21 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.enableEconomy || !settings.economyEnableBank) return sendError(reply, 403, 'MODULE_DISABLED', 'Bank disabled');
     const parsed = amountSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid amount');
-    if (!depositToBank(guildId, userId, parsed.data.amount)) {
-      return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Insufficient cash balance');
+    const res = executeBankDeposit(guildId, userId, parsed.data.amount, settings, 'web');
+    if (!res.ok) {
+      const code =
+        res.error === 'cooldown'
+          ? 'BANK_COOLDOWN'
+          : res.error === 'daily_limit'
+            ? 'BANK_DAILY_LIMIT'
+            : 'INSUFFICIENT_FUNDS';
+      return sendError(reply, 409, code, res.error ?? 'Deposit failed', {
+        nextReadyAtMs: res.nextReadyAtMs,
+        opsUsedToday: res.opsUsedToday,
+        dailyLimit: res.dailyLimit,
+      });
     }
-    logTransaction(guildId, userId, 'admin', parsed.data.amount, 'Bank deposit (web)');
-    return sendOk(reply, { deposited: parsed.data.amount });
+    return sendOk(reply, { deposited: res.amount, opsUsedToday: res.opsUsedToday, dailyLimit: res.dailyLimit, nextReadyAtMs: res.nextReadyAtMs });
   });
 
   app.post(`${base}/bank/withdraw`, { preHandler: guard }, async (request, reply) => {
@@ -137,11 +149,28 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.enableEconomy || !settings.economyEnableBank) return sendError(reply, 403, 'MODULE_DISABLED', 'Bank disabled');
     const parsed = amountSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid amount');
-    if (!withdrawFromBank(guildId, userId, parsed.data.amount)) {
-      return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Insufficient bank balance');
+    const res = executeBankWithdraw(guildId, userId, parsed.data.amount, settings, 'web');
+    if (!res.ok) {
+      const code =
+        res.error === 'cooldown'
+          ? 'BANK_COOLDOWN'
+          : res.error === 'daily_limit'
+            ? 'BANK_DAILY_LIMIT'
+            : 'INSUFFICIENT_FUNDS';
+      return sendError(reply, 409, code, res.error ?? 'Withdraw failed', {
+        nextReadyAtMs: res.nextReadyAtMs,
+        opsUsedToday: res.opsUsedToday,
+        dailyLimit: res.dailyLimit,
+      });
     }
-    logTransaction(guildId, userId, 'admin', parsed.data.amount, 'Bank withdrawal (web)');
-    return sendOk(reply, { withdrawn: parsed.data.amount });
+    return sendOk(reply, {
+      withdrawn: res.amount,
+      fee: res.fee,
+      netReceived: res.netReceived,
+      opsUsedToday: res.opsUsedToday,
+      dailyLimit: res.dailyLimit,
+      nextReadyAtMs: res.nextReadyAtMs,
+    });
   });
 
   app.post(`${base}/pay`, { preHandler: guard }, async (request, reply) => {
@@ -546,6 +575,7 @@ export function registerGuildRpgGameActionsRoutes(
   });
 
   registerWebRpgCasinoRoutes(app, base, guard, getContext);
+  registerWebRpgMpRoutes(app, base, client, guard, getContext);
 
   app.post(`${base}/duel/challenge`, { preHandler: guard }, async (request, reply) => {
     const { guildId, userId, settings } = getContext(request);

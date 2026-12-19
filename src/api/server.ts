@@ -23,6 +23,7 @@ import { registerGuildExtendedModulesRoutes } from './routes/guildExtendedModule
 import { registerGuildTwitchDropsRoutes } from './routes/guildTwitchDropsRoutes.js';
 import { registerGuildAiRoutes } from './routes/guildAiRoutes.js';
 import { registerHealthRoutes } from './routes/healthRoutes.js';
+import { setRpgFeedClient } from '../rpg/rpgFeedPublisher.js';
 
 export interface ControlApiOptions {
   hmacSecret?: string;
@@ -39,6 +40,7 @@ export async function createControlApiServer(
 ): Promise<FastifyInstance> {
   const secret = options.hmacSecret ?? env.apiHmacSecret;
   const botAdminIds = options.botAdminIds ?? env.botAdminIds;
+  setRpgFeedClient(client);
 
   const app = Fastify({
     logger: options.logger ?? {

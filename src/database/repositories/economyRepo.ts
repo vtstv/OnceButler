@@ -33,6 +33,9 @@ export interface UserWallet {
   robWins: number;
   robLosses: number;
   lastRest: number;
+  lastBankOpAt: number;
+  bankOpsToday: number;
+  bankOpsDay: string;
 }
 
 export interface ShopItem {
@@ -116,7 +119,8 @@ export function getWallet(guildId: string, userId: string): UserWallet {
             daily_streak, last_bank_interest, last_hunt,
             rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
             shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
-            last_rob, rob_wins, rob_losses, last_rest
+            last_rob, rob_wins, rob_losses, last_rest,
+            last_bank_op_at, bank_ops_today, bank_ops_day
      FROM economy_wallets WHERE guild_id = ? AND user_id = ?`
   ).get(guildId, userId) as any;
 
@@ -150,6 +154,9 @@ export function getWallet(guildId: string, userId: string): UserWallet {
       robWins: 0,
       robLosses: 0,
       lastRest: 0,
+      lastBankOpAt: 0,
+      bankOpsToday: 0,
+      bankOpsDay: '',
     };
   }
 
@@ -171,8 +178,9 @@ export function updateWallet(
          daily_streak, last_bank_interest, last_hunt,
          rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
          shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
-         last_rob, rob_wins, rob_losses, last_rest
-       ) VALUES (${Array(28).fill('?').join(', ')})
+         last_rob, rob_wins, rob_losses, last_rest,
+         last_bank_op_at, bank_ops_today, bank_ops_day
+       ) VALUES (${Array(31).fill('?').join(', ')})
        ON CONFLICT(guild_id, user_id) DO UPDATE SET
          balance = excluded.balance,
          bank = excluded.bank,
@@ -199,7 +207,10 @@ export function updateWallet(
          last_rob = excluded.last_rob,
          rob_wins = excluded.rob_wins,
          rob_losses = excluded.rob_losses,
-         last_rest = excluded.last_rest`
+         last_rest = excluded.last_rest,
+         last_bank_op_at = excluded.last_bank_op_at,
+         bank_ops_today = excluded.bank_ops_today,
+         bank_ops_day = excluded.bank_ops_day`
     ).run(
       guildId,
       userId,
@@ -228,7 +239,10 @@ export function updateWallet(
       Math.max(0, Math.round(merged.lastRob ?? 0)),
       Math.max(0, Math.round(merged.robWins ?? 0)),
       Math.max(0, Math.round(merged.robLosses ?? 0)),
-      Math.max(0, Math.round(merged.lastRest ?? 0))
+      Math.max(0, Math.round(merged.lastRest ?? 0)),
+      Math.max(0, Math.round(merged.lastBankOpAt ?? 0)),
+      Math.max(0, Math.round(merged.bankOpsToday ?? 0)),
+      merged.bankOpsDay ?? ''
     );
   });
   tx();
@@ -567,7 +581,8 @@ export function searchWallets(guildId: string, query: string = '', limit: number
                 daily_streak, last_bank_interest, last_hunt,
                 rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
                 shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
-                last_rob, rob_wins, rob_losses, last_rest
+                last_rob, rob_wins, rob_losses, last_rest,
+                last_bank_op_at, bank_ops_today, bank_ops_day
          FROM economy_wallets
          WHERE guild_id = ? AND user_id LIKE ?
          ORDER BY (balance + bank) DESC LIMIT ?`
@@ -577,7 +592,8 @@ export function searchWallets(guildId: string, query: string = '', limit: number
                 daily_streak, last_bank_interest, last_hunt,
                 rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
                 shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
-                last_rob, rob_wins, rob_losses, last_rest
+                last_rob, rob_wins, rob_losses, last_rest,
+                last_bank_op_at, bank_ops_today, bank_ops_day
          FROM economy_wallets
          WHERE guild_id = ?
          ORDER BY (balance + bank) DESC LIMIT ?`
@@ -843,6 +859,9 @@ function mapRowToWallet(row: any): UserWallet {
     robWins: row.rob_wins ?? 0,
     robLosses: row.rob_losses ?? 0,
     lastRest: row.last_rest ?? 0,
+    lastBankOpAt: row.last_bank_op_at ?? 0,
+    bankOpsToday: row.bank_ops_today ?? 0,
+    bankOpsDay: row.bank_ops_day ?? '',
   };
 }
 

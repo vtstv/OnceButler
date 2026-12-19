@@ -21,7 +21,9 @@ import { handleLfgButton } from './commands/lfg.js';
 import { handleLfgWizardComponent, handleLfgWizardDM, startLfgWizardFromButton } from '../lfg/lfgDmWizard.js';
 import { handleBirthdayInteraction } from './commands/birthdays.js';
 import { handleRpgInteraction } from '../rpg/rpgInteractionHandler.js';
+import { handleMpDeclineButton } from '../rpg/rpgMpRepo.js';
 import { handleEconomyMessageActivity } from '../rpg/rpgActivityService.js';
+import { setRpgFeedClient } from '../rpg/rpgFeedPublisher.js';
 import { handleProfileModalSubmit } from './commands/profile.js';
 import { updateGuildSettings, getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { handleAdminDM } from './adminCommands.js';
@@ -32,6 +34,7 @@ import { env } from '../config/env.js';
 export function registerEvents(client: Client): void {
   client.once(Events.ClientReady, async (c) => {
     console.log(`Logged in as ${c.user.tag}`);
+    setRpgFeedClient(client);
 
     initTempVoiceService();
 
@@ -115,6 +118,10 @@ export function registerEvents(client: Client): void {
       }
       if (interaction.customId.startsWith('blackjack_')) {
         await handleBlackjackButton(interaction);
+        return;
+      }
+      if (interaction.customId.startsWith('casino_mp_decline:')) {
+        await handleMpDeclineButton(interaction);
         return;
       }
       if (interaction.customId.startsWith('casino_blackjack_')) {

@@ -3,6 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from '../database/db.js';
+import { publishRpgEventToDiscord } from './rpgFeedPublisher.js';
 
 export type RpgEventType =
   | 'loot'
@@ -56,6 +57,8 @@ export function recordRpgEvent(data: {
         SELECT id FROM rpg_events WHERE guild_id = ? ORDER BY id DESC LIMIT ?
       )
     `).run(data.guildId, data.guildId, MAX_EVENTS_PER_GUILD);
+
+    publishRpgEventToDiscord(data);
   } catch (err) {
     console.error('[RPG FEED] Failed to record event:', err);
   }

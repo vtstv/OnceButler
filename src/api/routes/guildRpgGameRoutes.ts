@@ -23,7 +23,8 @@ import { getMemberStats } from '../../database/repositories/memberStatsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from '../../rpg/rpgAchievements.js';
 import { expireDueBosses, getActiveBoss, getBossLeaderboard, getPlayerBossDamage, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
-import { getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/rpgClansRepo.js';
+import { getClanMembers, getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/rpgClansRepo.js';
+import { getBankStatus } from '../../rpg/rpgBankService.js';
 import { RPG_CLASSES, RPG_PETS, getActiveModifiers } from '../../rpg/rpgClassesPets.js';
 import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
 import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
@@ -249,7 +250,9 @@ export function registerGuildRpgGameRoutes(
     const lastHuntMs = wallet.lastHunt ? new Date(wallet.lastHunt).getTime() : 0;
     const huntCdMs = getHuntCooldownMs(settings);
     const lastDailyMs = wallet.lastDaily ? new Date(wallet.lastDaily).getTime() : 0;
-    const robCdMs = Math.max(5, settings.economyRobCooldownMinutes ?? 60) * 60 * 1000;
+    const lastRobMs = wallet.lastRob;
+    const bankStatus = getBankStatus(wallet, settings);
+    void lastRobMs;
     const bossCdMs = Math.max(5, settings.economyBossHitCooldownSec ?? 30) * 1000;
     const bossLastHitMs = activeBoss?.playerDamage.lastHitAt ?? 0;
 
@@ -273,6 +276,10 @@ export function registerGuildRpgGameRoutes(
         workCooldownMinutes: Math.max(globalCfg.minWorkCooldownMinutes, settings.economyWorkCooldown),
         bankInterest: Math.min(globalCfg.maxBankInterest, settings.economyBankInterest),
         bankInterestIntervalHours: settings.economyBankInterestIntervalHours,
+        bankCooldownMinutes: bankStatus.cooldownMin,
+        bankDailyLimit: bankStatus.dailyLimit,
+        bankWithdrawFeePct: bankStatus.withdrawFeePct,
+        bankOpsUsedToday: bankStatus.opsUsedToday,
         transferFee: settings.economyTransferFee,
         enableBank: settings.economyEnableBank,
         enableShop: settings.economyEnableShop,
@@ -321,6 +328,8 @@ export function registerGuildRpgGameRoutes(
           settings.enableAchievements,
         passiveEnergyRegenEnabled: settings.economyPassiveEnergyRegenEnabled,
         passiveEnergyRegenHoursToFull: settings.economyPassiveEnergyRegenHoursToFull ?? 72,
+        voiceEnergyRegenEnabled: settings.economyVoiceEnergyRegenEnabled,
+        voiceEnergyPerMinute: settings.economyVoiceEnergyPerMinute ?? 1.5,
         restEnabled: settings.economyRestEnabled,
         restEnergy: settings.economyRestEnergy ?? 25,
         restCooldownMinutes: settings.economyRestCooldownMinutes ?? 180,
@@ -336,7 +345,8 @@ export function registerGuildRpgGameRoutes(
         dailyReadyAt: lastDailyMs > 0 ? lastDailyMs + 24 * 60 * 60 * 1000 : 0,
         workReadyAt: lastWorkMs > 0 ? lastWorkMs + workCdMs : 0,
         huntReadyAt: lastHuntMs > 0 ? lastHuntMs + huntCdMs : 0,
-        robReadyAt: wallet.lastRob > 0 ? wallet.lastRob + robCdMs : 0,
+        robReadyAt: wallet.lastRob > 0 ? wallet.lastRob + Math.max(5, settings.economyRobCooldownMinutes ?? 60) * 60 * 1000 : 0,
+        bankReadyAt: bankStatus.readyAtMs,
         bossReadyAt: bossLastHitMs > 0 ? bossLastHitMs + bossCdMs : 0,
         restReadyAt:
           wallet.lastRest > 0
@@ -410,5 +420,92 @@ export function registerGuildRpgGameRoutes(
     }
 
     return sendOk(reply, { targets: results });
+  });
+
+  app.get('/api/v1/guilds/:guildId/rpg-game/clans/:clanId/members', { preHandler: guard }, async (request, reply) => {
+    const guildId = (request.params as { guildId: string }).guildId;
+    const clanId = Number.parseInt((request.params as { clanId: string }).clanId, 10);
+    if (!Number.isInteger(clanId) || clanId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid clan ID');
+    const guild = client.guilds.cache.get(guildId)!;
+    const members = getClanMembers(guildId, clanId).map((m) => {
+      const w = getWallet(guildId, m.userId);
+      const info = resolveMemberInfo(guild, m.userId, 128);
+      return {
+        userId: m.userId,
+        displayName: info.displayName,
+        avatarUrl: info.avatarUrl,
+        role: m.role,
+        donated: m.donated,
+        joinedAt: m.joinedAt,
+        rpgLevel: w.rpgLevel,
+        rpgClass: w.rpgClass,
+        rpgGender: w.rpgGender,
+        petKey: w.petKey,
+        duelWins: w.duelWins,
+        duelLosses: w.duelLosses,
+      };
+    });
+    return sendOk(reply, { clanId, members });
+  });
+
+  app.get('/api/v1/guilds/:guildId/rpg-game/players/:targetUserId', { preHandler: guard }, async (request, reply) => {
+    const guildId = (request.params as { guildId: string }).guildId;
+    const targetUserId = (request.params as { targetUserId: string }).targetUserId;
+    if (!/^\d{17,20}$/.test(targetUserId)) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid user ID');
+    const guild = client.guilds.cache.get(guildId)!;
+    const w = getWallet(guildId, targetUserId);
+    const info = resolveMemberInfo(guild, targetUserId, 256);
+    const combatStats = getCombatStats(guildId, targetUserId);
+    const clan = getUserClan(guildId, targetUserId);
+    const unlockedAch = getUnlockedAchievements(guildId, targetUserId);
+    const equippedItems = getInventory(guildId, targetUserId)
+      .filter((row) => row.equipped)
+      .map((row) => {
+        const def = getItemDefinition(row.itemId);
+        if (!def) return null;
+        return {
+          itemId: row.itemId,
+          equipSlot: row.equipSlot ?? null,
+          upgradeLevel: row.upgradeLevel ?? 0,
+          item: {
+            id: def.id,
+            name: def.name,
+            type: def.type,
+            rarity: def.rarity,
+            attackBonus: def.attackBonus,
+            defenseBonus: def.defenseBonus,
+            healthBonus: def.healthBonus,
+            critChanceBonus: def.critChanceBonus,
+          },
+        };
+      })
+      .filter(Boolean);
+
+    return sendOk(reply, {
+      player: {
+        userId: targetUserId,
+        displayName: info.displayName,
+        avatarUrl: info.avatarUrl,
+        rpgLevel: w.rpgLevel,
+        rpgXp: w.rpgXp,
+        xpForNext: xpForNextRpgLevel(w.rpgLevel),
+        rpgClass: w.rpgClass,
+        rpgGender: w.rpgGender,
+        rpgAvatarMode: w.rpgAvatarMode,
+        petKey: w.petKey,
+        petLevel: w.petLevel,
+        pveWins: w.pveWins,
+        pveLosses: w.pveLosses,
+        duelWins: w.duelWins,
+        duelLosses: w.duelLosses,
+        robWins: w.robWins,
+        robLosses: w.robLosses,
+        clan: clan ? { id: clan.id, name: clan.name, level: clan.level, huntBonusPct: clan.huntBonusPct } : null,
+        combatStats,
+        equippedItems,
+        achievementsCount: unlockedAch.length,
+        achievementsTotal: RPG_ACHIEVEMENTS.length,
+      },
+    });
   });
 }

@@ -186,6 +186,29 @@ export function upgradeClan(guildId: string, userId: string, settings: GuildSett
   return tx();
 }
 
+export interface RpgClanMember {
+  userId: string;
+  role: 'owner' | 'member';
+  donated: number;
+  joinedAt: number;
+}
+
+export function getClanMembers(guildId: string, clanId: number): RpgClanMember[] {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT user_id, role, donated, joined_at
+    FROM rpg_clan_members
+    WHERE guild_id = ? AND clan_id = ?
+    ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, donated DESC, joined_at ASC
+  `).all(guildId, clanId) as any[];
+  return rows.map((r) => ({
+    userId: r.user_id,
+    role: r.role === 'owner' ? 'owner' : 'member',
+    donated: r.donated ?? 0,
+    joinedAt: r.joined_at ?? 0,
+  }));
+}
+
 export function deleteClanAdmin(guildId: string, clanId: number): boolean {
   const db = getDb();
   const tx = db.transaction(() => {

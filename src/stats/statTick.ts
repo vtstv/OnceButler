@@ -5,7 +5,8 @@
 import { Client, GuildMember } from 'discord.js';
 import { getMemberStats, upsertMemberStats, getAllGuildMembers } from '../database/repositories/memberStatsRepo.js';
 import { incrementVoiceTime, incrementOnlineTime, updateMemberProgress } from '../database/repositories/progressRepo.js';
-import { getGuildSettings, isSetupComplete } from '../database/repositories/settingsRepo.js';
+import { getGuildSettings, isSetupComplete, type GuildSettings } from '../database/repositories/settingsRepo.js';
+import { clamp } from '../utils/random.js';
 import { processTick, applyBaseDrain, type StatModifiers, type StatRates } from './statEngine.js';
 import { syncMemberRoles, clearExpiredChaosRole, checkAndGrantAchievements } from '../roles/roleEngine.js';
 import { applyChaosEvent } from './chaosEngine.js';
@@ -27,6 +28,10 @@ export async function processGuildTick(client: Client): Promise<void> {
     
     // Track member stats when Dynamic Roles, Auto Leaderboard, or Achievements are enabled
     if (!settings.enableDynamicRoles && !settings.enableAutoLeaderboard && !settings.enableAchievements) {
+      // Even without Dynamic Roles / Leaderboard / Achievements, restore energy for members actively in voice
+      if (settings.enableEconomy && settings.economyVoiceEnergyRegenEnabled) {
+        processEconomyVoiceEnergyTick(guild, settings);
+      }
       continue;
     }
 
@@ -112,6 +117,31 @@ async function processMemberTick(member: GuildMember): Promise<void> {
 
   if (settings.enableDynamicRoles) {
     await syncMemberRoles(member, stats);
+  }
+}
+
+function processEconomyVoiceEnergyTick(guild: Client['guilds']['cache'] extends Map<string, infer G> ? G : never, settings: GuildSettings): void {
+  const rate = Math.max(0.1, Math.min(10, settings.economyVoiceEnergyPerMinute ?? 1.5));
+  const seen = new Set<string>();
+  const vsCache = guild.voiceStates?.cache;
+  if (vsCache) {
+    for (const vs of vsCache.values()) {
+      if (!vs.channelId || vs.selfDeaf) continue;
+      const member = vs.member ?? guild.members.cache.get(vs.id);
+      if (member?.user?.bot) continue;
+      seen.add(vs.id);
+      const stats = getMemberStats(guild.id, vs.id);
+      if (stats.energy >= 100) continue;
+      stats.energy = clamp(stats.energy + rate, 0, 100);
+      upsertMemberStats(stats);
+    }
+  }
+  for (const member of guild.members.cache.values()) {
+    if (seen.has(member.id) || member.user.bot || !member.voice?.channelId || member.voice.selfDeaf) continue;
+    const stats = getMemberStats(guild.id, member.id);
+    if (stats.energy >= 100) continue;
+    stats.energy = clamp(stats.energy + rate, 0, 100);
+    upsertMemberStats(stats);
   }
 }
 

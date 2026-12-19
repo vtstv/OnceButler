@@ -1349,6 +1349,14 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     'ALTER TABLE rpg_raid_bosses ADD COLUMN message_sync_failed INTEGER DEFAULT 0',
     'ALTER TABLE rpg_raid_bosses ADD COLUMN discord_close_synced INTEGER DEFAULT 0',
     'ALTER TABLE rpg_duels ADD COLUMN battle_log_json TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyBankCooldownMinutes INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyBankDailyLimit INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyBankWithdrawFeePct INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyVoiceEnergyRegenEnabled INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyVoiceEnergyPerMinute REAL DEFAULT 1.5',
+    'ALTER TABLE economy_wallets ADD COLUMN last_bank_op_at INTEGER DEFAULT 0',
+    'ALTER TABLE economy_wallets ADD COLUMN bank_ops_today INTEGER DEFAULT 0',
+    "ALTER TABLE economy_wallets ADD COLUMN bank_ops_day TEXT DEFAULT ''",
   ];
   for (const sql of cols) {
     try {
@@ -1357,6 +1365,28 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       if (!e.message.includes('duplicate column')) throw e;
     }
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rpg_mp_games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      game_type TEXT NOT NULL,
+      challenger_id TEXT NOT NULL,
+      opponent_id TEXT NOT NULL,
+      bet_coins INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending',
+      turn_user_id TEXT DEFAULT NULL,
+      winner_id TEXT DEFAULT NULL,
+      state_json TEXT NOT NULL DEFAULT '{}',
+      discord_channel_id TEXT DEFAULT NULL,
+      discord_message_id TEXT DEFAULT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_mp_games_guild_status ON rpg_mp_games(guild_id, status);
+    CREATE INDEX IF NOT EXISTS idx_rpg_mp_games_players ON rpg_mp_games(guild_id, challenger_id, opponent_id);
+  `);
 
   // Deduplicate any legacy concurrent active bosses (keep newest active per guild, expire older ones)
   const now = Date.now();
