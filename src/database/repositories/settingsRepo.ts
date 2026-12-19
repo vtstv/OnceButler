@@ -117,6 +117,15 @@ export interface GuildSettings {
   economySeasonRole2Id: string | null;
   economySeasonRole3Id: string | null;
   economyEnableEncounters: boolean;
+  economyPassiveEnergyRegenEnabled: boolean;
+  economyPassiveEnergyRegenHoursToFull: number;
+  economyLastEnergyRegenAt: number;
+  economyRestEnabled: boolean;
+  economyRestEnergy: number;
+  economyRestCooldownMinutes: number;
+  economyDailyEnergyBonus: number;
+  economyQuestEnergyBonus: number;
+  economyCraftPotionShardCost: number;
   // Giveaways module
   enableGiveaways: boolean;
   giveawayMinDuration: number;
@@ -356,6 +365,15 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economySeasonRole2Id: null,
   economySeasonRole3Id: null,
   economyEnableEncounters: true,
+  economyPassiveEnergyRegenEnabled: true,
+  economyPassiveEnergyRegenHoursToFull: 72,
+  economyLastEnergyRegenAt: 0,
+  economyRestEnabled: true,
+  economyRestEnergy: 25,
+  economyRestCooldownMinutes: 180,
+  economyDailyEnergyBonus: 20,
+  economyQuestEnergyBonus: 10,
+  economyCraftPotionShardCost: 12,
   // Giveaways module
   enableGiveaways: true,
   giveawayMinDuration: 1,
@@ -559,6 +577,9 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
            economyCoinsPerMessage, economyMessageCooldownSec, economyCoinsPerVoiceMin,
            economySeasonNumber, economySeasonStartedAt, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
+           economyPassiveEnergyRegenEnabled, economyPassiveEnergyRegenHoursToFull, economyLastEnergyRegenAt,
+           economyRestEnabled, economyRestEnergy, economyRestCooldownMinutes,
+           economyDailyEnergyBonus, economyQuestEnergyBonus, economyCraftPotionShardCost,
            enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
            enableReactionRoles, reactionRolesChannelId,
            enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -691,6 +712,15 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economySeasonRole2Id: row.economySeasonRole2Id ?? null,
     economySeasonRole3Id: row.economySeasonRole3Id ?? null,
     economyEnableEncounters: row.economyEnableEncounters !== 0,
+    economyPassiveEnergyRegenEnabled: row.economyPassiveEnergyRegenEnabled !== 0,
+    economyPassiveEnergyRegenHoursToFull: row.economyPassiveEnergyRegenHoursToFull ?? 72,
+    economyLastEnergyRegenAt: row.economyLastEnergyRegenAt ?? 0,
+    economyRestEnabled: row.economyRestEnabled !== 0,
+    economyRestEnergy: row.economyRestEnergy ?? 25,
+    economyRestCooldownMinutes: row.economyRestCooldownMinutes ?? 180,
+    economyDailyEnergyBonus: row.economyDailyEnergyBonus ?? 20,
+    economyQuestEnergyBonus: row.economyQuestEnergyBonus ?? 10,
+    economyCraftPotionShardCost: row.economyCraftPotionShardCost ?? 12,
     enableGiveaways: row.enableGiveaways !== 0,
     giveawayMinDuration: row.giveawayMinDuration ?? 5,
     giveawayMaxDuration: row.giveawayMaxDuration ?? 10080,
@@ -867,6 +897,9 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
                                 economyCoinsPerMessage, economyMessageCooldownSec, economyCoinsPerVoiceMin,
                                 economySeasonNumber, economySeasonStartedAt, economySeasonRole1Id, economySeasonRole2Id, economySeasonRole3Id, economyEnableEncounters,
+                                economyPassiveEnergyRegenEnabled, economyPassiveEnergyRegenHoursToFull, economyLastEnergyRegenAt,
+                                economyRestEnabled, economyRestEnergy, economyRestCooldownMinutes,
+                                economyDailyEnergyBonus, economyQuestEnergyBonus, economyCraftPotionShardCost,
                                 enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
                                 enableReactionRoles, reactionRolesChannelId,
                                 enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -891,7 +924,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(220).fill('?').join(', ')})
+    VALUES (${Array(229).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -995,6 +1028,15 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economySeasonRole2Id = excluded.economySeasonRole2Id,
       economySeasonRole3Id = excluded.economySeasonRole3Id,
       economyEnableEncounters = excluded.economyEnableEncounters,
+      economyPassiveEnergyRegenEnabled = excluded.economyPassiveEnergyRegenEnabled,
+      economyPassiveEnergyRegenHoursToFull = excluded.economyPassiveEnergyRegenHoursToFull,
+      economyLastEnergyRegenAt = excluded.economyLastEnergyRegenAt,
+      economyRestEnabled = excluded.economyRestEnabled,
+      economyRestEnergy = excluded.economyRestEnergy,
+      economyRestCooldownMinutes = excluded.economyRestCooldownMinutes,
+      economyDailyEnergyBonus = excluded.economyDailyEnergyBonus,
+      economyQuestEnergyBonus = excluded.economyQuestEnergyBonus,
+      economyCraftPotionShardCost = excluded.economyCraftPotionShardCost,
       enableGiveaways = excluded.enableGiveaways,
       giveawayMinDuration = excluded.giveawayMinDuration,
       giveawayMaxDuration = excluded.giveawayMaxDuration,
@@ -1216,6 +1258,15 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economySeasonRole2Id,
     merged.economySeasonRole3Id,
     merged.economyEnableEncounters ? 1 : 0,
+    merged.economyPassiveEnergyRegenEnabled ? 1 : 0,
+    merged.economyPassiveEnergyRegenHoursToFull,
+    merged.economyLastEnergyRegenAt,
+    merged.economyRestEnabled ? 1 : 0,
+    merged.economyRestEnergy,
+    merged.economyRestCooldownMinutes,
+    merged.economyDailyEnergyBonus,
+    merged.economyQuestEnergyBonus,
+    merged.economyCraftPotionShardCost,
     merged.enableGiveaways ? 1 : 0,
     merged.giveawayMinDuration,
     merged.giveawayMaxDuration,

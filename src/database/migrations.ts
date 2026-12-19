@@ -1083,6 +1083,7 @@ export function runMigrations(): void {
     'ALTER TABLE economy_wallets ADD COLUMN rob_losses INTEGER DEFAULT 0',
     "ALTER TABLE economy_wallets ADD COLUMN rpg_gender TEXT DEFAULT 'male'",
     "ALTER TABLE economy_wallets ADD COLUMN rpg_avatar_mode TEXT DEFAULT 'discord'",
+    'ALTER TABLE economy_wallets ADD COLUMN last_rest INTEGER DEFAULT 0',
   ];
   for (const sql of rpgWalletV2Cols) {
     try {
@@ -1145,6 +1146,15 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN economySeasonRole2Id TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN economySeasonRole3Id TEXT DEFAULT NULL',
     'ALTER TABLE guild_settings ADD COLUMN economyEnableEncounters INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyPassiveEnergyRegenEnabled INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyPassiveEnergyRegenHoursToFull INTEGER DEFAULT 72',
+    'ALTER TABLE guild_settings ADD COLUMN economyLastEnergyRegenAt INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyRestEnabled INTEGER DEFAULT 1',
+    'ALTER TABLE guild_settings ADD COLUMN economyRestEnergy INTEGER DEFAULT 25',
+    'ALTER TABLE guild_settings ADD COLUMN economyRestCooldownMinutes INTEGER DEFAULT 180',
+    'ALTER TABLE guild_settings ADD COLUMN economyDailyEnergyBonus INTEGER DEFAULT 20',
+    'ALTER TABLE guild_settings ADD COLUMN economyQuestEnergyBonus INTEGER DEFAULT 10',
+    'ALTER TABLE guild_settings ADD COLUMN economyCraftPotionShardCost INTEGER DEFAULT 12',
   ];
   for (const sql of rpgGuildV2Cols) {
     try {

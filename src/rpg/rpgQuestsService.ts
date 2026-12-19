@@ -7,6 +7,7 @@ import { getGlobalEconomyRpgConfig } from '../database/repositories/botSettingsR
 import { addBalance, addRpgXp, addShards, logTransaction } from '../database/repositories/economyRepo.js';
 import { getGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { t, type Locale } from '../utils/i18n.js';
+import { restoreEnergy } from './rpgEnergyService.js';
 
 export type QuestKey = 'hunt' | 'work' | 'messages' | 'duel' | 'casino' | 'boss';
 
@@ -238,7 +239,7 @@ export function claimDailyQuest(
   questKey: QuestKey,
   settings?: GuildSettings,
   nowMs: number = Date.now()
-): { ok: boolean; code?: 'MODULE_DISABLED' | 'NOT_FOUND' | 'ALREADY_CLAIMED' | 'INCOMPLETE'; error?: string; coins?: number; xp?: number; shards?: number } {
+): { ok: boolean; code?: 'MODULE_DISABLED' | 'NOT_FOUND' | 'ALREADY_CLAIMED' | 'INCOMPLETE'; error?: string; coins?: number; xp?: number; shards?: number; energyRestored?: number } {
   const cfg = settings ?? getGuildSettings(guildId);
   if (!cfg.enableEconomy || !cfg.economyEnableRpg || !cfg.economyEnableQuests) {
     return { ok: false, code: 'MODULE_DISABLED', error: 'Quests are disabled on this server.' };
@@ -273,8 +274,10 @@ export function claimDailyQuest(
     addBalance(guildId, userId, row.reward_coins);
     addRpgXp(guildId, userId, row.reward_xp);
     addShards(guildId, userId, 1);
+    const questEnergy = Math.max(0, Math.min(100, cfg.economyQuestEnergyBonus ?? 10));
+    const energyRes = questEnergy > 0 ? restoreEnergy(guildId, userId, questEnergy) : { restored: 0 };
     logTransaction(guildId, userId, 'quest', row.reward_coins, `Daily quest: ${questKey}`);
-    return { ok: true as const, coins: row.reward_coins, xp: row.reward_xp, shards: 1 };
+    return { ok: true as const, coins: row.reward_coins, xp: row.reward_xp, shards: 1, energyRestored: energyRes.restored };
   });
 
   return tx.immediate();

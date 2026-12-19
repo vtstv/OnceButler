@@ -15,6 +15,7 @@ import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { checkWalletAchievements } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
+import { restoreEnergy } from './rpgEnergyService.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 
 export interface DailyResult {
@@ -26,6 +27,7 @@ export interface DailyResult {
   totalAmount?: number;
   streak?: number;
   xpEarned?: number;
+  energyRestored?: number;
   leveledUp?: boolean;
   newLevel?: number;
 }
@@ -70,6 +72,8 @@ export function executeDailyClaim(guildId: string, userId: string, settings: Gui
 
   const xpEarned = settings.economyEnableRpg ? 15 + Math.min(35, (nextStreak - 1) * 5) : 0;
   const xpRes = xpEarned > 0 ? addRpgXp(guildId, userId, xpEarned) : { leveledUp: false, level: wallet.rpgLevel };
+  const dailyEnergy = Math.max(0, Math.min(100, settings.economyDailyEnergyBonus ?? 20));
+  const energyRes = dailyEnergy > 0 ? restoreEnergy(guildId, userId, dailyEnergy) : { restored: 0 };
   checkWalletAchievements(guildId, userId);
 
   return {
@@ -79,6 +83,7 @@ export function executeDailyClaim(guildId: string, userId: string, settings: Gui
     totalAmount,
     streak: nextStreak,
     xpEarned,
+    energyRestored: energyRes.restored,
     leveledUp: xpRes.leveledUp,
     newLevel: xpRes.level,
   };
@@ -90,6 +95,7 @@ export interface WorkResult {
   nextWorkAtMs?: number;
   amount?: number;
   xpEarned?: number;
+  energyRestored?: number;
   leveledUp?: boolean;
   newLevel?: number;
 }

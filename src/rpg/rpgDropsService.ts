@@ -30,6 +30,7 @@ import {
 } from './rpgDropsRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { expireDueBosses, getActiveBoss, getPendingBossCloseSyncs, spawnRaidBoss, syncBossDiscordMessage } from './rpgBossService.js';
+import { processPassiveEnergyRegenForGuild } from './rpgEnergyService.js';
 import { expireOldMarketListings } from './rpgMarketRepo.js';
 
 export async function spawnChestDrop(
@@ -150,6 +151,9 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
   for (const guild of client.guilds.cache.values()) {
     const settings = getGuildSettings(guild.id);
     if (!settings.enableEconomy) continue;
+
+    // 0. Exact wall-clock passive energy regeneration (works even without Dynamic Roles)
+    processPassiveEnergyRegenForGuild(guild.id, settings, now);
 
     // 1. Bank interest payout
     if (settings.economyEnableBank && settings.economyBankInterest > 0) {

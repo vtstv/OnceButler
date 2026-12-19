@@ -28,6 +28,7 @@ import { doUse } from '../bot/commands/inventory/actions.js';
 import { buildCasinoComponents, buildCasinoMenu } from '../bot/commands/casino/menuBuilder.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { executeDailyClaim, executeWorkClaim } from './rpgActions.js';
+import { executeCampfireRest } from './rpgEnergyService.js';
 import { buildHuntDescription, executeHunt, type HuntDifficulty, type HuntEncounterMode } from './rpgCombat.js';
 import { handleDropClaimButton } from './rpgDropsService.js';
 import { handleDuelChallengeButton } from './rpgDuelButtonHandler.js';
@@ -104,7 +105,33 @@ export async function handleRpgInteraction(
           (res.bonusAmount && res.bonusAmount > 0 ? tRpg(locale, 'rpg.int.dailyBonus', { base: res.baseAmount ?? 0, bonus: res.bonusAmount }) : '') +
           `\n🔥 ${tRpg(locale, 'rpg.wallet.streak')}: **${res.streak}**` +
           (res.xpEarned ? ` • ⭐ +${res.xpEarned} XP` : '') +
+          (res.energyRestored ? ` • ⚡ +${res.energyRestored}` : '') +
           (res.leveledUp ? `\n🎉 **Lv. ${res.newLevel}!**` : '')
+        );
+      await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+      return;
+    }
+
+    if (id === 'rpg_hub:rest') {
+      const res = executeCampfireRest(guild.id, interaction.user.id, settings);
+      if (!res.ok) {
+        const msg =
+          res.error === 'cooldown'
+            ? tRpg(locale, 'rpg.int.restCooldown', { when: res.nextRestAtMs ? formatRelativeTimestamp(res.nextRestAtMs) : '' })
+            : res.error === 'energy_full'
+              ? tRpg(locale, 'rpg.int.restFull')
+              : tRpg(locale, 'rpg.int.restDisabled');
+        await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
+        return;
+      }
+      const embed = new EmbedBuilder()
+        .setColor(0xF59E0B)
+        .setTitle(tRpg(locale, 'rpg.int.restTitle'))
+        .setDescription(
+          tRpg(locale, 'rpg.int.restDone', {
+            amount: res.energyRestored ?? 0,
+            energy: res.newEnergy ?? 0,
+          })
         );
       await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
       return;

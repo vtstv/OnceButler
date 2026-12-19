@@ -4,7 +4,7 @@
 
 import { getDb } from '../database/db.js';
 import { addBalance, addShards, getWallet, logTransaction, removeBalance, removeShards } from '../database/repositories/economyRepo.js';
-import { getInventoryItem, getItemDefinition, removeFromInventory, setInventoryUpgradeLevel, type ItemRarity } from '../database/repositories/inventoryRepo.js';
+import { getInventoryItem, getItemDefinition, addToInventory, removeFromInventory, setInventoryUpgradeLevel, type ItemRarity } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { unlockAchievement } from './rpgAchievements.js';
@@ -197,4 +197,52 @@ export function upgradeItem(
   }
 
   return { ok: true, succeeded, newLevel, costCoins, costShards, itemName: def.name, achievement };
+}
+
+export function craftMinorEnergyPotion(
+  guildId: string,
+  userId: string,
+  settings: GuildSettings
+): { ok: boolean; error?: string; itemName?: string; costShards?: number; energyRestore?: number; remainingShards?: number } {
+  if (!settings.economyEnableRpg || !settings.economyEnableCrafting) {
+    return { ok: false, error: 'Crafting is disabled on this server.' };
+  }
+
+  const costShards = Math.max(1, Math.min(500, settings.economyCraftPotionShardCost ?? 12));
+  const db = getDb();
+  const tx = db.transaction(() => {
+    const w = getWallet(guildId, userId);
+    if (w.shards < costShards) {
+      return { ok: false, error: `Need ${costShards} shards (you have ${w.shards}).` };
+    }
+
+    let potionRow = db.prepare(
+      `SELECT id, name, energy_restore FROM item_definitions
+       WHERE type = 'potion' AND energy_restore = 15 AND enabled = 1
+         AND (guild_id = ? OR is_default = 1)
+       ORDER BY (guild_id = ?) DESC, id ASC LIMIT 1`
+    ).get(guildId, guildId) as { id: number; name: string; energy_restore: number } | undefined;
+
+    if (!potionRow) {
+      const created = db.prepare(
+        `INSERT INTO item_definitions (guild_id, name, description, type, rarity, price, energy_restore, is_default, enabled)
+         VALUES ('global', '🧪 Minor Energy Potion', 'Restores 15 energy', 'potion', 'common', 50, 15, 1, 1)`
+      ).run();
+      potionRow = { id: Number(created.lastInsertRowid), name: '🧪 Minor Energy Potion', energy_restore: 15 };
+    }
+
+    removeShards(guildId, userId, costShards);
+    addToInventory(guildId, userId, potionRow.id, 1);
+    logTransaction(guildId, userId, 'craft', 0, `Crafted ${potionRow.name} (-${costShards} shards)`);
+
+    return {
+      ok: true,
+      itemName: potionRow.name,
+      costShards,
+      energyRestore: potionRow.energy_restore,
+      remainingShards: Math.max(0, w.shards - costShards),
+    };
+  });
+
+  return tx();
 }

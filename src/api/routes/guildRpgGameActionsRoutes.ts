@@ -29,7 +29,8 @@ import { executeBossHit, syncBossDiscordMessage } from '../../rpg/rpgBossService
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from '../../rpg/rpgClansRepo.js';
 import { adoptOrUpgradePet, selectRpgClass } from '../../rpg/rpgClassesPets.js';
 import { executeHunt } from '../../rpg/rpgCombat.js';
-import { salvageBulkItems, salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
+import { craftMinorEnergyPotion, salvageBulkItems, salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
+import { executeCampfireRest } from '../../rpg/rpgEnergyService.js';
 import { recordRpgEvent } from '../../rpg/rpgFeedRepo.js';
 import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
 import { buildDuelChallengeButtons } from '../../rpg/rpgDuelButtonHandler.js';
@@ -438,6 +439,31 @@ export function registerGuildRpgGameActionsRoutes(
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid class');
     const res = selectRpgClass(guildId, userId, parsed.data.classKey, settings);
     if (!res.ok) return sendError(reply, 409, 'CLASS_FAILED', res.error ?? 'Could not switch class');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/rest`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyRestEnabled) return sendError(reply, 403, 'MODULE_DISABLED', 'Campfire rest is disabled on this server');
+    const res = executeCampfireRest(guildId, userId, settings);
+    if (!res.ok) {
+      const code = res.error === 'cooldown' ? 'REST_COOLDOWN' : res.error === 'energy_full' ? 'ENERGY_FULL' : 'REST_FAILED';
+      const msg =
+        res.error === 'cooldown'
+          ? 'Campfire rest is on cooldown'
+          : res.error === 'energy_full'
+            ? 'Energy is already full'
+            : 'Could not rest';
+      return sendError(reply, 409, code, msg, { nextReadyAtMs: res.nextRestAtMs });
+    }
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/craft/potion`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableCrafting) return sendError(reply, 403, 'MODULE_DISABLED', 'Crafting disabled');
+    const res = craftMinorEnergyPotion(guildId, userId, settings);
+    if (!res.ok) return sendError(reply, 409, 'CRAFT_FAILED', res.error ?? 'Could not craft potion');
     return sendOk(reply, res);
   });
 

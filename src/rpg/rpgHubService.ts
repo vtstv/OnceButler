@@ -219,7 +219,21 @@ export function buildWalletView(guild: Guild, userId: string, username: string, 
     new ButtonBuilder().setCustomId('rpg_hub:work').setLabel(tRpg(locale, 'rpg.hub.btnWork')).setEmoji('💼').setStyle(ButtonStyle.Secondary)
   );
 
-  return { embeds: [embed], components: [row] };
+  const components: ActionRowBuilder<ButtonBuilder>[] = [row];
+  if (settings.economyRestEnabled) {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('rpg_hub:rest')
+          .setLabel(tRpg(locale, 'rpg.hub.btnRest'))
+          .setEmoji('🔥')
+          .setStyle(ButtonStyle.Primary)
+          .setDisabled(memberStats.energy >= 100)
+      )
+    );
+  }
+
+  return { embeds: [embed], components };
 }
 
 export function buildHuntMenuView(guild: Guild, userId: string, settings: GuildSettings) {

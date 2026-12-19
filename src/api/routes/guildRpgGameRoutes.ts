@@ -315,7 +315,18 @@ export function registerGuildRpgGameRoutes(
         huntCooldownMinutes: Math.max(globalCfg.minHuntCooldownMinutes, settings.economyHuntCooldownMinutes),
         seasonNumber: settings.economySeasonNumber ?? 1,
         passiveEnergyTickEnabled:
-          settings.enableDynamicRoles || settings.enableAutoLeaderboard || settings.enableAchievements,
+          settings.economyPassiveEnergyRegenEnabled ||
+          settings.enableDynamicRoles ||
+          settings.enableAutoLeaderboard ||
+          settings.enableAchievements,
+        passiveEnergyRegenEnabled: settings.economyPassiveEnergyRegenEnabled,
+        passiveEnergyRegenHoursToFull: settings.economyPassiveEnergyRegenHoursToFull ?? 72,
+        restEnabled: settings.economyRestEnabled,
+        restEnergy: settings.economyRestEnergy ?? 25,
+        restCooldownMinutes: settings.economyRestCooldownMinutes ?? 180,
+        dailyEnergyBonus: settings.economyDailyEnergyBonus ?? 20,
+        questEnergyBonus: settings.economyQuestEnergyBonus ?? 10,
+        craftPotionShardCost: settings.economyCraftPotionShardCost ?? 12,
       },
       wallet: {
         ...wallet,
@@ -327,6 +338,10 @@ export function registerGuildRpgGameRoutes(
         huntReadyAt: lastHuntMs > 0 ? lastHuntMs + huntCdMs : 0,
         robReadyAt: wallet.lastRob > 0 ? wallet.lastRob + robCdMs : 0,
         bossReadyAt: bossLastHitMs > 0 ? bossLastHitMs + bossCdMs : 0,
+        restReadyAt:
+          wallet.lastRest > 0
+            ? wallet.lastRest + Math.max(5, Math.min(1440, settings.economyRestCooldownMinutes ?? 180)) * 60 * 1000
+            : 0,
       },
       stats: {
         mood: Math.round(memberStats.mood),
