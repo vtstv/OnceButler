@@ -121,6 +121,16 @@ export function claimRpgDropAtomic(
   return tx();
 }
 
+export function getActiveUnclaimedDrops(guildId: string, limit = 10): RpgDropRecord[] {
+  const db = getDb();
+  const rows = db.prepare(`
+    SELECT * FROM rpg_drops
+    WHERE guild_id = ? AND claimed_by IS NULL AND expires_at > ?
+    ORDER BY created_at DESC LIMIT ?
+  `).all(guildId, Date.now(), limit) as any[];
+  return rows.map(mapRow);
+}
+
 export function getExpiredUnclaimedDrops(limit = 20): RpgDropRecord[] {
   const db = getDb();
   const rows = db.prepare(`

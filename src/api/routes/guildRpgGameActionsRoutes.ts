@@ -1,0 +1,424 @@
+// Copyright (c) 2026 Murr (https://github.com/vtstv)
+// OnceButler Control API - Web RPG Player Mutation Routes
+// Licensed under MIT License
+
+import { EmbedBuilder, TextChannel, type Client } from 'discord.js';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { env } from '../../config/env.js';
+import {
+  addBalance,
+  depositToBank,
+  getShopItem,
+  logTransaction,
+  purchaseItem,
+  removeBalance,
+  withdrawFromBank,
+} from '../../database/repositories/economyRepo.js';
+import {
+  getItemDefinition,
+  purchaseItemDefinition,
+} from '../../database/repositories/inventoryRepo.js';
+import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
+import { doEquip, doUnequip, doUse } from '../../bot/commands/inventory/actions.js';
+import { checkWalletAchievements } from '../../rpg/rpgAchievements.js';
+import { executeDailyClaim, executePlayerTransfer, executeWorkClaim } from '../../rpg/rpgActions.js';
+import { executeBossHit } from '../../rpg/rpgBossService.js';
+import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from '../../rpg/rpgClansRepo.js';
+import { adoptOrUpgradePet, selectRpgClass } from '../../rpg/rpgClassesPets.js';
+import { executeHunt } from '../../rpg/rpgCombat.js';
+import { salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
+import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
+import { getCurrencyEmoji, pickText, resolveEconomyLocale } from '../../rpg/rpgFormat.js';
+import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
+import { claimDailyQuest, incrementQuestProgress, type QuestKey } from '../../rpg/rpgQuestsService.js';
+import { executeRobbery } from '../../rpg/rpgRobService.js';
+import { randomInt } from '../../utils/random.js';
+import { requireGuildMember } from '../auth/rbac.js';
+import { sendError, sendOk } from '../utils/httpHelpers.js';
+import { SNOWFLAKE_REGEX } from '../utils/validators.js';
+
+const amountSchema = z.object({ amount: z.number().int().positive().max(1_000_000_000) });
+const paySchema = z.object({
+  toUserId: z.string().regex(SNOWFLAKE_REGEX),
+  amount: z.number().int().positive().max(1_000_000_000),
+});
+const huntSchema = z.object({
+  difficulty: z.enum(['easy', 'normal', 'hard', 'boss']),
+  encounter: z.enum(['attack', 'stealth', 'scout']).optional().default('attack'),
+});
+const bossHitSchema = z.object({ mode: z.enum(['hit', 'heavy']).optional().default('hit') });
+const craftUpgradeSchema = z.object({
+  itemId: z.number().int().positive(),
+  safe: z.boolean().optional().default(false),
+});
+const itemIdSchema = z.object({ itemId: z.number().int().positive() });
+const marketListSchema = z.object({
+  itemId: z.number().int().positive(),
+  price: z.number().int().positive().max(100_000_000),
+});
+const clanCreateSchema = z.object({ name: z.string().trim().min(2).max(28) });
+const classSchema = z.object({ classKey: z.enum(['warrior', 'rogue', 'mage', 'guardian']) });
+const petSchema = z.object({ petKey: z.enum(['fox', 'wolf', 'owl', 'cat']) });
+const robSchema = z.object({ targetUserId: z.string().regex(SNOWFLAKE_REGEX) });
+const flipSchema = z.object({
+  bet: z.number().int().positive().max(1_000_000),
+  choice: z.enum(['heads', 'tails']),
+});
+const slotsSchema = z.object({ bet: z.number().int().positive().max(1_000_000) });
+
+const SLOT_SYMBOLS = ['🍒', '🍋', '🔔', '💎', '7️⃣', '⚔️'];
+
+export function registerGuildRpgGameActionsRoutes(
+  app: FastifyInstance,
+  client: Client,
+  botAdminIds: string[] = env.botAdminIds
+): void {
+  const guard = requireGuildMember(client, botAdminIds);
+  const base = '/api/v1/guilds/:guildId/rpg-game';
+
+  function getContext(request: { params: unknown; obUserId?: string }) {
+    const guildId = (request.params as { guildId: string }).guildId;
+    const userId = request.obUserId!;
+    const settings = getGuildSettings(guildId);
+    return { guildId, userId, settings };
+  }
+
+  app.post(`${base}/daily`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy) return sendError(reply, 403, 'MODULE_DISABLED', 'Economy disabled');
+    const result = executeDailyClaim(guildId, userId, settings);
+    if (!result.ok) return sendError(reply, 409, 'COOLDOWN', 'Daily reward not ready yet', { nextReadyAtMs: result.nextDailyAtMs });
+    return sendOk(reply, result);
+  });
+
+  app.post(`${base}/work`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy) return sendError(reply, 403, 'MODULE_DISABLED', 'Economy disabled');
+    const result = executeWorkClaim(guildId, userId, settings);
+    if (!result.ok) return sendError(reply, 409, 'COOLDOWN', 'Work cooldown active', { nextReadyAtMs: result.nextWorkAtMs });
+    return sendOk(reply, result);
+  });
+
+  app.post(`${base}/bank/deposit`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy || !settings.economyEnableBank) return sendError(reply, 403, 'MODULE_DISABLED', 'Bank disabled');
+    const parsed = amountSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid amount');
+    if (!depositToBank(guildId, userId, parsed.data.amount)) {
+      return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Insufficient cash balance');
+    }
+    logTransaction(guildId, userId, 'admin', parsed.data.amount, 'Bank deposit (web)');
+    return sendOk(reply, { deposited: parsed.data.amount });
+  });
+
+  app.post(`${base}/bank/withdraw`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy || !settings.economyEnableBank) return sendError(reply, 403, 'MODULE_DISABLED', 'Bank disabled');
+    const parsed = amountSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid amount');
+    if (!withdrawFromBank(guildId, userId, parsed.data.amount)) {
+      return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Insufficient bank balance');
+    }
+    logTransaction(guildId, userId, 'admin', parsed.data.amount, 'Bank withdrawal (web)');
+    return sendOk(reply, { withdrawn: parsed.data.amount });
+  });
+
+  app.post(`${base}/pay`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy) return sendError(reply, 403, 'MODULE_DISABLED', 'Economy disabled');
+    const parsed = paySchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid transfer payload');
+    if (parsed.data.toUserId === userId) return sendError(reply, 400, 'BAD_REQUEST', 'Cannot pay yourself');
+    const guild = client.guilds.cache.get(guildId);
+    const fromName = guild?.members.cache.get(userId)?.displayName ?? userId;
+    const toName = guild?.members.cache.get(parsed.data.toUserId)?.displayName ?? parsed.data.toUserId;
+    const result = executePlayerTransfer(guildId, userId, parsed.data.toUserId, parsed.data.amount, fromName, toName, settings);
+    if (!result.success) return sendError(reply, 409, 'TRANSFER_FAILED', 'Insufficient balance');
+    return sendOk(reply, result);
+  });
+
+  app.post(`${base}/hunt`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    const parsed = huntSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid hunt payload');
+    const guild = client.guilds.cache.get(guildId);
+    const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
+    const outcome = executeHunt(guildId, userId, parsed.data.difficulty, settings, locale, parsed.data.encounter);
+    if (!outcome.ok) {
+      return sendError(reply, outcome.error === 'disabled' ? 403 : 409, outcome.error?.toUpperCase() ?? 'HUNT_FAILED', outcome.error ?? 'Hunt failed', {
+        nextReadyAtMs: outcome.nextHuntAtMs,
+        requiredEnergy: outcome.requiredEnergy,
+      });
+    }
+    return sendOk(reply, outcome);
+  });
+
+  app.post(`${base}/boss/hit`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    const parsed = bossHitSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid boss hit payload');
+    const result = executeBossHit(guildId, userId, parsed.data.mode, settings);
+    if (!result.ok) {
+      return sendError(reply, result.error === 'disabled' ? 403 : 409, result.error?.toUpperCase() ?? 'BOSS_FAILED', result.error ?? 'Boss hit failed', {
+        retryAfterMs: result.retryAfterMs,
+        requiredEnergy: result.requiredEnergy,
+      });
+    }
+    return sendOk(reply, result);
+  });
+
+  app.post(`${base}/drops/:dropId/claim`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    const dropId = Number.parseInt((request.params as { dropId: string }).dropId, 10);
+    if (!Number.isInteger(dropId) || dropId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid drop ID');
+    const res = claimRpgDropAtomic(dropId, guildId, userId);
+    if (!res.success || !res.drop) return sendError(reply, 409, 'DROP_UNAVAILABLE', res.reason ?? 'already_claimed');
+
+    // Best-effort sync to Discord drop message
+    const guild = client.guilds.cache.get(guildId);
+    const ch = guild?.channels.cache.get(res.drop.channelId);
+    if (ch instanceof TextChannel) {
+      const msg = await ch.messages.fetch(res.drop.messageId).catch(() => null);
+      if (msg && msg.embeds[0]) {
+        const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
+        const emoji = getCurrencyEmoji(settings);
+        const item = res.drop.rewardItemId ? getItemDefinition(res.drop.rewardItemId) : null;
+        const embed = EmbedBuilder.from(msg.embeds[0])
+          .setColor(0x10B981)
+          .setDescription(pickText(locale, {
+            en: `🎉 <@${userId}> claimed **${res.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''}!`,
+            ru: `🎉 <@${userId}> забрал(а) **${res.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''}!`,
+            de: `🎉 <@${userId}> hat **${res.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''} erhalten!`,
+          }))
+          .setFooter({ text: pickText(locale, { en: 'Claimed (Web)', ru: 'Забрано (Web)', de: 'Abgeholt (Web)' }) });
+        await msg.edit({ embeds: [embed], components: [] }).catch(() => {});
+      }
+    }
+    const item = res.drop.rewardItemId ? getItemDefinition(res.drop.rewardItemId) : null;
+    return sendOk(reply, { dropId, rewardCoins: res.drop.rewardCoins, rewardItemName: item?.name ?? null });
+  });
+
+  app.post(`${base}/shop/role/:itemId/buy`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy || !settings.economyEnableShop) return sendError(reply, 403, 'MODULE_DISABLED', 'Shop disabled');
+    const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
+    if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
+    const shopItem = getShopItem(itemId);
+    if (!shopItem || shopItem.guildId !== guildId || !shopItem.enabled) return sendError(reply, 404, 'NOT_FOUND', 'Shop item not found');
+    const result = purchaseItem(guildId, userId, itemId);
+    if (!result.success) return sendError(reply, 409, 'PURCHASE_FAILED', result.error ?? 'Purchase failed');
+
+    let roleAssigned = false;
+    if (shopItem.roleId) {
+      const guild = client.guilds.cache.get(guildId);
+      const member = guild?.members.cache.get(userId) ?? await guild?.members.fetch(userId).catch(() => null);
+      if (member) {
+        await member.roles.add(shopItem.roleId).then(() => { roleAssigned = true; }).catch(() => {});
+      }
+    }
+    return sendOk(reply, { purchased: shopItem.name, price: shopItem.price, roleAssigned });
+  });
+
+  app.post(`${base}/shop/item/:itemId/buy`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy || !settings.economyEnableShop) return sendError(reply, 403, 'MODULE_DISABLED', 'Shop disabled');
+    const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
+    if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
+    const res = purchaseItemDefinition(guildId, userId, itemId);
+    if (!res.success) return sendError(reply, 409, 'PURCHASE_FAILED', res.error ?? 'Purchase failed');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/inventory/:itemId/use`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
+    if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
+    const ok = await doUse(guildId, userId, itemId);
+    if (!ok) return sendError(reply, 409, 'USE_FAILED', 'Item cannot be used or not in inventory');
+    return sendOk(reply, { used: true, itemId });
+  });
+
+  app.post(`${base}/inventory/:itemId/equip`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
+    if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
+    const body = (request.body ?? {}) as { equip?: boolean };
+    const ok = body.equip === false ? await doUnequip(guildId, userId, itemId) : await doEquip(guildId, userId, itemId);
+    if (!ok) return sendError(reply, 409, 'EQUIP_FAILED', 'Could not toggle item equip state');
+    return sendOk(reply, { itemId, equipped: body.equip !== false });
+  });
+
+  app.post(`${base}/craft/upgrade`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableCrafting) return sendError(reply, 403, 'MODULE_DISABLED', 'Forge disabled');
+    const parsed = craftUpgradeSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid upgrade payload');
+    const res = upgradeItem(guildId, userId, parsed.data.itemId, parsed.data.safe, settings);
+    if (!res.ok) return sendError(reply, 409, 'UPGRADE_FAILED', res.error ?? 'Upgrade failed');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/craft/salvage`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableCrafting) return sendError(reply, 403, 'MODULE_DISABLED', 'Forge disabled');
+    const parsed = itemIdSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid salvage payload');
+    const res = salvageItem(guildId, userId, parsed.data.itemId, settings);
+    if (!res.ok) return sendError(reply, 409, 'SALVAGE_FAILED', res.error ?? 'Salvage failed');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/quests/:questKey/claim`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableQuests) return sendError(reply, 403, 'MODULE_DISABLED', 'Quests disabled');
+    const questKey = (request.params as { questKey: string }).questKey as QuestKey;
+    const res = claimDailyQuest(guildId, userId, questKey);
+    if (!res.ok) return sendError(reply, 409, 'CLAIM_FAILED', res.error ?? 'Quest not claimable');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/market/list`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableMarket) return sendError(reply, 403, 'MODULE_DISABLED', 'Market disabled');
+    const parsed = marketListSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid listing payload');
+    const res = createMarketListing(guildId, userId, parsed.data.itemId, parsed.data.price, settings);
+    if (!res.ok) return sendError(reply, 409, 'LIST_FAILED', res.error ?? 'Could not create listing');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/market/:listingId/buy`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableMarket) return sendError(reply, 403, 'MODULE_DISABLED', 'Market disabled');
+    const listingId = Number.parseInt((request.params as { listingId: string }).listingId, 10);
+    if (!Number.isInteger(listingId) || listingId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid listing ID');
+    const res = buyMarketListing(guildId, userId, listingId, settings);
+    if (!res.ok) return sendError(reply, 409, 'BUY_FAILED', res.error ?? 'Purchase failed');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/market/:listingId/cancel`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const listingId = Number.parseInt((request.params as { listingId: string }).listingId, 10);
+    if (!Number.isInteger(listingId) || listingId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid listing ID');
+    const res = cancelMarketListing(guildId, listingId, userId);
+    if (!res.ok) return sendError(reply, 409, 'CANCEL_FAILED', res.error ?? 'Cancel failed');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/clans/create`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableClans) return sendError(reply, 403, 'MODULE_DISABLED', 'Clans disabled');
+    const parsed = clanCreateSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Clan name must be 2–28 chars');
+    const res = createClan(guildId, userId, parsed.data.name, settings);
+    if (!res.ok) return sendError(reply, 409, 'CLAN_CREATE_FAILED', res.error ?? 'Could not create clan');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/clans/:clanId/join`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableClans) return sendError(reply, 403, 'MODULE_DISABLED', 'Clans disabled');
+    const clanId = Number.parseInt((request.params as { clanId: string }).clanId, 10);
+    if (!Number.isInteger(clanId) || clanId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid clan ID');
+    const res = joinClan(guildId, userId, clanId, settings);
+    if (!res.ok) return sendError(reply, 409, 'CLAN_JOIN_FAILED', res.error ?? 'Could not join clan');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/clans/leave`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const res = leaveClan(guildId, userId);
+    if (!res.ok) return sendError(reply, 409, 'CLAN_LEAVE_FAILED', res.error ?? 'Could not leave clan');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/clans/donate`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const parsed = amountSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid donation amount');
+    const res = donateToClan(guildId, userId, parsed.data.amount);
+    if (!res.ok) return sendError(reply, 409, 'CLAN_DONATE_FAILED', res.error ?? 'Could not donate');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/clans/upgrade`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    const res = upgradeClan(guildId, userId, settings);
+    if (!res.ok) return sendError(reply, 409, 'CLAN_UPGRADE_FAILED', res.error ?? 'Could not upgrade clan');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/hero/class`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableClasses) return sendError(reply, 403, 'MODULE_DISABLED', 'Classes disabled');
+    const parsed = classSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid class');
+    const res = selectRpgClass(guildId, userId, parsed.data.classKey, settings);
+    if (!res.ok) return sendError(reply, 409, 'CLASS_FAILED', res.error ?? 'Could not switch class');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/hero/pet`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnablePets) return sendError(reply, 403, 'MODULE_DISABLED', 'Pets disabled');
+    const parsed = petSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid pet');
+    const res = adoptOrUpgradePet(guildId, userId, parsed.data.petKey, settings);
+    if (!res.ok) return sendError(reply, 409, 'PET_FAILED', res.error ?? 'Could not adopt/upgrade pet');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/rob`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableRob) return sendError(reply, 403, 'MODULE_DISABLED', 'Robbery disabled');
+    const parsed = robSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid target');
+    const res = executeRobbery(guildId, userId, parsed.data.targetUserId, settings);
+    if (!res.ok) return sendError(reply, 409, res.error?.toUpperCase() ?? 'ROB_FAILED', res.error ?? 'Robbery failed', { nextReadyAtMs: res.nextRobAtMs });
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/casino/flip`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy || !settings.economyEnableCasino) return sendError(reply, 403, 'MODULE_DISABLED', 'Casino disabled');
+    const parsed = flipSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid bet');
+    if (!removeBalance(guildId, userId, parsed.data.bet)) return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Not enough coins');
+    const result: 'heads' | 'tails' = randomInt(0, 1) === 0 ? 'heads' : 'tails';
+    const won = result === parsed.data.choice;
+    const payout = won ? parsed.data.bet * 2 : 0;
+    if (won) addBalance(guildId, userId, payout);
+    logTransaction(guildId, userId, 'gamble', won ? parsed.data.bet : -parsed.data.bet, `Coinflip ${result} (${won ? 'win' : 'loss'})`);
+    incrementQuestProgress(guildId, userId, 'casino', 1, settings);
+    checkWalletAchievements(guildId, userId);
+    return sendOk(reply, { won, result, bet: parsed.data.bet, payout, net: won ? parsed.data.bet : -parsed.data.bet });
+  });
+
+  app.post(`${base}/casino/slots`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy || !settings.economyEnableCasino) return sendError(reply, 403, 'MODULE_DISABLED', 'Casino disabled');
+    const parsed = slotsSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid bet');
+    if (!removeBalance(guildId, userId, parsed.data.bet)) return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Not enough coins');
+    const reels = [
+      SLOT_SYMBOLS[randomInt(0, SLOT_SYMBOLS.length - 1)],
+      SLOT_SYMBOLS[randomInt(0, SLOT_SYMBOLS.length - 1)],
+      SLOT_SYMBOLS[randomInt(0, SLOT_SYMBOLS.length - 1)],
+    ];
+    let mult = 0;
+    if (reels[0] === reels[1] && reels[1] === reels[2]) {
+      mult = reels[0] === '7️⃣' ? 8 : reels[0] === '💎' ? 5 : 3;
+    } else if (reels[0] === reels[1] || reels[1] === reels[2] || reels[0] === reels[2]) {
+      mult = 1.5;
+    }
+    const payout = Math.round(parsed.data.bet * mult);
+    const won = payout > 0;
+    if (won) addBalance(guildId, userId, payout);
+    logTransaction(guildId, userId, 'gamble', payout - parsed.data.bet, `Slots ${reels.join('')}`);
+    incrementQuestProgress(guildId, userId, 'casino', 1, settings);
+    checkWalletAchievements(guildId, userId);
+    return sendOk(reply, { won, reels, mult, bet: parsed.data.bet, payout, net: payout - parsed.data.bet });
+  });
+}

@@ -6,7 +6,7 @@ import { Client, Guild, GuildMember, PermissionFlagsBits } from 'discord.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { env } from '../../config/env.js';
 import { isGuildAdminOverridden } from '../../database/repositories/adminOverrideRepo.js';
-import { isManager } from '../../database/repositories/settingsRepo.js';
+import { getGuildSettings, isManager } from '../../database/repositories/settingsRepo.js';
 import { SNOWFLAKE_REGEX } from '../utils/validators.js';
 import type { GuildAccessRole, RbacTier } from '../types.js';
 
@@ -237,5 +237,147 @@ export function requireGuildRole(
     }
 
     request.obGuildTier = tier;
+  };
+}
+
+export interface PlayableRpgGuild {
+  guildId: string;
+  name: string;
+  iconUrl: string | null;
+  memberCount: number;
+  currencyName: string;
+  currencyEmoji: string;
+  enableRpg: boolean;
+  enableBoss: boolean;
+  enableMarket: boolean;
+  enableClans: boolean;
+  enableQuests: boolean;
+  enableCrafting: boolean;
+  enableClasses: boolean;
+  enablePets: boolean;
+  enableRob: boolean;
+  enableCasino: boolean;
+  seasonNumber: number;
+  isManagerOrAdmin: boolean;
+}
+
+export async function resolvePlayableRpgGuilds(
+  client: Client,
+  userId: string,
+  adminIds: string[] = env.botAdminIds
+): Promise<PlayableRpgGuild[]> {
+  const botAdmin = isBotAdmin(userId, adminIds);
+  const guilds = Array.from(client.guilds.cache.values());
+  const results: PlayableRpgGuild[] = [];
+
+  const concurrency = 5;
+  for (let i = 0; i < guilds.length; i += concurrency) {
+    const chunk = guilds.slice(i, i + concurrency);
+    const resolved = await Promise.all(
+      chunk.map(async (guild) => {
+        const settings = getGuildSettings(guild.id);
+        if (!settings.enableEconomy) return null;
+
+        let isMember = botAdmin;
+        let isManagerOrAdmin = botAdmin;
+        if (!botAdmin) {
+          const member = await fetchGuildMemberSafe(guild, userId);
+          if (!member) return null;
+          isMember = true;
+          const isOwner = guild.ownerId === userId;
+          const overridden = isGuildAdminOverridden(guild.id);
+          const roleIds = member.roles.cache.map((r) => r.id);
+          isManagerOrAdmin =
+            isOwner ||
+            (!overridden && member.permissions.has(PermissionFlagsBits.Administrator)) ||
+            isManager(guild.id, roleIds);
+        }
+        if (!isMember) return null;
+
+        return {
+          guildId: guild.id,
+          name: guild.name,
+          iconUrl: guild.iconURL({ size: 128 }),
+          memberCount: guild.memberCount,
+          currencyName: settings.economyCurrencyName,
+          currencyEmoji: settings.economyCurrencyEmoji,
+          enableRpg: settings.economyEnableRpg,
+          enableBoss: settings.economyEnableBoss,
+          enableMarket: settings.economyEnableMarket,
+          enableClans: settings.economyEnableClans,
+          enableQuests: settings.economyEnableQuests,
+          enableCrafting: settings.economyEnableCrafting,
+          enableClasses: settings.economyEnableClasses,
+          enablePets: settings.economyEnablePets,
+          enableRob: settings.economyEnableRob,
+          enableCasino: settings.economyEnableCasino,
+          seasonNumber: settings.economySeasonNumber ?? 1,
+          isManagerOrAdmin,
+        };
+      })
+    );
+    for (const item of resolved) {
+      if (item) results.push(item);
+    }
+  }
+
+  return results;
+}
+
+export function requireGuildMember(
+  client: Client,
+  adminIds: string[] = env.botAdminIds
+) {
+  return async function guildMemberGuard(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+    const userId = request.obUserId;
+    const guildId = (request.params as Record<string, string | undefined>).guildId;
+
+    if (!guildId || !SNOWFLAKE_REGEX.test(guildId)) {
+      reply.code(400).send({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: 'Invalid guild ID' },
+        meta: { timestamp: Date.now() },
+      });
+      return reply;
+    }
+
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) {
+      reply.code(404).send({
+        success: false,
+        error: { code: 'GUILD_NOT_FOUND', message: 'Bot is not present in the target guild' },
+        meta: { timestamp: Date.now() },
+      });
+      return reply;
+    }
+
+    if (!userId) {
+      reply.code(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Missing authenticated user' },
+        meta: { timestamp: Date.now() },
+      });
+      return reply;
+    }
+
+    if (isBotAdmin(userId, adminIds)) {
+      request.obGuildTier = 'bot_admin';
+      return;
+    }
+
+    const member = await fetchGuildMemberSafe(guild, userId);
+    if (!member) {
+      reply.code(403).send({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You must be a member of this Discord server to play' },
+        meta: { timestamp: Date.now() },
+      });
+      return reply;
+    }
+
+    const tier = await resolveGuildAccess(client, guildId, userId, adminIds);
+    if (tier) {
+      request.obGuildTier = tier;
+    }
   };
 }

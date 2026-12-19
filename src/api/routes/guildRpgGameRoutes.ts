@@ -1,0 +1,339 @@
+// Copyright (c) 2026 Murr (https://github.com/vtstv)
+// OnceButler Control API - Web RPG Player State & Target Search Routes
+// Licensed under MIT License
+
+import type { Client, Guild } from 'discord.js';
+import type { FastifyInstance } from 'fastify';
+import { env } from '../../config/env.js';
+import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettingsRepo.js';
+import {
+  getRecentTransactions,
+  getShopItems,
+  getTopBalances,
+  getWallet,
+  xpForNextRpgLevel,
+} from '../../database/repositories/economyRepo.js';
+import {
+  getCombatStats,
+  getInventory,
+  getItemDefinition,
+  getShopItemDefinitions,
+} from '../../database/repositories/inventoryRepo.js';
+import { getMemberStats } from '../../database/repositories/memberStatsRepo.js';
+import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
+import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from '../../rpg/rpgAchievements.js';
+import { getActiveBoss, getBossLeaderboard, getPlayerBossDamage } from '../../rpg/rpgBossService.js';
+import { getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/rpgClansRepo.js';
+import { RPG_CLASSES, RPG_PETS, getActiveModifiers } from '../../rpg/rpgClassesPets.js';
+import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
+import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
+import { getActiveMarketListings } from '../../rpg/rpgMarketRepo.js';
+import { ensureDailyQuests } from '../../rpg/rpgQuestsService.js';
+import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
+import { requireGuildMember } from '../auth/rbac.js';
+import { sendError, sendOk } from '../utils/httpHelpers.js';
+
+function resolveMemberInfo(guild: Guild, userId: string): { displayName: string; avatarUrl: string | null } {
+  const m = guild.members.cache.get(userId);
+  if (m) {
+    return {
+      displayName: m.displayName || m.user.username,
+      avatarUrl: m.user.displayAvatarURL({ size: 64 }),
+    };
+  }
+  return { displayName: `User ${userId.slice(-4)}`, avatarUrl: null };
+}
+
+export function registerGuildRpgGameRoutes(
+  app: FastifyInstance,
+  client: Client,
+  botAdminIds: string[] = env.botAdminIds
+): void {
+  const guard = requireGuildMember(client, botAdminIds);
+
+  app.get('/api/v1/guilds/:guildId/rpg-game/state', { preHandler: guard }, async (request, reply) => {
+    const guildId = (request.params as { guildId: string }).guildId;
+    const userId = request.obUserId!;
+    const guild = client.guilds.cache.get(guildId)!;
+    const settings = getGuildSettings(guildId);
+
+    if (!settings.enableEconomy) {
+      return sendError(reply, 403, 'MODULE_DISABLED', 'Economy & RPG module is disabled on this server');
+    }
+
+    const globalCfg = getGlobalEconomyRpgConfig();
+    const wallet = getWallet(guildId, userId);
+    const memberStats = getMemberStats(guildId, userId);
+    const combatStats = getCombatStats(guildId, userId);
+    const modifiers = getActiveModifiers(guildId, userId);
+    const clanHuntBonusPct = getUserClanHuntBonusPct(guildId, userId);
+
+    const rawInventory = getInventory(guildId, userId);
+    const inventory = rawInventory
+      .map((row) => {
+        const def = getItemDefinition(row.itemId);
+        if (!def) return null;
+        return {
+          itemId: row.itemId,
+          quantity: row.quantity,
+          equipped: row.equipped,
+          upgradeLevel: row.upgradeLevel ?? 0,
+          item: {
+            id: def.id,
+            name: def.name,
+            description: def.description,
+            type: def.type,
+            rarity: def.rarity,
+            price: def.price,
+            attackBonus: def.attackBonus,
+            defenseBonus: def.defenseBonus,
+            healthBonus: def.healthBonus,
+            critChanceBonus: def.critChanceBonus,
+            energyRestore: def.energyRestore,
+            moodRestore: def.moodRestore,
+          },
+        };
+      })
+      .filter(Boolean);
+
+    const roleShop = getShopItems(guildId, true).map((s) => ({
+      id: s.id,
+      name: s.name,
+      description: s.description,
+      price: s.price,
+      roleId: s.roleId,
+      roleName: s.roleId ? (guild.roles.cache.get(s.roleId)?.name ?? null) : null,
+      stock: s.stock,
+    }));
+
+    const gearShop = getShopItemDefinitions(guildId).map((d) => ({
+      id: d.id,
+      name: d.name,
+      description: d.description,
+      type: d.type,
+      rarity: d.rarity,
+      price: d.price,
+      attackBonus: d.attackBonus,
+      defenseBonus: d.defenseBonus,
+      healthBonus: d.healthBonus,
+      critChanceBonus: d.critChanceBonus,
+      energyRestore: d.energyRestore,
+      moodRestore: d.moodRestore,
+    }));
+
+    const quests = settings.economyEnableQuests && settings.economyEnableRpg
+      ? ensureDailyQuests(guildId, userId, settings)
+      : [];
+
+    const activeBossRow = settings.economyEnableBoss && settings.economyEnableRpg ? getActiveBoss(guildId) : null;
+    const activeBoss = activeBossRow
+      ? {
+          id: activeBossRow.id,
+          name: activeBossRow.name,
+          maxHp: activeBossRow.max_hp,
+          currentHp: activeBossRow.current_hp,
+          rewardPool: activeBossRow.reward_pool,
+          spawnedAt: activeBossRow.spawned_at,
+          endsAt: activeBossRow.ends_at,
+          playerDamage: getPlayerBossDamage(activeBossRow.id, userId),
+          topDamagers: getBossLeaderboard(activeBossRow.id, 10).map((d) => ({
+            userId: d.user_id,
+            damage: d.damage,
+            hits: d.hits,
+            ...resolveMemberInfo(guild, d.user_id),
+          })),
+        }
+      : null;
+
+    const userClan = settings.economyEnableClans ? getUserClan(guildId, userId) : null;
+    const clans = settings.economyEnableClans
+      ? getGuildClans(guildId).map((c) => ({
+          ...c,
+          ownerName: resolveMemberInfo(guild, c.ownerId).displayName,
+        }))
+      : [];
+
+    const market = settings.economyEnableMarket
+      ? getActiveMarketListings(guildId, 30).map((l) => ({
+          ...l,
+          sellerName: resolveMemberInfo(guild, l.sellerId).displayName,
+          isMine: l.sellerId === userId,
+        }))
+      : [];
+
+    const unlockedAch = new Set(getUnlockedAchievements(guildId, userId));
+    const achievements = RPG_ACHIEVEMENTS.map((a) => ({
+      id: a.id,
+      emoji: a.emoji,
+      rewardCoins: a.rewardCoins,
+      rewardXp: a.rewardXp,
+      title: a.title,
+      desc: a.desc,
+      unlocked: unlockedAch.has(a.id),
+    }));
+
+    const drops = getActiveUnclaimedDrops(guildId, 10).map((d) => {
+      const rewardItem = d.rewardItemId ? getItemDefinition(d.rewardItemId) : null;
+      return {
+        id: d.id,
+        rewardCoins: d.rewardCoins,
+        rewardItemName: rewardItem?.name ?? null,
+        rewardItemRarity: rewardItem?.rarity ?? null,
+        expiresAt: d.expiresAt,
+      };
+    });
+
+    const leaderboard = getTopBalances(guildId, 15).map((w, idx) => ({
+      rank: idx + 1,
+      userId: w.userId,
+      balance: w.balance,
+      bank: w.bank,
+      total: w.balance + w.bank,
+      rpgLevel: w.rpgLevel,
+      ...resolveMemberInfo(guild, w.userId),
+    }));
+
+    const seasons = getSeasonArchive(guildId).slice(0, 5);
+    const recentTx = getRecentTransactions(guildId, 15, userId);
+
+    const lastWorkMs = wallet.lastWork ? new Date(wallet.lastWork).getTime() : 0;
+    const workCdMs = Math.max(globalCfg.minWorkCooldownMinutes, settings.economyWorkCooldown ?? 30) * 60 * 1000;
+    const lastHuntMs = wallet.lastHunt ? new Date(wallet.lastHunt).getTime() : 0;
+    const huntCdMs = getHuntCooldownMs(settings);
+    const lastDailyMs = wallet.lastDaily ? new Date(wallet.lastDaily).getTime() : 0;
+    const robCdMs = Math.max(5, settings.economyRobCooldownMinutes ?? 60) * 60 * 1000;
+    const bossCdMs = Math.max(5, settings.economyBossHitCooldownSec ?? 30) * 1000;
+    const bossLastHitMs = activeBoss?.playerDamage.lastHitAt ?? 0;
+
+    return sendOk(reply, {
+      guild: {
+        guildId: guild.id,
+        name: guild.name,
+        iconUrl: guild.iconURL({ size: 128 }),
+        memberCount: guild.memberCount,
+        isManagerOrAdmin: request.obGuildTier === 'bot_admin' || request.obGuildTier === 'guild_admin' || request.obGuildTier === 'guild_manager',
+      },
+      config: {
+        currencyName: settings.economyCurrencyName,
+        currencyEmoji: settings.economyCurrencyEmoji,
+        language: settings.economyLanguage,
+        dailyAmount: Math.min(globalCfg.maxDailyReward, settings.economyDailyAmount),
+        dailyStreakBonus: settings.economyDailyStreakBonus,
+        dailyMaxStreakBonus: settings.economyDailyMaxStreakBonus,
+        workMin: Math.min(globalCfg.maxWorkReward, settings.economyWorkMin),
+        workMax: Math.min(globalCfg.maxWorkReward, settings.economyWorkMax),
+        workCooldownMinutes: Math.max(globalCfg.minWorkCooldownMinutes, settings.economyWorkCooldown),
+        bankInterest: Math.min(globalCfg.maxBankInterest, settings.economyBankInterest),
+        bankInterestIntervalHours: settings.economyBankInterestIntervalHours,
+        transferFee: settings.economyTransferFee,
+        enableBank: settings.economyEnableBank,
+        enableShop: settings.economyEnableShop,
+        enableRpg: settings.economyEnableRpg,
+        enableCasino: settings.economyEnableCasino,
+        enableDuels: settings.economyEnableDuels && globalCfg.allowDuelsCoinsGlobal,
+        enablePve: settings.economyEnablePve && globalCfg.allowPveGlobal,
+        enableEncounters: settings.economyEnableEncounters,
+        enableDrops: settings.economyEnableDrops && globalCfg.allowDropsGlobal,
+        enableQuests: settings.economyEnableQuests,
+        enableCrafting: settings.economyEnableCrafting,
+        upgradeMaxLevel: settings.economyUpgradeMaxLevel,
+        upgradeSuccessRate: settings.economyUpgradeSuccessRate,
+        upgradeBaseCost: settings.economyUpgradeBaseCost,
+        salvageCoinPct: settings.economySalvageCoinPct,
+        enableMarket: settings.economyEnableMarket,
+        marketMaxListings: settings.economyMarketMaxListings,
+        enableBoss: settings.economyEnableBoss && globalCfg.allowPveGlobal,
+        bossEnergyCost: settings.economyBossEnergyCost,
+        bossHitCooldownSec: settings.economyBossHitCooldownSec,
+        enableClans: settings.economyEnableClans,
+        clanCreateCost: settings.economyClanCreateCost,
+        clanMaxMembers: settings.economyClanMaxMembers,
+        clanMaxLevel: settings.economyClanMaxLevel,
+        enableClasses: settings.economyEnableClasses,
+        classSwitchCost: settings.economyClassSwitchCost,
+        enablePets: settings.economyEnablePets,
+        petUnlockCost: settings.economyPetUnlockCost,
+        enableRob: settings.economyEnableRob,
+        robSuccessChance: settings.economyRobSuccessChance,
+        robMaxStealPct: settings.economyRobMaxStealPct,
+        robFinePct: settings.economyRobFinePct,
+        robCooldownMinutes: settings.economyRobCooldownMinutes,
+        robMinTargetCash: settings.economyRobMinTargetCash,
+        huntEnergyCost: settings.economyHuntEnergyCost,
+        huntCooldownMinutes: Math.max(globalCfg.minHuntCooldownMinutes, settings.economyHuntCooldownMinutes),
+        seasonNumber: settings.economySeasonNumber ?? 1,
+        passiveEnergyTickEnabled:
+          settings.enableDynamicRoles || settings.enableAutoLeaderboard || settings.enableAchievements,
+      },
+      wallet: {
+        ...wallet,
+        xpForNext: xpForNextRpgLevel(wallet.rpgLevel),
+      },
+      cooldowns: {
+        dailyReadyAt: lastDailyMs > 0 ? lastDailyMs + 24 * 60 * 60 * 1000 : 0,
+        workReadyAt: lastWorkMs > 0 ? lastWorkMs + workCdMs : 0,
+        huntReadyAt: lastHuntMs > 0 ? lastHuntMs + huntCdMs : 0,
+        robReadyAt: wallet.lastRob > 0 ? wallet.lastRob + robCdMs : 0,
+        bossReadyAt: bossLastHitMs > 0 ? bossLastHitMs + bossCdMs : 0,
+      },
+      stats: {
+        mood: Math.round(memberStats.mood),
+        energy: Math.round(memberStats.energy),
+        activity: Math.round(memberStats.activity),
+      },
+      combatStats,
+      modifiers: { ...modifiers, clanHuntBonusPct },
+      inventory,
+      shop: { roles: roleShop, gear: gearShop },
+      quests,
+      activeBoss,
+      userClan,
+      clans,
+      market,
+      achievements,
+      drops,
+      leaderboard,
+      seasons,
+      recentTx,
+      catalog: {
+        huntTiers: Object.values(HUNT_TIERS).map((t) => ({
+          key: t.key,
+          emoji: t.emoji,
+          label: t.label,
+          enemyPower: t.enemyPower,
+          energyCost: Math.max(1, Math.round((settings.economyHuntEnergyCost ?? 15) * t.energyMult)),
+          rewardMult: t.rewardMult,
+          xpBase: t.xpReward,
+        })),
+        classes: Object.values(RPG_CLASSES),
+        pets: Object.values(RPG_PETS),
+      },
+    });
+  });
+
+  app.get('/api/v1/guilds/:guildId/rpg-game/targets', { preHandler: guard }, async (request, reply) => {
+    const guildId = (request.params as { guildId: string }).guildId;
+    const userId = request.obUserId!;
+    const guild = client.guilds.cache.get(guildId)!;
+    const rawQ = String(((request.query as { q?: string }).q ?? '')).trim().toLowerCase();
+
+    const results: Array<{ userId: string; displayName: string; avatarUrl: string | null; balance: number }> = [];
+    for (const member of guild.members.cache.values()) {
+      if (member.user.bot || member.id === userId) continue;
+      const dn = member.displayName || member.user.username;
+      if (rawQ && !dn.toLowerCase().includes(rawQ) && !member.user.username.toLowerCase().includes(rawQ) && !member.id.includes(rawQ)) {
+        continue;
+      }
+      const w = getWallet(guildId, member.id);
+      results.push({
+        userId: member.id,
+        displayName: dn,
+        avatarUrl: member.user.displayAvatarURL({ size: 64 }),
+        balance: w.balance,
+      });
+      if (results.length >= 15) break;
+    }
+
+    return sendOk(reply, { targets: results });
+  });
+}

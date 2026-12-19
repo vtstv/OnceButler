@@ -153,6 +153,15 @@ export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
     }
     row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:hero').setLabel(pickText(locale, { en: 'Hero', ru: 'Герой', de: 'Held' })).setEmoji('🎭').setStyle(ButtonStyle.Primary));
     components.push(row3);
+
+    const row4 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setLabel(pickText(locale, { en: 'Play in Browser', ru: 'Играть в браузере', de: 'Im Browser spielen' }))
+        .setEmoji('🌐')
+        .setStyle(ButtonStyle.Link)
+        .setURL(`https://rpg.murr.li/play/${guild.id}`)
+    );
+    components.push(row4);
   }
 
   return { embeds: [embed], components };
