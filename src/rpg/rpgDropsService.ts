@@ -29,7 +29,7 @@ import {
   markDropExpired,
 } from './rpgDropsRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
-import { getActiveBoss, spawnRaidBoss } from './rpgBossService.js';
+import { expireDueBosses, getActiveBoss, spawnRaidBoss, syncBossDiscordMessage } from './rpgBossService.js';
 import { expireOldMarketListings } from './rpgMarketRepo.js';
 
 export async function spawnChestDrop(
@@ -176,17 +176,21 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
       }
     }
 
-    // 3. Scheduled server Raid Boss
+    // 3. Scheduled server Raid Boss (expire due bosses first, then spawn if none active)
+    const expiredBosses = expireDueBosses(guild.id, now);
+    for (const eb of expiredBosses) {
+      await syncBossDiscordMessage(client, eb.id, settings).catch(() => {});
+    }
     if (
       globalCfg.allowPveGlobal &&
       settings.economyEnableBoss &&
       (settings.economyBossChannelId || settings.economyHubChannelId) &&
-      !getActiveBoss(guild.id)
+      !getActiveBoss(guild.id, now)
     ) {
       const bossIntervalMs = Math.max(1, settings.economyBossIntervalHours ?? 24) * 60 * 60 * 1000;
       const lastBossAt = settings.economyLastBossAt ?? 0;
       if (now - lastBossAt >= bossIntervalMs) {
-        await spawnRaidBoss(client, guild.id, settings.economyBossChannelId).catch(err => {
+        await spawnRaidBoss(client, guild.id, settings.economyBossChannelId, now).catch(err => {
           console.error(`[RPG BOSS] Failed in ${guild.name}:`, err);
         });
       }

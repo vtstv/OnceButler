@@ -17,13 +17,14 @@ import { addBalance, addRpgXp, addShards, getWallet, logTransaction } from '../d
 import { addToInventory, getCombatStats } from '../database/repositories/inventoryRepo.js';
 import { getMemberStats, upsertMemberStats } from '../database/repositories/memberStatsRepo.js';
 import { getGuildSettings, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
+import type { Locale } from '../utils/i18n.js';
 import { randomInt } from '../utils/random.js';
 import { unlockAchievement } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { pickRandomLootItem } from './rpgCombat.js';
-import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
-import { incrementQuestProgress } from './rpgQuestsService.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
+import { getCurrencyEmoji, resolveEconomyLocale, tRpg } from './rpgFormat.js';
+import { incrementQuestProgress } from './rpgQuestsService.js';
 
 const BOSS_NAME_KEYS = [
   'rpg.boss.name0',
@@ -33,87 +34,376 @@ const BOSS_NAME_KEYS = [
   'rpg.boss.name4',
 ];
 
+const BOSS_DURATION_MS = 6 * 60 * 60 * 1000;
+const activeSpawns = new Set<string>();
+
+export interface BossRow {
+  id: number;
+  guild_id: string;
+  channel_id: string;
+  message_id: string;
+  name: string;
+  max_hp: number;
+  current_hp: number;
+  reward_pool: number;
+  status: 'active' | 'defeated' | 'expired' | 'cancelled';
+  spawned_at: number;
+  ends_at: number;
+  ended_at?: number | null;
+  message_sync_failed?: number;
+}
+
+export interface BossDamager {
+  user_id: string;
+  damage: number;
+  hits?: number;
+}
+
 function hpBar(cur: number, max: number): string {
   const ratio = max > 0 ? Math.max(0, Math.min(1, cur / max)) : 0;
   const filled = Math.round(ratio * 12);
   return `${'█'.repeat(filled)}${'░'.repeat(12 - filled)} ${Math.round(ratio * 100)}%`;
 }
 
-export function getActiveBoss(guildId: string): any | null {
+/**
+ * Exact largest-remainder (Hamilton) apportionment of the announced reward pool.
+ * Policy: sum of coin payouts ALWAYS equals exactly `rewardPool` (no phantom bonus coins).
+ * Ties in fractional remainder break by higher damage, then ascending user_id.
+ */
+export function distributeBossRewardPool(
+  participants: Array<{ user_id: string; damage: number }>,
+  rewardPool: number
+): Array<{ user_id: string; damage: number; share: number }> {
+  const pool = Math.max(0, Math.floor(rewardPool));
+  const valid = participants.filter((p) => p.damage > 0);
+  if (valid.length === 0 || pool === 0) {
+    return participants.map((p) => ({ ...p, share: 0 }));
+  }
+
+  const totalDmg = valid.reduce((sum, p) => sum + p.damage, 0);
+  const allocations = valid.map((p) => {
+    const exact = (p.damage * pool) / totalDmg;
+    const base = Math.floor(exact);
+    return {
+      user_id: p.user_id,
+      damage: p.damage,
+      base,
+      remainder: exact - base,
+    };
+  });
+
+  const distributed = allocations.reduce((sum, a) => sum + a.base, 0);
+  let remaining = pool - distributed;
+
+  const byRemainder = [...allocations].sort((a, b) => {
+    if (Math.abs(b.remainder - a.remainder) > 1e-12) return b.remainder - a.remainder;
+    if (b.damage !== a.damage) return b.damage - a.damage;
+    return a.user_id.localeCompare(b.user_id);
+  });
+
+  const bonusMap = new Map<string, number>();
+  for (let i = 0; i < byRemainder.length && remaining > 0; i++) {
+    bonusMap.set(byRemainder[i].user_id, 1);
+    remaining -= 1;
+  }
+
+  return allocations.map((a) => ({
+    user_id: a.user_id,
+    damage: a.damage,
+    share: a.base + (bonusMap.get(a.user_id) ?? 0),
+  }));
+}
+
+export function expireDueBosses(guildId?: string, nowMs: number = Date.now()): BossRow[] {
   const db = getDb();
-  return db.prepare(`SELECT * FROM rpg_raid_bosses WHERE guild_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`).get(guildId) ?? null;
+  const tx = db.transaction(() => {
+    const due = guildId
+      ? (db
+          .prepare(`SELECT * FROM rpg_raid_bosses WHERE guild_id = ? AND status = 'active' AND ends_at <= ?`)
+          .all(guildId, nowMs) as BossRow[])
+      : (db
+          .prepare(`SELECT * FROM rpg_raid_bosses WHERE status = 'active' AND ends_at <= ?`)
+          .all(nowMs) as BossRow[]);
+
+    if (due.length === 0) return [] as BossRow[];
+
+    const stmt = db.prepare(
+      `UPDATE rpg_raid_bosses SET status = 'expired', ended_at = ? WHERE id = ? AND status = 'active'`
+    );
+    const closed: BossRow[] = [];
+    for (const row of due) {
+      const res = stmt.run(nowMs, row.id);
+      if (res.changes === 1) {
+        closed.push({ ...row, status: 'expired', ended_at: nowMs });
+      }
+    }
+    return closed;
+  });
+
+  return tx.immediate();
+}
+
+export function getActiveBoss(guildId: string, nowMs: number = Date.now()): BossRow | null {
+  expireDueBosses(guildId, nowMs);
+  const db = getDb();
+  return (
+    (db
+      .prepare(
+        `SELECT * FROM rpg_raid_bosses WHERE guild_id = ? AND status = 'active' AND ends_at > ? ORDER BY id DESC LIMIT 1`
+      )
+      .get(guildId, nowMs) as BossRow | undefined) ?? null
+  );
+}
+
+export function getBossById(bossId: number, guildId?: string): BossRow | null {
+  const db = getDb();
+  const row = guildId
+    ? (db.prepare(`SELECT * FROM rpg_raid_bosses WHERE id = ? AND guild_id = ?`).get(bossId, guildId) as BossRow | undefined)
+    : (db.prepare(`SELECT * FROM rpg_raid_bosses WHERE id = ?`).get(bossId) as BossRow | undefined);
+  return row ?? null;
+}
+
+export function buildBossMessagePayload(
+  boss: Pick<BossRow, 'id' | 'name' | 'max_hp' | 'current_hp' | 'reward_pool' | 'status' | 'ends_at' | 'ended_at'>,
+  topDamagers: BossDamager[],
+  settings: GuildSettings,
+  locale: Locale,
+  nowMs: number = Date.now()
+): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
+  const emoji = getCurrencyEmoji(settings);
+  const isExpired = boss.status === 'expired' || (boss.status === 'active' && nowMs >= boss.ends_at);
+  const isDefeated = boss.status === 'defeated';
+  const isClosed = isDefeated || isExpired || boss.status === 'cancelled';
+
+  const color = isDefeated ? 0x10B981 : isExpired || boss.status === 'cancelled' ? 0x6B7280 : 0xDC2626;
+  const title = isDefeated
+    ? `🏆 ${boss.name} ${tRpg(locale, 'rpg.boss.defeatedBadge')}`
+    : isExpired
+      ? `⌛ ${boss.name} ${tRpg(locale, 'rpg.boss.expiredBadge')}`
+      : tRpg(locale, 'rpg.boss.spawnTitle', { name: boss.name });
+
+  const endTs = Math.floor((isClosed ? (boss.ended_at ?? boss.ends_at) : boss.ends_at) / 1000);
+  const timeLine = isClosed
+    ? `⏱️ ${tRpg(locale, 'rpg.boss.endedLabel')}: <t:${endTs}:R>`
+    : `⏱️ <t:${endTs}:R>`;
+
+  const board =
+    topDamagers.length > 0
+      ? `\n\n**${tRpg(locale, 'rpg.boss.topDamageLabel')}**\n` +
+        topDamagers.map((d, i) => `${i + 1}. <@${d.user_id}> — **${d.damage}**`).join('\n')
+      : '';
+
+  const embed = new EmbedBuilder()
+    .setColor(color)
+    .setTitle(title)
+    .setDescription(
+      `❤️ **HP:** \`${hpBar(boss.current_hp, boss.max_hp)}\` (${boss.current_hp}/${boss.max_hp})\n` +
+      `💰 **${tRpg(locale, 'rpg.boss.poolLabel')}:** **${boss.reward_pool.toLocaleString()}** ${emoji}\n` +
+      `${timeLine}${board}`
+    );
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`rpg_boss:hit:${boss.id}`)
+      .setLabel(tRpg(locale, 'rpg.boss.strikeBtn'))
+      .setEmoji('⚔️')
+      .setStyle(ButtonStyle.Danger)
+      .setDisabled(isClosed),
+    new ButtonBuilder()
+      .setCustomId(`rpg_boss:heavy:${boss.id}`)
+      .setLabel(tRpg(locale, 'rpg.boss.heavyBtn'))
+      .setEmoji('💥')
+      .setStyle(ButtonStyle.Primary)
+      .setDisabled(isClosed)
+  );
+
+  return { embeds: [embed], components: [row] };
+}
+
+function isDiscordNotFoundError(err: any): boolean {
+  const code = err?.code;
+  const status = err?.status;
+  return code === 10008 || code === 10003 || status === 404;
+}
+
+export async function syncBossDiscordMessage(
+  client: Client,
+  bossId: number,
+  settingsOverride?: GuildSettings
+): Promise<{ ok: boolean; deleted?: boolean; error?: string }> {
+  const boss = getBossById(bossId);
+  if (!boss) return { ok: false, error: 'Boss not found' };
+  if (!boss.channel_id || !boss.message_id) return { ok: false, error: 'No message linked' };
+
+  const guild = client.guilds.cache.get(boss.guild_id);
+  if (!guild) return { ok: false, error: 'Guild not found' };
+  const channel = guild.channels.cache.get(boss.channel_id);
+  if (!channel || !(channel instanceof TextChannel)) {
+    getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1 WHERE id = ?`).run(bossId);
+    return { ok: false, deleted: true, error: 'Channel not found' };
+  }
+
+  try {
+    const msg = await channel.messages.fetch(boss.message_id);
+    const settings = settingsOverride ?? getGuildSettings(boss.guild_id);
+    const locale = resolveEconomyLocale(settings, guild.preferredLocale);
+    const topDamagers = getBossLeaderboard(bossId, 5);
+    const payload = buildBossMessagePayload(boss, topDamagers, settings, locale);
+    await msg.edit(payload);
+    getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 0 WHERE id = ?`).run(bossId);
+    return { ok: true };
+  } catch (err: any) {
+    const deleted = isDiscordNotFoundError(err);
+    getDb().prepare(`UPDATE rpg_raid_bosses SET message_sync_failed = 1 WHERE id = ?`).run(bossId);
+    return { ok: false, deleted, error: err?.message ?? 'Failed to edit Discord boss message' };
+  }
 }
 
 export async function spawnRaidBoss(
   client: Client,
   guildId: string,
-  channelOverride?: string | null
+  channelOverride?: string | null,
+  nowMs: number = Date.now()
 ): Promise<{ ok: boolean; bossId?: number; error?: string }> {
-  const guild = client.guilds.cache.get(guildId);
-  if (!guild) return { ok: false, error: 'Guild not found' };
-  const settings = getGuildSettings(guildId);
-  if (!settings.enableEconomy || !settings.economyEnableBoss) return { ok: false, error: 'Raid bosses are disabled.' };
-  const channelId = channelOverride || settings.economyBossChannelId || settings.economyHubChannelId;
-  if (!channelId) return { ok: false, error: 'No boss channel configured.' };
-  const channel = guild.channels.cache.get(channelId);
-  if (!channel || !(channel instanceof TextChannel)) return { ok: false, error: 'Invalid text channel.' };
+  if (activeSpawns.has(guildId)) {
+    return { ok: false, error: 'Boss spawn already in progress.' };
+  }
 
-  const locale = resolveEconomyLocale(settings, guild.preferredLocale);
-  const emoji = getCurrencyEmoji(settings);
-  const nameKey = BOSS_NAME_KEYS[randomInt(0, BOSS_NAME_KEYS.length - 1)];
-  const name = tRpg(locale, nameKey);
-  const maxHp = Math.max(200, settings.economyBossBaseHp ?? 1200);
-  const rewardPool = Math.max(100, settings.economyBossRewardPool ?? 1500);
-  const now = Date.now();
-  const endsAt = now + 6 * 60 * 60 * 1000;
+  activeSpawns.add(guildId);
+  try {
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return { ok: false, error: 'Guild not found' };
+    const settings = getGuildSettings(guildId);
+    if (!settings.enableEconomy || !settings.economyEnableBoss) {
+      return { ok: false, error: 'Raid bosses are disabled.' };
+    }
+    if (getActiveBoss(guildId, nowMs)) {
+      return { ok: false, error: 'An active raid boss already exists.' };
+    }
 
-  const embed = new EmbedBuilder()
-    .setColor(0xDC2626)
-    .setTitle(tRpg(locale, 'rpg.boss.spawnTitle', { name }))
-    .setDescription(
-      `❤️ **HP:** \`${hpBar(maxHp, maxHp)}\` (${maxHp}/${maxHp})\n` +
-      `💰 **${tRpg(locale, 'rpg.boss.poolLabel')}:** **${rewardPool.toLocaleString()}** ${emoji}\n` +
-      `⏱️ <t:${Math.floor(endsAt / 1000)}:R>`
+    const channelId = channelOverride || settings.economyBossChannelId || settings.economyHubChannelId;
+    if (!channelId) return { ok: false, error: 'No boss channel configured.' };
+    const channel = guild.channels.cache.get(channelId);
+    if (!channel || !(channel instanceof TextChannel)) return { ok: false, error: 'Invalid text channel.' };
+
+    const locale = resolveEconomyLocale(settings, guild.preferredLocale);
+    const nameKey = BOSS_NAME_KEYS[randomInt(0, BOSS_NAME_KEYS.length - 1)];
+    const name = tRpg(locale, nameKey);
+    const maxHp = Math.max(200, settings.economyBossBaseHp ?? 1200);
+    const rewardPool = Math.max(100, settings.economyBossRewardPool ?? 1500);
+    const endsAt = nowMs + BOSS_DURATION_MS;
+
+    // 1. Send placeholder post outside any DB transaction
+    const previewPayload = buildBossMessagePayload(
+      { id: 0, name, max_hp: maxHp, current_hp: maxHp, reward_pool: rewardPool, status: 'active', ends_at: endsAt },
+      [],
+      settings,
+      locale,
+      nowMs
     );
+    let msg: Awaited<ReturnType<TextChannel['send']>>;
+    try {
+      msg = await channel.send({ embeds: previewPayload.embeds });
+    } catch (err: any) {
+      return { ok: false, error: err?.message ?? 'Failed to post boss message.' };
+    }
 
-  const msg = await channel.send({ embeds: [embed] });
-  const db = getDb();
-  const res = db.prepare(`
-    INSERT INTO rpg_raid_bosses (guild_id, channel_id, message_id, name, max_hp, current_hp, reward_pool, status, spawned_at, ends_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-  `).run(guildId, channel.id, msg.id, name, maxHp, maxHp, rewardPool, now, endsAt);
-  const bossId = Number(res.lastInsertRowid);
+    // 2. Atomically insert active boss row (guarded by partial unique index)
+    const db = getDb();
+    let bossId = 0;
+    try {
+      const insertTx = db.transaction(() => {
+        const due = db
+          .prepare(`SELECT id FROM rpg_raid_bosses WHERE guild_id = ? AND status = 'active' AND ends_at <= ?`)
+          .all(guildId, nowMs) as Array<{ id: number }>;
+        for (const r of due) {
+          db.prepare(`UPDATE rpg_raid_bosses SET status = 'expired', ended_at = ? WHERE id = ? AND status = 'active'`).run(
+            nowMs,
+            r.id
+          );
+        }
+        const existing = db
+          .prepare(`SELECT id FROM rpg_raid_bosses WHERE guild_id = ? AND status = 'active' AND ends_at > ? LIMIT 1`)
+          .get(guildId, nowMs);
+        if (existing) return 0;
 
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`rpg_boss:hit:${bossId}`).setLabel(tRpg(locale, 'rpg.boss.strikeBtn')).setEmoji('⚔️').setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(`rpg_boss:heavy:${bossId}`).setLabel(tRpg(locale, 'rpg.boss.heavyBtn')).setEmoji('💥').setStyle(ButtonStyle.Primary)
-  );
-  await msg.edit({ embeds: [embed], components: [row] }).catch(() => {});
-  updateGuildSettings(guildId, { economyLastBossAt: now });
-  return { ok: true, bossId };
+        const res = db
+          .prepare(
+            `INSERT INTO rpg_raid_bosses (guild_id, channel_id, message_id, name, max_hp, current_hp, reward_pool, status, spawned_at, ends_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`
+          )
+          .run(guildId, channel.id, msg.id, name, maxHp, maxHp, rewardPool, nowMs, endsAt);
+        return Number(res.lastInsertRowid);
+      });
+      bossId = insertTx.immediate();
+    } catch (err: any) {
+      await msg.delete().catch(() => {});
+      return { ok: false, error: err?.message ?? 'Active boss already exists.' };
+    }
+
+    if (!bossId) {
+      await msg.delete().catch(() => {});
+      return { ok: false, error: 'An active raid boss already exists.' };
+    }
+
+    // 3. Attach interactive buttons carrying the concrete bossId; roll back if edit fails
+    const livePayload = buildBossMessagePayload(
+      { id: bossId, name, max_hp: maxHp, current_hp: maxHp, reward_pool: rewardPool, status: 'active', ends_at: endsAt },
+      [],
+      settings,
+      locale,
+      nowMs
+    );
+    try {
+      await msg.edit(livePayload);
+    } catch (err: any) {
+      db.prepare(`UPDATE rpg_raid_bosses SET status = 'cancelled', ended_at = ? WHERE id = ?`).run(nowMs, bossId);
+      await msg.delete().catch(() => {});
+      return { ok: false, error: err?.message ?? 'Failed to attach raid boss controls.' };
+    }
+
+    updateGuildSettings(guildId, { economyLastBossAt: nowMs });
+    return { ok: true, bossId };
+  } finally {
+    activeSpawns.delete(guildId);
+  }
 }
+
+export type BossHitError =
+  | 'disabled'
+  | 'no_boss'
+  | 'expired'
+  | 'defeated'
+  | 'cooldown'
+  | 'no_energy';
 
 export interface BossHitResult {
   ok: boolean;
-  error?: 'disabled' | 'no_boss' | 'cooldown' | 'no_energy';
+  error?: BossHitError;
   retryAfterMs?: number;
   requiredEnergy?: number;
+  activeBossId?: number | null;
   damage?: number;
+  rawDamage?: number;
+  overkill?: number;
   crit?: boolean;
   energySpent?: number;
   bossId?: number;
   bossName?: string;
   newHp?: number;
   maxHp?: number;
+  endsAt?: number;
   rewardPool?: number;
   defeated?: boolean;
+  status?: 'active' | 'defeated' | 'expired';
   topDamagers?: Array<{ user_id: string; damage: number; hits?: number }>;
+  payouts?: Array<{ user_id: string; damage: number; share: number }>;
 }
 
 export function getBossLeaderboard(bossId: number, limit = 10): Array<{ user_id: string; damage: number; hits: number }> {
   const db = getDb();
   return db
-    .prepare(`SELECT user_id, damage, hits FROM rpg_raid_damage WHERE boss_id = ? ORDER BY damage DESC LIMIT ?`)
+    .prepare(`SELECT user_id, damage, hits FROM rpg_raid_damage WHERE boss_id = ? ORDER BY damage DESC, user_id ASC LIMIT ?`)
     .all(bossId, limit) as Array<{ user_id: string; damage: number; hits: number }>;
 }
 
@@ -130,133 +420,194 @@ export function executeBossHit(
   userId: string,
   mode: 'hit' | 'heavy',
   settings: GuildSettings,
-  explicitBossId?: number
+  explicitBossId?: number,
+  nowMs: number = Date.now()
 ): BossHitResult {
   if (!settings.enableEconomy || !settings.economyEnableRpg || !settings.economyEnableBoss) {
     return { ok: false, error: 'disabled' };
   }
 
   const db = getDb();
-  const boss = explicitBossId
-    ? (db.prepare(`SELECT * FROM rpg_raid_bosses WHERE id = ? AND guild_id = ?`).get(explicitBossId, guildId) as any)
-    : getActiveBoss(guildId);
-
-  if (!boss || boss.status !== 'active') {
-    return { ok: false, error: 'no_boss' };
-  }
-
-  const bossId = boss.id as number;
-  const now = Date.now();
   const cdMs = Math.max(5, settings.economyBossHitCooldownSec ?? 30) * 1000;
-  const prev = db
-    .prepare(`SELECT last_hit_at FROM rpg_raid_damage WHERE boss_id = ? AND user_id = ?`)
-    .get(bossId, userId) as { last_hit_at: number } | undefined;
-  if (prev && now < prev.last_hit_at + cdMs) {
-    return { ok: false, error: 'cooldown', retryAfterMs: prev.last_hit_at + cdMs - now };
-  }
-
   const baseCost = Math.max(1, settings.economyBossEnergyCost ?? 10);
   const cost = mode === 'heavy' ? Math.round(baseCost * 1.8) : baseCost;
-  const stats = getMemberStats(guildId, userId);
-  if (stats.energy < cost) {
-    return { ok: false, error: 'no_energy', requiredEnergy: cost };
-  }
 
-  const wallet = getWallet(guildId, userId);
-  const combat = getCombatStats(guildId, userId);
-  const mods = getActiveModifiers(guildId, userId);
-  const crit = randomInt(1, 100) <= Math.min(80, 10 + combat.critChanceBonus + mods.critBonus);
-  const rawDmg =
-    (28 + (wallet.rpgLevel - 1) * 5 + combat.attackBonus * 1.6) *
-    mods.atkMult *
-    mods.bossDmgMult *
-    (mode === 'heavy' ? 1.75 : 1) *
-    (crit ? 1.45 : 1);
-  const damage = Math.max(5, Math.round(rawDmg + randomInt(0, 18)));
+  const tx = db.transaction((): BossHitResult => {
+    const activeRow = db
+      .prepare(
+        `SELECT id, ends_at FROM rpg_raid_bosses WHERE guild_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`
+      )
+      .get(guildId) as { id: number; ends_at: number } | undefined;
 
-  stats.energy = Math.max(0, stats.energy - cost);
-  upsertMemberStats(stats);
+    let activeBossId: number | null = activeRow?.id ?? null;
+    if (activeRow && nowMs >= activeRow.ends_at) {
+      db.prepare(`UPDATE rpg_raid_bosses SET status = 'expired', ended_at = ? WHERE id = ? AND status = 'active'`).run(
+        nowMs,
+        activeRow.id
+      );
+      activeBossId = null;
+    }
 
-  let defeated = false;
-  let newHp = boss.current_hp as number;
-  let topDamagers: Array<{ user_id: string; damage: number; hits: number }> = [];
+    const boss = explicitBossId
+      ? (db
+          .prepare(`SELECT * FROM rpg_raid_bosses WHERE id = ? AND guild_id = ?`)
+          .get(explicitBossId, guildId) as BossRow | undefined)
+      : activeBossId
+        ? (db
+            .prepare(`SELECT * FROM rpg_raid_bosses WHERE id = ? AND guild_id = ?`)
+            .get(activeBossId, guildId) as BossRow | undefined)
+        : undefined;
 
-  const tx = db.transaction(() => {
-    const fresh = db.prepare(`SELECT current_hp, status FROM rpg_raid_bosses WHERE id = ?`).get(bossId) as any;
-    if (!fresh || fresh.status !== 'active') return;
-    newHp = Math.max(0, fresh.current_hp - damage);
-    db.prepare(`
-      INSERT INTO rpg_raid_damage (boss_id, user_id, damage, hits, last_hit_at)
-      VALUES (?, ?, ?, 1, ?)
-      ON CONFLICT(boss_id, user_id) DO UPDATE SET
-        damage = damage + excluded.damage,
-        hits = hits + 1,
-        last_hit_at = excluded.last_hit_at
-    `).run(bossId, userId, damage, now);
+    if (!boss) {
+      return { ok: false, error: 'no_boss', activeBossId };
+    }
+
+    if (boss.status === 'defeated') {
+      return { ok: false, error: 'defeated', bossId: boss.id, activeBossId };
+    }
+
+    if (boss.status === 'expired' || (boss.status === 'active' && nowMs >= boss.ends_at)) {
+      if (boss.status === 'active') {
+        db.prepare(`UPDATE rpg_raid_bosses SET status = 'expired', ended_at = ? WHERE id = ? AND status = 'active'`).run(
+          nowMs,
+          boss.id
+        );
+      }
+      return {
+        ok: false,
+        error: 'expired',
+        bossId: boss.id,
+        activeBossId: activeBossId === boss.id ? null : activeBossId,
+      };
+    }
+
+    if (boss.status !== 'active' || boss.current_hp <= 0) {
+      return { ok: false, error: 'no_boss', bossId: boss.id, activeBossId };
+    }
+
+    const bossId = boss.id;
+    const prev = db
+      .prepare(`SELECT last_hit_at FROM rpg_raid_damage WHERE boss_id = ? AND user_id = ?`)
+      .get(bossId, userId) as { last_hit_at: number } | undefined;
+    if (prev && nowMs < prev.last_hit_at + cdMs) {
+      return { ok: false, error: 'cooldown', bossId, retryAfterMs: prev.last_hit_at + cdMs - nowMs };
+    }
+
+    const stats = getMemberStats(guildId, userId);
+    if (stats.energy < cost) {
+      return { ok: false, error: 'no_energy', bossId, requiredEnergy: cost };
+    }
+
+    const wallet = getWallet(guildId, userId);
+    const combat = getCombatStats(guildId, userId);
+    const mods = getActiveModifiers(guildId, userId);
+    const crit = randomInt(1, 100) <= Math.min(80, 10 + combat.critChanceBonus + mods.critBonus);
+    const rawFloat =
+      (28 + (wallet.rpgLevel - 1) * 5 + combat.attackBonus * 1.6) *
+      mods.atkMult *
+      mods.bossDmgMult *
+      (mode === 'heavy' ? 1.75 : 1) *
+      (crit ? 1.45 : 1);
+    const rawDamage = Math.max(5, Math.round(rawFloat + randomInt(0, 18)));
+    // Cap applied damage to remaining HP so overkill never inflates total damage or reward share
+    const damage = Math.min(rawDamage, boss.current_hp);
+    const overkill = Math.max(0, rawDamage - damage);
+    const newHp = Math.max(0, boss.current_hp - damage);
+
+    // Deduct energy inside the same transaction as the accepted hit
+    stats.energy = Math.max(0, stats.energy - cost);
+    upsertMemberStats(stats);
+
+    db.prepare(
+      `INSERT INTO rpg_raid_damage (boss_id, user_id, damage, hits, last_hit_at)
+       VALUES (?, ?, ?, 1, ?)
+       ON CONFLICT(boss_id, user_id) DO UPDATE SET
+         damage = damage + excluded.damage,
+         hits = hits + 1,
+         last_hit_at = excluded.last_hit_at`
+    ).run(bossId, userId, damage, nowMs);
+
     db.prepare(`UPDATE rpg_raid_bosses SET current_hp = ? WHERE id = ?`).run(newHp, bossId);
 
-    topDamagers = db
-      .prepare(`SELECT user_id, damage, hits FROM rpg_raid_damage WHERE boss_id = ? ORDER BY damage DESC LIMIT 5`)
-      .all(bossId) as any[];
+    // Quest progress updated inside the same transaction (only when hit is accepted)
+    incrementQuestProgress(guildId, userId, 'boss', 1, settings, nowMs);
+
+    const topDamagers = db
+      .prepare(
+        `SELECT user_id, damage, hits FROM rpg_raid_damage WHERE boss_id = ? ORDER BY damage DESC, user_id ASC LIMIT 5`
+      )
+      .all(bossId) as Array<{ user_id: string; damage: number; hits: number }>;
+
+    let defeated = false;
+    let payouts: Array<{ user_id: string; damage: number; share: number }> | undefined;
 
     if (newHp <= 0) {
-      defeated = true;
-      db.prepare(`UPDATE rpg_raid_bosses SET status = 'defeated' WHERE id = ?`).run(bossId);
-      const allDmg = db
-        .prepare(`SELECT user_id, damage FROM rpg_raid_damage WHERE boss_id = ? ORDER BY damage DESC`)
-        .all(bossId) as Array<{ user_id: string; damage: number }>;
-      const totalDmg = Math.max(1, allDmg.reduce((s, r) => s + r.damage, 0));
-      for (let i = 0; i < allDmg.length; i++) {
-        const p = allDmg[i];
-        const share = Math.max(25, Math.round((p.damage / totalDmg) * boss.reward_pool));
-        addBalance(guildId, p.user_id, share);
-        addRpgXp(guildId, p.user_id, i < 3 ? 120 : 60);
-        addShards(guildId, p.user_id, i < 3 ? 5 : 2);
-        logTransaction(guildId, p.user_id, 'boss', share, `Raid boss ${boss.name} reward`);
-        unlockAchievement(guildId, p.user_id, 'boss_slayer');
-        if (i < 3) {
-          const loot = pickRandomLootItem(guildId, 'hard');
-          if (loot) addToInventory(guildId, p.user_id, loot.id, 1);
+      const closed = db
+        .prepare(`UPDATE rpg_raid_bosses SET status = 'defeated', ended_at = ? WHERE id = ? AND status = 'active'`)
+        .run(nowMs, bossId);
+      if (closed.changes === 1) {
+        defeated = true;
+        const allDmg = db
+          .prepare(`SELECT user_id, damage FROM rpg_raid_damage WHERE boss_id = ? ORDER BY damage DESC, user_id ASC`)
+          .all(bossId) as Array<{ user_id: string; damage: number }>;
+        payouts = distributeBossRewardPool(allDmg, boss.reward_pool);
+
+        for (let i = 0; i < payouts.length; i++) {
+          const p = payouts[i];
+          if (p.share > 0) {
+            addBalance(guildId, p.user_id, p.share);
+            logTransaction(guildId, p.user_id, 'boss', p.share, `Raid boss ${boss.name} reward`);
+          }
+          addRpgXp(guildId, p.user_id, i < 3 ? 120 : 60);
+          addShards(guildId, p.user_id, i < 3 ? 5 : 2);
+          unlockAchievement(guildId, p.user_id, 'boss_slayer');
+          if (i < 3) {
+            const loot = pickRandomLootItem(guildId, 'hard');
+            if (loot) addToInventory(guildId, p.user_id, loot.id, 1);
+          }
         }
+        recordRpgEvent({
+          guildId,
+          eventType: 'boss_defeat',
+          actorId: userId,
+          summary: boss.name,
+          meta: { bossName: boss.name, rewardPool: boss.reward_pool, participants: payouts.length },
+        });
       }
-      recordRpgEvent({
-        guildId,
-        eventType: 'boss_defeat',
-        actorId: userId,
-        summary: boss.name,
-        meta: { bossName: boss.name, rewardPool: boss.reward_pool, participants: allDmg.length },
-      });
     }
+
+    return {
+      ok: true,
+      bossId,
+      bossName: boss.name,
+      damage,
+      rawDamage,
+      overkill,
+      crit,
+      energySpent: cost,
+      newHp,
+      maxHp: boss.max_hp,
+      endsAt: boss.ends_at,
+      rewardPool: boss.reward_pool,
+      defeated,
+      status: defeated ? 'defeated' : 'active',
+      topDamagers,
+      payouts,
+    };
   });
-  tx();
 
-  incrementQuestProgress(guildId, userId, 'boss', 1, settings);
-
-  return {
-    ok: true,
-    bossId,
-    bossName: boss.name,
-    damage,
-    crit,
-    energySpent: cost,
-    newHp,
-    maxHp: boss.max_hp,
-    rewardPool: boss.reward_pool,
-    defeated,
-    topDamagers,
-  };
+  return tx.immediate();
 }
 
 export async function handleBossInteraction(interaction: ButtonInteraction): Promise<void> {
   if (!interaction.guild) return;
   const [, mode, rawId] = interaction.customId.split(':');
   const bossId = Number.parseInt(rawId ?? '', 10);
-  if (!Number.isInteger(bossId)) return;
+  if (!Number.isInteger(bossId) || bossId <= 0) return;
 
   const guild = interaction.guild;
   const settings = getGuildSettings(guild.id);
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
-  const emoji = getCurrencyEmoji(settings);
 
   const result = executeBossHit(
     guild.id,
@@ -267,37 +618,48 @@ export async function handleBossInteraction(interaction: ButtonInteraction): Pro
   );
 
   if (!result.ok) {
+    // If boss is closed (expired/defeated), refresh the clicked message to disable its buttons
+    if (result.error === 'expired' || result.error === 'defeated') {
+      const bossRow = getBossById(bossId, guild.id);
+      if (bossRow) {
+        const payload = buildBossMessagePayload(bossRow, getBossLeaderboard(bossId, 5), settings, locale);
+        await interaction.update(payload).catch(() => {});
+        const msg =
+          result.error === 'expired' ? tRpg(locale, 'rpg.boss.expired') : tRpg(locale, 'rpg.boss.defeated');
+        await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+        return;
+      }
+    }
+
     const msg =
       result.error === 'cooldown'
         ? tRpg(locale, 'rpg.boss.cooldown', { ts: Math.ceil((Date.now() + (result.retryAfterMs ?? 0)) / 1000) })
         : result.error === 'no_energy'
           ? tRpg(locale, 'rpg.boss.noEnergy', { energy: result.requiredEnergy ?? 0 })
-          : tRpg(locale, 'rpg.boss.inactive');
-    await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
+          : result.error === 'expired'
+            ? tRpg(locale, 'rpg.boss.expired')
+            : result.error === 'defeated'
+              ? tRpg(locale, 'rpg.boss.defeated')
+              : result.activeBossId && result.activeBossId !== bossId
+                ? tRpg(locale, 'rpg.boss.stale')
+                : tRpg(locale, 'rpg.boss.inactive');
+    await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
     return;
   }
 
-  const board = (result.topDamagers ?? []).map((d, i) => `${i + 1}. <@${d.user_id}> — **${d.damage}**`).join('\n');
-  const updatedEmbed = EmbedBuilder.from(interaction.message.embeds[0] ?? new EmbedBuilder())
-    .setColor(result.defeated ? 0x10B981 : 0xDC2626)
-    .setTitle(
-      result.defeated
-        ? `🏆 ${result.bossName} ${tRpg(locale, 'rpg.boss.defeatedBadge')}`
-        : `👑 ${result.bossName}`
-    )
-    .setDescription(
-      `❤️ **HP:** \`${hpBar(result.newHp ?? 0, result.maxHp ?? 1)}\` (${result.newHp}/${result.maxHp})\n` +
-      `💰 **${tRpg(locale, 'rpg.boss.poolLabel')}:** **${(result.rewardPool ?? 0).toLocaleString()}** ${emoji}\n\n` +
-      `**${tRpg(locale, 'rpg.boss.topDamageLabel')}**\n${board}`
-    );
-
-  await interaction.update({ embeds: [updatedEmbed], components: result.defeated ? [] : interaction.message.components }).catch(() => {});
-  await interaction.followUp({
-    content: `${result.crit ? '💥 **CRIT!** ' : '⚔️ '}${tRpg(locale, 'rpg.boss.hitReply', {
-      damage: result.damage ?? 0,
-      name: result.bossName ?? '',
-      energy: result.energySpent ?? 0,
-    })}`,
-    flags: MessageFlags.Ephemeral,
-  }).catch(() => {});
+  const updatedRow = getBossById(bossId, guild.id);
+  if (updatedRow) {
+    const payload = buildBossMessagePayload(updatedRow, result.topDamagers ?? [], settings, locale);
+    await interaction.update(payload).catch(() => {});
+  }
+  await interaction
+    .followUp({
+      content: `${result.crit ? '💥 **CRIT!** ' : '⚔️ '}${tRpg(locale, 'rpg.boss.hitReply', {
+        damage: result.damage ?? 0,
+        name: result.bossName ?? '',
+        energy: result.energySpent ?? 0,
+      })}`,
+      flags: MessageFlags.Ephemeral,
+    })
+    .catch(() => {});
 }

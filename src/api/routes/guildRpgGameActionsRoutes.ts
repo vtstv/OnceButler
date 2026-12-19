@@ -25,7 +25,7 @@ import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { doEquip, doUnequip, doUse } from '../../bot/commands/inventory/actions.js';
 import { checkWalletAchievements } from '../../rpg/rpgAchievements.js';
 import { executeDailyClaim, executePlayerTransfer, executeWorkClaim } from '../../rpg/rpgActions.js';
-import { executeBossHit } from '../../rpg/rpgBossService.js';
+import { executeBossHit, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from '../../rpg/rpgClansRepo.js';
 import { adoptOrUpgradePet, selectRpgClass } from '../../rpg/rpgClassesPets.js';
 import { executeHunt } from '../../rpg/rpgCombat.js';
@@ -51,7 +51,10 @@ const huntSchema = z.object({
   difficulty: z.enum(['easy', 'normal', 'hard', 'boss']),
   encounter: z.enum(['attack', 'stealth', 'scout']).optional().default('attack'),
 });
-const bossHitSchema = z.object({ mode: z.enum(['hit', 'heavy']).optional().default('hit') });
+const bossHitSchema = z.object({
+  mode: z.enum(['hit', 'heavy']).optional().default('hit'),
+  bossId: z.number().int().positive().optional(),
+});
 const craftUpgradeSchema = z.object({
   itemId: z.number().int().positive(),
   safe: z.boolean().optional().default(false),
@@ -170,14 +173,44 @@ export function registerGuildRpgGameActionsRoutes(
     const { guildId, userId, settings } = getContext(request);
     const parsed = bossHitSchema.safeParse(request.body ?? {});
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid boss hit payload');
-    const result = executeBossHit(guildId, userId, parsed.data.mode, settings);
+    const result = executeBossHit(guildId, userId, parsed.data.mode, settings, parsed.data.bossId);
     if (!result.ok) {
-      return sendError(reply, result.error === 'disabled' ? 403 : 409, result.error?.toUpperCase() ?? 'BOSS_FAILED', result.error ?? 'Boss hit failed', {
+      const status = result.error === 'disabled' ? 403 : 409;
+      const code =
+        result.error === 'disabled'
+          ? 'MODULE_DISABLED'
+          : result.error === 'expired'
+            ? 'BOSS_EXPIRED'
+            : result.error === 'defeated'
+              ? 'BOSS_DEFEATED'
+              : result.error === 'no_boss' && parsed.data.bossId && result.activeBossId && result.activeBossId !== parsed.data.bossId
+                ? 'BOSS_CHANGED'
+                : result.error?.toUpperCase() ?? 'BOSS_FAILED';
+      // Best-effort sync Discord message if boss just transitioned to expired
+      if (result.error === 'expired' && result.bossId) {
+        await syncBossDiscordMessage(client, result.bossId, settings).catch(() => {});
+      }
+      return sendError(reply, status, code, result.error ?? 'Boss hit failed', {
         retryAfterMs: result.retryAfterMs,
         requiredEnergy: result.requiredEnergy,
+        bossId: result.bossId ?? null,
+        activeBossId: result.activeBossId ?? null,
       });
     }
-    return sendOk(reply, result);
+
+    // Best-effort Discord post sync OUTSIDE transaction; never fail or retry combat hit
+    let discordSynced = false;
+    let discordMessageDeleted = false;
+    if (result.bossId) {
+      const syncRes = await syncBossDiscordMessage(client, result.bossId, settings).catch(() => ({
+        ok: false,
+        deleted: false,
+      }));
+      discordSynced = Boolean(syncRes.ok);
+      discordMessageDeleted = Boolean(syncRes.deleted);
+    }
+
+    return sendOk(reply, { ...result, discordSynced, discordMessageDeleted });
   });
 
   app.post(`${base}/drops/:dropId/claim`, { preHandler: guard }, async (request, reply) => {
@@ -311,10 +344,12 @@ export function registerGuildRpgGameActionsRoutes(
 
   app.post(`${base}/quests/:questKey/claim`, { preHandler: guard }, async (request, reply) => {
     const { guildId, userId, settings } = getContext(request);
-    if (!settings.economyEnableQuests) return sendError(reply, 403, 'MODULE_DISABLED', 'Quests disabled');
     const questKey = (request.params as { questKey: string }).questKey as QuestKey;
-    const res = claimDailyQuest(guildId, userId, questKey);
-    if (!res.ok) return sendError(reply, 409, 'CLAIM_FAILED', res.error ?? 'Quest not claimable');
+    const res = claimDailyQuest(guildId, userId, questKey, settings);
+    if (!res.ok) {
+      const status = res.code === 'MODULE_DISABLED' ? 403 : 409;
+      return sendError(reply, status, res.code ?? 'CLAIM_FAILED', res.error ?? 'Quest not claimable');
+    }
     return sendOk(reply, res);
   });
 
@@ -476,7 +511,9 @@ export function registerGuildRpgGameActionsRoutes(
     const parsed = duelChallengeSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid duel payload');
     const res = createWebDuelChallenge(guildId, userId, parsed.data.opponentId, parsed.data.betCoins, settings);
-    if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not create duel', { retryAfterMs: res.retryAfterMs });
+    if (!res.ok) {
+      return sendError(reply, res.code === 'MODULE_DISABLED' ? 403 : 409, res.code ?? 'DUEL_FAILED', res.error ?? 'Could not create duel', { retryAfterMs: res.retryAfterMs });
+    }
 
     // Best-effort Discord DM notification to challenged player
     if (res.duel) {
@@ -551,7 +588,7 @@ export function registerGuildRpgGameActionsRoutes(
     const duelId = Number.parseInt((request.params as { duelId: string }).duelId, 10);
     if (!Number.isInteger(duelId) || duelId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid duel ID');
     const res = acceptWebDuel(guildId, duelId, userId, settings);
-    if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not accept duel');
+    if (!res.ok) return sendError(reply, res.code === 'MODULE_DISABLED' ? 403 : 409, res.code ?? 'DUEL_FAILED', res.error ?? 'Could not accept duel');
     return sendOk(reply, res);
   });
 
