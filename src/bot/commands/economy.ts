@@ -325,7 +325,13 @@ async function handleShop(interaction: ChatInputCommandInteraction, _locale: Loc
     await interaction.reply({ content: '🏪 Shop is disabled on this server.', flags: MessageFlags.Ephemeral });
     return;
   }
-  const view = buildShopMenuView(interaction.guild!, interaction.user.id, settings, 'roles');
+  const view = buildShopMenuView(
+    interaction.guild!,
+    interaction.user.id,
+    settings,
+    settings.economyEnableRpg ? 'weapons' : 'roles',
+    0
+  );
   await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
 }
 

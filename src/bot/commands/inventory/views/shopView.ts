@@ -13,7 +13,7 @@ import {
 import { t, Locale } from '../../../../utils/i18n.js';
 import { getWallet } from '../../../../database/repositories/economyRepo.js';
 import { getGuildSettings } from '../../../../database/repositories/settingsRepo.js';
-import { getCurrencyEmoji } from '../../../../rpg/rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName } from '../../../../rpg/rpgFormat.js';
 import {
   getShopItemDefinitions,
   getItemDefinition,
@@ -35,11 +35,16 @@ export function buildShopView(
     ? items
     : items.filter(i => i.type === state.category);
 
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(totalPages - 1, state.page || 0));
+  const pageItems = filteredItems.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
   const formatItem = (item: ItemDefinition) => {
     const emoji = RARITY_EMOJI[item.rarity];
     const typeEmoji = TYPE_EMOJI[item.type];
     const affordable = wallet.balance >= item.price ? '✅' : '❌';
-    return `${emoji} ${typeEmoji} **${item.name}** — ${item.price.toLocaleString()} ${CURRENCY_EMOJI} ${affordable}\n   ${getStatPreview(item)}`;
+    return `${emoji} ${typeEmoji} **${localizeRpgItemName(item.name, locale)}** — ${item.price.toLocaleString()} ${CURRENCY_EMOJI} ${affordable}\n   ${getStatPreview(item)}`;
   };
 
   let description = `💰 **${t(locale, 'inventory.yourBalance')}:** ${wallet.balance.toLocaleString()} ${CURRENCY_EMOJI}\n\n`;
@@ -47,10 +52,7 @@ export function buildShopView(
   if (filteredItems.length === 0) {
     description += t(locale, 'inventory.noItems');
   } else {
-    description += filteredItems.slice(0, 10).map(formatItem).join('\n');
-    if (filteredItems.length > 10) {
-      description += `\n\n*...and ${filteredItems.length - 10} more items*`;
-    }
+    description += pageItems.map(formatItem).join('\n');
   }
 
   const embed = new EmbedBuilder()
@@ -58,7 +60,20 @@ export function buildShopView(
     .setDescription(description)
     .setColor(0x9B59B6);
 
+  if (totalPages > 1) {
+    embed.setFooter({ text: `${safePage + 1} / ${totalPages} (${filteredItems.length})` });
+  }
+
   const components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
+
+  const quickCatRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId('shop_cat:all').setLabel(t(locale, 'inventory.allCategories')).setEmoji('📦').setStyle(state.category === 'all' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('shop_cat:weapon').setLabel(t(locale, 'inventory.weapons')).setEmoji('⚔️').setStyle(state.category === 'weapon' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('shop_cat:armor').setLabel(t(locale, 'inventory.armor')).setEmoji('🦺').setStyle(state.category === 'armor' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('shop_cat:ring').setLabel(t(locale, 'inventory.rings')).setEmoji('💍').setStyle(state.category === 'ring' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('shop_cat:potion').setLabel(t(locale, 'inventory.potions')).setEmoji('🧪').setStyle(state.category === 'potion' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+  );
+  components.push(quickCatRow);
 
   const categorySelect = new StringSelectMenuBuilder()
     .setCustomId('shop_category')
@@ -77,13 +92,13 @@ export function buildShopView(
     );
   components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(categorySelect));
 
-  if (filteredItems.length > 0) {
-    const itemOptions = filteredItems.slice(0, 25).map(item => {
+  if (pageItems.length > 0) {
+    const itemOptions = pageItems.map(item => {
       const affordable = wallet.balance >= item.price ? '✅' : '❌';
       return new StringSelectMenuOptionBuilder()
-        .setLabel(`${item.name} - ${item.price.toLocaleString()} ${affordable}`)
+        .setLabel(`${localizeRpgItemName(item.name, locale).slice(0, 68)} - ${item.price.toLocaleString()} ${affordable}`)
         .setValue(`item:${item.id}`)
-        .setDescription(item.description.slice(0, 50))
+        .setDescription(`${item.rarity} ${item.type} ${getStatPreview(item)}`.slice(0, 80))
         .setEmoji(TYPE_EMOJI[item.type]);
     });
 
@@ -92,6 +107,16 @@ export function buildShopView(
       .setPlaceholder(t(locale, 'inventory.selectItem'))
       .addOptions(itemOptions);
     components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(itemSelect));
+  }
+
+  if (totalPages > 1) {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(`shop_page:${Math.max(0, safePage - 1)}`).setLabel('◀️').setStyle(ButtonStyle.Secondary).setDisabled(safePage <= 0),
+        new ButtonBuilder().setCustomId('shop_page_info').setLabel(`${safePage + 1} / ${totalPages}`).setStyle(ButtonStyle.Secondary).setDisabled(true),
+        new ButtonBuilder().setCustomId(`shop_page:${Math.min(totalPages - 1, safePage + 1)}`).setLabel('▶️').setStyle(ButtonStyle.Secondary).setDisabled(safePage >= totalPages - 1),
+      )
+    );
   }
 
   const navRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -122,7 +147,7 @@ export function buildShopItemDetail(
   const canAfford = wallet.balance >= itemDef.price;
 
   const embed = new EmbedBuilder()
-    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${itemDef.name}`)
+    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${localizeRpgItemName(itemDef.name, locale)}`)
     .setDescription(itemDef.description)
     .setColor(RARITY_COLORS[itemDef.rarity])
     .addFields(

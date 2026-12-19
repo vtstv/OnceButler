@@ -288,24 +288,68 @@ export function buildHuntMenuView(guild: Guild, userId: string, settings: GuildS
   return { embeds: [embed], components: rows };
 }
 
-export function buildShopMenuView(guild: Guild, userId: string, settings: GuildSettings, tab: 'roles' | 'gear' = 'roles') {
+export type ShopTabKey = 'weapons' | 'armor' | 'jewelry' | 'potions' | 'roles';
+
+const SHOP_PAGE_SIZE = 15;
+
+const SHOP_TAB_TYPES: Record<Exclude<ShopTabKey, 'roles'>, string[]> = {
+  weapons: ['weapon', 'offhand'],
+  armor: ['head', 'armor', 'gloves', 'boots'],
+  jewelry: ['amulet', 'ring', 'accessory'],
+  potions: ['potion'],
+};
+
+export function normalizeShopTab(raw: string | undefined, rpgEnabled: boolean): ShopTabKey {
+  if (raw === 'roles') return 'roles';
+  if (!rpgEnabled) return 'roles';
+  if (raw === 'weapons' || raw === 'armor' || raw === 'jewelry' || raw === 'potions') return raw;
+  if (raw === 'gear') return 'weapons';
+  return 'weapons';
+}
+
+export function buildShopMenuView(
+  guild: Guild,
+  userId: string,
+  settings: GuildSettings,
+  rawTab: ShopTabKey | 'gear' = 'weapons',
+  page: number = 0
+) {
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
   const wallet = getWallet(guild.id, userId);
+  const tab = normalizeShopTab(rawTab, settings.economyEnableRpg);
 
   const components: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
   const tabsRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
+      .setCustomId('rpg_hub:shop_tab:weapons')
+      .setLabel(tRpg(locale, 'rpg.shop.tabWeapons'))
+      .setEmoji('⚔️')
+      .setStyle(tab === 'weapons' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(!settings.economyEnableRpg),
+    new ButtonBuilder()
+      .setCustomId('rpg_hub:shop_tab:armor')
+      .setLabel(tRpg(locale, 'rpg.shop.tabArmor'))
+      .setEmoji('🛡️')
+      .setStyle(tab === 'armor' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(!settings.economyEnableRpg),
+    new ButtonBuilder()
+      .setCustomId('rpg_hub:shop_tab:jewelry')
+      .setLabel(tRpg(locale, 'rpg.shop.tabJewelry'))
+      .setEmoji('💍')
+      .setStyle(tab === 'jewelry' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(!settings.economyEnableRpg),
+    new ButtonBuilder()
+      .setCustomId('rpg_hub:shop_tab:potions')
+      .setLabel(tRpg(locale, 'rpg.shop.tabPotions'))
+      .setEmoji('🧪')
+      .setStyle(tab === 'potions' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(!settings.economyEnableRpg),
+    new ButtonBuilder()
       .setCustomId('rpg_hub:shop_tab:roles')
       .setLabel(tRpg(locale, 'rpg.shop.tabRoles'))
       .setEmoji('👑')
-      .setStyle(tab === 'roles' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('rpg_hub:shop_tab:gear')
-      .setLabel(tRpg(locale, 'rpg.shop.tabGear'))
-      .setEmoji('⚔️')
-      .setStyle(tab === 'gear' ? ButtonStyle.Primary : ButtonStyle.Secondary)
-      .setDisabled(!settings.economyEnableRpg)
+      .setStyle(tab === 'roles' ? ButtonStyle.Primary : ButtonStyle.Secondary)
   );
   components.push(tabsRow);
 
@@ -313,24 +357,32 @@ export function buildShopMenuView(guild: Guild, userId: string, settings: GuildS
     .setColor(0x9B59B6)
     .setTitle(tRpg(locale, 'rpg.shop.title'));
 
+  let totalPages = 1;
+  let safePage = 0;
+
   if (tab === 'roles') {
     const items = getShopItems(guild.id, true);
+    totalPages = Math.max(1, Math.ceil(items.length / SHOP_PAGE_SIZE));
+    safePage = Math.max(0, Math.min(totalPages - 1, page));
+    const slice = items.slice(safePage * SHOP_PAGE_SIZE, (safePage + 1) * SHOP_PAGE_SIZE);
+
     if (items.length === 0) {
       embed.setDescription(`${tRpg(locale, 'rpg.shop.balanceLabel')}: **${wallet.balance.toLocaleString()}** ${emoji}\n\n${tRpg(locale, 'rpg.shop.rolesEmpty')}`);
     } else {
       embed.setDescription(
         `💰 **${wallet.balance.toLocaleString()}** ${emoji}\n\n` +
-        items.slice(0, 15).map(i => {
+        slice.map(i => {
           const stock = i.stock === -1 ? '∞' : String(i.stock);
           const role = i.roleId ? ` → <@&${i.roleId}>` : '';
-          return `**#${i.id}** ${i.name} — **${i.price.toLocaleString()}** ${emoji} (📦 ${stock})${role}${i.description ? `\n  ${i.description}` : ''}`;
+          const ok = wallet.balance >= i.price ? '✅' : '❌';
+          return `**#${i.id}** ${i.name} — **${i.price.toLocaleString()}** ${emoji} ${ok} (📦 ${stock})${role}${i.description ? `\n  ${i.description}` : ''}`;
         }).join('\n')
       );
       const select = new StringSelectMenuBuilder()
-        .setCustomId('rpg_shop_buy:roles')
+        .setCustomId(`rpg_shop_buy:roles:${safePage}`)
         .setPlaceholder(tRpg(locale, 'rpg.shop.rolesPlaceholder'))
         .addOptions(
-          items.slice(0, 25).map(i =>
+          slice.map(i =>
             new StringSelectMenuOptionBuilder()
               .setLabel(`${i.name.slice(0, 70)} — ${i.price}`)
               .setValue(String(i.id))
@@ -340,21 +392,27 @@ export function buildShopMenuView(guild: Guild, userId: string, settings: GuildS
       components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
     }
   } else {
-    const gear = getShopItemDefinitions(guild.id).filter(i => i.enabled);
-    if (gear.length === 0) {
+    const allowedTypes = new Set(SHOP_TAB_TYPES[tab]);
+    const allGear = getShopItemDefinitions(guild.id).filter(i => i.enabled && allowedTypes.has(i.type));
+    totalPages = Math.max(1, Math.ceil(allGear.length / SHOP_PAGE_SIZE));
+    safePage = Math.max(0, Math.min(totalPages - 1, page));
+    const slice = allGear.slice(safePage * SHOP_PAGE_SIZE, (safePage + 1) * SHOP_PAGE_SIZE);
+
+    if (allGear.length === 0) {
       embed.setDescription(`${tRpg(locale, 'rpg.shop.balanceLabel')}: **${wallet.balance.toLocaleString()}** ${emoji}\n\n${tRpg(locale, 'rpg.shop.gearEmpty')}`);
     } else {
       embed.setDescription(
         `💰 **${wallet.balance.toLocaleString()}** ${emoji}\n\n` +
-        gear.slice(0, 15).map(i =>
-          `${RARITY_EMOJI[i.rarity] ?? '⚪'} ${TYPE_EMOJI[i.type] ?? '📦'} **${localizeRpgItemName(i.name, locale)}** — **${i.price.toLocaleString()}** ${emoji} ${getStatPreview(i)}`
-        ).join('\n')
+        slice.map(i => {
+          const ok = wallet.balance >= i.price ? '✅' : '❌';
+          return `${RARITY_EMOJI[i.rarity] ?? '⚪'} ${TYPE_EMOJI[i.type] ?? '📦'} **${localizeRpgItemName(i.name, locale)}** — **${i.price.toLocaleString()}** ${emoji} ${ok} ${getStatPreview(i)}`;
+        }).join('\n')
       );
       const select = new StringSelectMenuBuilder()
-        .setCustomId('rpg_shop_buy:gear')
+        .setCustomId(`rpg_shop_buy:${tab}:${safePage}`)
         .setPlaceholder(tRpg(locale, 'rpg.shop.gearPlaceholder'))
         .addOptions(
-          gear.slice(0, 25).map(i =>
+          slice.map(i =>
             new StringSelectMenuOptionBuilder()
               .setLabel(`${localizeRpgItemName(i.name, locale).slice(0, 70)} — ${i.price}`)
               .setValue(String(i.id))
@@ -363,6 +421,31 @@ export function buildShopMenuView(guild: Guild, userId: string, settings: GuildS
         );
       components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
     }
+  }
+
+  if (totalPages > 1) {
+    embed.setFooter({
+      text: tRpg(locale, 'rpg.shop.pageLabel', { page: safePage + 1, total: totalPages }),
+    });
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`rpg_hub:shop_page:${tab}:${Math.max(0, safePage - 1)}`)
+          .setLabel('◀️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(safePage <= 0),
+        new ButtonBuilder()
+          .setCustomId(`rpg_hub:shop_page_indicator:${tab}:${safePage}`)
+          .setLabel(`${safePage + 1} / ${totalPages}`)
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true),
+        new ButtonBuilder()
+          .setCustomId(`rpg_hub:shop_page:${tab}:${Math.min(totalPages - 1, safePage + 1)}`)
+          .setLabel('▶️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(safePage >= totalPages - 1)
+      )
+    );
   }
 
   return { embeds: [embed], components };

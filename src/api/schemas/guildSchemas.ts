@@ -92,6 +92,7 @@ export const guildSettingsPatchSchema = z
     economyDailyEnergyBonus: z.number().int().min(0).max(100).optional(),
     economyQuestEnergyBonus: z.number().int().min(0).max(100).optional(),
     economyCraftPotionShardCost: z.number().int().min(1).max(500).optional(),
+    economyDuelDmNotifications: z.boolean().optional(),
     economyEnableMarket: z.boolean().optional(),
     economyMarketMaxListings: z.number().int().min(1).max(20).optional(),
     economyMarketTtlHours: z.number().int().min(1).max(720).optional(),

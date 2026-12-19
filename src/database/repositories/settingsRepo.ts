@@ -126,6 +126,7 @@ export interface GuildSettings {
   economyDailyEnergyBonus: number;
   economyQuestEnergyBonus: number;
   economyCraftPotionShardCost: number;
+  economyDuelDmNotifications: boolean;
   // Giveaways module
   enableGiveaways: boolean;
   giveawayMinDuration: number;
@@ -374,6 +375,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyDailyEnergyBonus: 20,
   economyQuestEnergyBonus: 10,
   economyCraftPotionShardCost: 12,
+  economyDuelDmNotifications: false,
   // Giveaways module
   enableGiveaways: true,
   giveawayMinDuration: 1,
@@ -580,6 +582,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyPassiveEnergyRegenEnabled, economyPassiveEnergyRegenHoursToFull, economyLastEnergyRegenAt,
            economyRestEnabled, economyRestEnergy, economyRestCooldownMinutes,
            economyDailyEnergyBonus, economyQuestEnergyBonus, economyCraftPotionShardCost,
+           economyDuelDmNotifications,
            enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
            enableReactionRoles, reactionRolesChannelId,
            enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -721,6 +724,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyDailyEnergyBonus: row.economyDailyEnergyBonus ?? 20,
     economyQuestEnergyBonus: row.economyQuestEnergyBonus ?? 10,
     economyCraftPotionShardCost: row.economyCraftPotionShardCost ?? 12,
+    economyDuelDmNotifications: row.economyDuelDmNotifications === 1,
     enableGiveaways: row.enableGiveaways !== 0,
     giveawayMinDuration: row.giveawayMinDuration ?? 5,
     giveawayMaxDuration: row.giveawayMaxDuration ?? 10080,
@@ -900,6 +904,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyPassiveEnergyRegenEnabled, economyPassiveEnergyRegenHoursToFull, economyLastEnergyRegenAt,
                                 economyRestEnabled, economyRestEnergy, economyRestCooldownMinutes,
                                 economyDailyEnergyBonus, economyQuestEnergyBonus, economyCraftPotionShardCost,
+                                economyDuelDmNotifications,
                                 enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
                                 enableReactionRoles, reactionRolesChannelId,
                                 enableLeveling, levelingXpPerMessage, levelingXpPerVoiceMinute, levelingXpCooldown, 
@@ -924,7 +929,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(229).fill('?').join(', ')})
+    VALUES (${Array(230).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -1037,6 +1042,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyDailyEnergyBonus = excluded.economyDailyEnergyBonus,
       economyQuestEnergyBonus = excluded.economyQuestEnergyBonus,
       economyCraftPotionShardCost = excluded.economyCraftPotionShardCost,
+      economyDuelDmNotifications = excluded.economyDuelDmNotifications,
       enableGiveaways = excluded.enableGiveaways,
       giveawayMinDuration = excluded.giveawayMinDuration,
       giveawayMaxDuration = excluded.giveawayMaxDuration,
@@ -1267,6 +1273,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyDailyEnergyBonus,
     merged.economyQuestEnergyBonus,
     merged.economyCraftPotionShardCost,
+    merged.economyDuelDmNotifications ? 1 : 0,
     merged.enableGiveaways ? 1 : 0,
     merged.giveawayMinDuration,
     merged.giveawayMaxDuration,

@@ -108,6 +108,15 @@ async function handleInteraction(
       case 'buy':
         await doBuy(guildId, userId, parseInt(value));
         break;
+      case 'shop_cat':
+        state.category = (value as ItemType | 'all') || 'all';
+        state.selectedItemId = null;
+        state.page = 0;
+        break;
+      case 'shop_page':
+        state.page = Math.max(0, parseInt(value, 10) || 0);
+        state.selectedItemId = null;
+        break;
       case 'refresh':
         break;
     }

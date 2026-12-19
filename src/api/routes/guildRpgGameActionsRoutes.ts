@@ -595,8 +595,8 @@ export function registerGuildRpgGameActionsRoutes(
         }
       }
 
-      // 2. Also send a best-effort DM invite to the opponent
-      if (typeof client.users?.fetch === 'function') {
+      // 2. Optional best-effort DM invite to the opponent (disabled by default in guild settings)
+      if (settings.economyDuelDmNotifications && typeof client.users?.fetch === 'function') {
         void client.users.fetch(parsed.data.opponentId).then((opponent) => {
           const dmEmbed = new EmbedBuilder()
             .setColor(0xD9A441)

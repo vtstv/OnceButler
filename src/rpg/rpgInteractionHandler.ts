@@ -40,6 +40,7 @@ import {
   buildLeaderboardView,
   buildShopMenuView,
   buildWalletView,
+  normalizeShopTab,
 } from './rpgHubService.js';
 
 export async function handleRpgInteraction(
@@ -191,18 +192,26 @@ export async function handleRpgInteraction(
       return;
     }
 
-    if (id === 'rpg_hub:shop' || id === 'rpg_hub:shop_tab:roles') {
-      const view = buildShopMenuView(guild, interaction.user.id, settings, 'roles');
-      if (id === 'rpg_hub:shop') {
-        await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
-      } else {
-        await interaction.update(view).catch(() => {});
-      }
+    if (id === 'rpg_hub:shop') {
+      const defaultTab = normalizeShopTab(undefined, settings.economyEnableRpg);
+      const view = buildShopMenuView(guild, interaction.user.id, settings, defaultTab, 0);
+      await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
       return;
     }
 
-    if (id === 'rpg_hub:shop_tab:gear') {
-      const view = buildShopMenuView(guild, interaction.user.id, settings, 'gear');
+    if (id.startsWith('rpg_hub:shop_tab:')) {
+      const rawTab = id.slice('rpg_hub:shop_tab:'.length);
+      const tab = normalizeShopTab(rawTab, settings.economyEnableRpg);
+      const view = buildShopMenuView(guild, interaction.user.id, settings, tab, 0);
+      await interaction.update(view).catch(() => {});
+      return;
+    }
+
+    if (id.startsWith('rpg_hub:shop_page:')) {
+      const parts = id.split(':');
+      const tab = normalizeShopTab(parts[2], settings.economyEnableRpg);
+      const page = Number.parseInt(parts[3] ?? '0', 10) || 0;
+      const view = buildShopMenuView(guild, interaction.user.id, settings, tab, page);
       await interaction.update(view).catch(() => {});
       return;
     }
@@ -278,7 +287,9 @@ export async function handleRpgInteraction(
   }
 
   if (interaction.isStringSelectMenu()) {
-    if (interaction.customId === 'rpg_shop_buy:roles') {
+    if (interaction.customId.startsWith('rpg_shop_buy:roles')) {
+      const parts = interaction.customId.split(':');
+      const page = Number.parseInt(parts[2] ?? '0', 10) || 0;
       const itemId = Number.parseInt(interaction.values[0] ?? '', 10);
       const res = purchaseItem(guild.id, interaction.user.id, itemId);
       if (!res.success || !res.item) {
@@ -290,7 +301,7 @@ export async function handleRpgInteraction(
         const role = guild.roles.cache.get(res.item.roleId);
         if (member && role) await member.roles.add(role, `Shop: ${res.item.name}`).catch(() => {});
       }
-      const next = buildShopMenuView(guild, interaction.user.id, settings, 'roles');
+      const next = buildShopMenuView(guild, interaction.user.id, settings, 'roles', page);
       await interaction.update(next).catch(() => {});
       await interaction.followUp({
         content: tRpg(locale, 'rpg.int.bought', {
@@ -303,14 +314,17 @@ export async function handleRpgInteraction(
       return;
     }
 
-    if (interaction.customId === 'rpg_shop_buy:gear') {
+    if (interaction.customId.startsWith('rpg_shop_buy:')) {
+      const parts = interaction.customId.split(':');
+      const tab = normalizeShopTab(parts[1], settings.economyEnableRpg);
+      const page = Number.parseInt(parts[2] ?? '0', 10) || 0;
       const itemId = Number.parseInt(interaction.values[0] ?? '', 10);
       const res = purchaseItemDefinition(guild.id, interaction.user.id, itemId);
       if (!res.success || !res.item) {
         await interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
         return;
       }
-      const next = buildShopMenuView(guild, interaction.user.id, settings, 'gear');
+      const next = buildShopMenuView(guild, interaction.user.id, settings, tab, page);
       await interaction.update(next).catch(() => {});
       await interaction.followUp({
         content: tRpg(locale, 'rpg.int.bought', {
