@@ -3,6 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from '../db.js';
+import { removeBalancePreferCashThenBank } from './economyRepo.js';
 
 export type EquipSlot =
   | 'head'
@@ -267,12 +268,8 @@ export function purchaseItemDefinition(
       return { success: false, error: 'Item is disabled' };
     }
     const totalCost = item.price * qty;
-    const debit = db.prepare(
-      `UPDATE economy_wallets
-       SET balance = balance - ?
-       WHERE guild_id = ? AND user_id = ? AND balance >= ?`
-    ).run(totalCost, guildId, userId, totalCost);
-    if (debit.changes === 0) {
+    const spend = removeBalancePreferCashThenBank(guildId, userId, totalCost);
+    if (!spend.ok) {
       return { success: false, error: 'Insufficient balance' };
     }
     addToInventory(guildId, userId, itemId, qty);

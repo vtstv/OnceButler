@@ -4,7 +4,7 @@
 
 import { getDb } from '../database/db.js';
 import { getGlobalEconomyRpgConfig } from '../database/repositories/botSettingsRepo.js';
-import { addBalance, logTransaction, removeBalance } from '../database/repositories/economyRepo.js';
+import { addBalance, logTransaction, removeBalancePreferCashThenBank } from '../database/repositories/economyRepo.js';
 import {
   addToInventory,
   getInventoryItem,
@@ -123,7 +123,7 @@ export function buyMarketListing(
       return { ok: false as const, error: 'Cannot buy your own listing.' };
     }
 
-    if (!removeBalance(guildId, buyerId, row.price)) {
+    if (!removeBalancePreferCashThenBank(guildId, buyerId, row.price).ok) {
       return { ok: false as const, error: 'Insufficient balance.' };
     }
 

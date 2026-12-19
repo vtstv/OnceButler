@@ -3,7 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from '../database/db.js';
-import { getWallet, logTransaction, removeBalance, removeShards, updateWallet } from '../database/repositories/economyRepo.js';
+import { getWallet, logTransaction, removeBalancePreferCashThenBank, removeShards, updateWallet } from '../database/repositories/economyRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import type { Locale } from '../utils/i18n.js';
 import { buildLocaleRecord } from './rpgFormat.js';
@@ -128,7 +128,7 @@ export function selectRpgClass(
     if (w.rpgClass === cls) return { ok: false, error: 'Already selected.' };
     const isFirst = w.rpgClass === 'none';
     const cost = isFirst ? 0 : Math.max(0, settings.economyClassSwitchCost ?? 200);
-    if (cost > 0 && !removeBalance(guildId, userId, cost)) {
+    if (cost > 0 && !removeBalancePreferCashThenBank(guildId, userId, cost).ok) {
       return { ok: false, error: 'Insufficient balance.' };
     }
     updateWallet(guildId, userId, { rpgClass: cls, lastClassChange: Date.now() });
@@ -155,7 +155,7 @@ export function adoptOrUpgradePet(
       const costCoins = Math.round((settings.economyPetUnlockCost ?? 500) * 0.6 * w.petLevel);
       const costShards = w.petLevel * 3;
       if (w.shards < costShards) return { ok: false, error: `Need ${costShards} shards.` };
-      if (!removeBalance(guildId, userId, costCoins)) return { ok: false, error: 'Insufficient balance.' };
+      if (!removeBalancePreferCashThenBank(guildId, userId, costCoins).ok) return { ok: false, error: 'Insufficient balance.' };
       removeShards(guildId, userId, costShards);
       const nextLv = w.petLevel + 1;
       updateWallet(guildId, userId, { petLevel: nextLv });
@@ -164,7 +164,7 @@ export function adoptOrUpgradePet(
     }
 
     const costCoins = Math.max(0, settings.economyPetUnlockCost ?? 500);
-    if (costCoins > 0 && !removeBalance(guildId, userId, costCoins)) {
+    if (costCoins > 0 && !removeBalancePreferCashThenBank(guildId, userId, costCoins).ok) {
       return { ok: false, error: 'Insufficient balance.' };
     }
     updateWallet(guildId, userId, { petKey, petLevel: 1, petXp: 0 });

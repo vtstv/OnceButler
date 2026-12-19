@@ -286,6 +286,39 @@ export function removeBalance(guildId: string, userId: string, amount: number): 
   return result.changes > 0;
 }
 
+/**
+ * Atomically spends from cash (`balance`) first and covers any shortfall from `bank`.
+ * Used for town investments & purchases (clans, shop, forge, classes, pets, market).
+ * Robbery and gambling intentionally keep using cash-only `removeBalance`.
+ */
+export function removeBalancePreferCashThenBank(
+  guildId: string,
+  userId: string,
+  amount: number
+): { ok: boolean; fromCash: number; fromBank: number } {
+  const debit = Math.round(amount);
+  if (debit <= 0) return { ok: false, fromCash: 0, fromBank: 0 };
+  const db = getDb();
+  const tx = db.transaction(() => {
+    ensureWalletRow(guildId, userId);
+    const row = db
+      .prepare(`SELECT balance, bank FROM economy_wallets WHERE guild_id = ? AND user_id = ?`)
+      .get(guildId, userId) as { balance: number; bank: number };
+    if (row.balance + row.bank < debit) {
+      return { ok: false, fromCash: 0, fromBank: 0 };
+    }
+    const fromCash = Math.min(row.balance, debit);
+    const fromBank = debit - fromCash;
+    db.prepare(
+      `UPDATE economy_wallets
+       SET balance = balance - ?, bank = bank - ?
+       WHERE guild_id = ? AND user_id = ? AND balance >= ? AND bank >= ?`
+    ).run(fromCash, fromBank, guildId, userId, fromCash, fromBank);
+    return { ok: true, fromCash, fromBank };
+  });
+  return tx();
+}
+
 export function addShards(guildId: string, userId: string, amount: number): number {
   const delta = Math.round(amount);
   const db = getDb();
@@ -723,13 +756,8 @@ export function purchaseItem(
     if (!item.enabled) return { success: false, error: 'Item is not available' };
     if (item.stock === 0) return { success: false, error: 'Item is out of stock' };
 
-    const debit = db.prepare(
-      `UPDATE economy_wallets
-       SET balance = balance - ?
-       WHERE guild_id = ? AND user_id = ? AND balance >= ?`
-    ).run(item.price, guildId, userId, item.price);
-
-    if (debit.changes === 0) {
+    const spend = removeBalancePreferCashThenBank(guildId, userId, item.price);
+    if (!spend.ok) {
       return { success: false, error: 'Insufficient balance' };
     }
 

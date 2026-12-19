@@ -3,7 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from '../database/db.js';
-import { logTransaction, removeBalance } from '../database/repositories/economyRepo.js';
+import { logTransaction, removeBalancePreferCashThenBank } from '../database/repositories/economyRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { unlockAchievement } from './rpgAchievements.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
@@ -87,7 +87,7 @@ export function createClan(
     if (exists) return { ok: false as const, error: 'Clan name already taken.' };
 
     const cost = Math.max(0, settings.economyClanCreateCost ?? 1000);
-    if (cost > 0 && !removeBalance(guildId, ownerId, cost)) {
+    if (cost > 0 && !removeBalancePreferCashThenBank(guildId, ownerId, cost).ok) {
       return { ok: false as const, error: `Need ${cost} coins to found a clan.` };
     }
 
@@ -158,7 +158,7 @@ export function donateToClan(guildId: string, userId: string, amount: number): {
   const tx = db.transaction(() => {
     const clan = getUserClan(guildId, userId);
     if (!clan) return { ok: false as const, error: 'You are not in a clan.' };
-    if (!removeBalance(guildId, userId, safe)) return { ok: false as const, error: 'Insufficient balance.' };
+    if (!removeBalancePreferCashThenBank(guildId, userId, safe).ok) return { ok: false as const, error: 'Insufficient balance.' };
     db.prepare(`UPDATE rpg_clans SET treasury = treasury + ? WHERE id = ?`).run(safe, clan.id);
     db.prepare(`UPDATE rpg_clan_members SET donated = donated + ? WHERE guild_id = ? AND user_id = ?`).run(safe, guildId, userId);
     logTransaction(guildId, userId, 'clan', -safe, `Donated to clan ${clan.name}`);

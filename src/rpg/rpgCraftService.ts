@@ -3,7 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from '../database/db.js';
-import { addBalance, addShards, getWallet, logTransaction, removeBalance, removeShards } from '../database/repositories/economyRepo.js';
+import { addBalance, addShards, getWallet, logTransaction, removeBalancePreferCashThenBank, removeShards } from '../database/repositories/economyRepo.js';
 import { getInventoryItem, getItemDefinition, addToInventory, removeFromInventory, setInventoryUpgradeLevel, type ItemRarity } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
@@ -157,7 +157,7 @@ export function upgradeItem(
 
   const w = getWallet(guildId, userId);
   if (w.shards < costShards) return { ok: false, error: `Need ${costShards} shards (you have ${w.shards}).` };
-  if (!removeBalance(guildId, userId, costCoins)) return { ok: false, error: `Need ${costCoins} coins.` };
+  if (!removeBalancePreferCashThenBank(guildId, userId, costCoins).ok) return { ok: false, error: `Need ${costCoins} coins.` };
   removeShards(guildId, userId, costShards);
 
   const baseRate = Math.min(100, Math.max(10, settings.economyUpgradeSuccessRate ?? 75));

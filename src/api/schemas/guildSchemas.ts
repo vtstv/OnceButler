@@ -41,7 +41,7 @@ export const guildSettingsPatchSchema = z
     // Economy & RPG
     enableEconomy: z.boolean().optional(),
     economyCurrencyName: z.string().min(1).max(32).optional(),
-    economyCurrencyEmoji: z.string().min(1).max(32).optional(),
+    economyCurrencyEmoji: z.string().min(1).max(64).optional(),
     economyDailyAmount: z.number().int().min(1).max(1_000_000).optional(),
     economyWorkMin: z.number().int().min(1).max(1_000_000).optional(),
     economyWorkMax: z.number().int().min(1).max(1_000_000).optional(),
