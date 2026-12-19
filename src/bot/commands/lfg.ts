@@ -3,9 +3,18 @@
 // Licensed under MIT License
 
 import { ButtonInteraction, ChatInputCommandInteraction, EmbedBuilder, MessageFlags } from 'discord.js';
-import { getLfgEventById, listGuildLfgEvents, updateLfgEventStatus, type LfgRoleKey } from '../../database/repositories/lfgRepo.js';
+import {
+  getLfgEventById,
+  getLfgTemplateById,
+  listGuildLfgEvents,
+  updateLfgEventStatus,
+  type LfgRoleKey,
+} from '../../database/repositories/lfgRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
+import { parseLfgDateTime } from '../../lfg/lfgDateParser.js';
+import { canUserCreateLfg } from '../../lfg/lfgDmWizard.js';
 import { applyLfgSignupAction, publishLfgEvent, refreshLfgMessage, resolveLfgLang } from '../../lfg/lfgService.js';
+import { t } from '../../utils/i18n.js';
 import { hasAdminPermission } from './utils.js';
 
 export async function handleLfgCommand(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -20,42 +29,68 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
   const sub = interaction.options.getSubcommand();
 
   if (!settings.enableLfg) {
-    await interaction.reply({
-      content: lang === 'ru' ? 'Модуль LFG отключён на этом сервере.' : 'LFG module is disabled on this server.',
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.reply({ content: t(lang, 'lfg.cmd.disabled'), flags: MessageFlags.Ephemeral });
     return;
   }
 
   if (sub === 'create') {
-    if (!settings.lfgAllowMemberCreate && !hasAdminPermission(interaction)) {
-      await interaction.reply({
-        content: lang === 'ru' ? '❌ Создавать сборы могут только администраторы/менеджеры.' : '❌ Only admins/managers can create LFG events.',
-        flags: MessageFlags.Ephemeral,
-      });
+    const member = interaction.member && 'roles' in interaction.member
+      ? await interaction.guild.members.fetch(interaction.user.id).catch(() => null)
+      : null;
+    const allowed = member ? canUserCreateLfg(interaction.guild, member) : (settings.lfgAllowMemberCreate || hasAdminPermission(interaction));
+    if (!allowed) {
+      await interaction.reply({ content: t(lang, 'lfg.cmd.noPermission'), flags: MessageFlags.Ephemeral });
       return;
     }
 
-    const title = interaction.options.getString('title', true);
-    const game = interaction.options.getString('game');
-    const activityType = interaction.options.getString('activity') ?? 'raid';
-    const maxSlots = interaction.options.getInteger('slots') ?? settings.lfgDefaultMaxSlots;
-    const inMinutes = interaction.options.getInteger('in_minutes');
-    const roleMode = interaction.options.getString('mode') ?? 'squad';
-    const description = interaction.options.getString('description');
+    const templateId = interaction.options.getInteger('template_id');
+    const tpl = templateId ? getLfgTemplateById(templateId) : null;
+    if (templateId && (!tpl || tpl.guildId !== guildId)) {
+      await interaction.reply({ content: t(lang, 'lfg.cmd.templateNotFound'), flags: MessageFlags.Ephemeral });
+      return;
+    }
 
-    const startsAt = inMinutes ? Date.now() + inMinutes * 60_000 : null;
+    const title = interaction.options.getString('title') ?? tpl?.title ?? null;
+    if (!title) {
+      await interaction.reply({ content: t(lang, 'lfg.cmd.needTitleOrTemplate'), flags: MessageFlags.Ephemeral });
+      return;
+    }
+
+    const game = interaction.options.getString('game') ?? tpl?.game ?? null;
+    const activityType = interaction.options.getString('activity') ?? tpl?.activityType ?? 'raid';
+    const maxSlots = interaction.options.getInteger('slots') ?? tpl?.maxSlots ?? settings.lfgDefaultMaxSlots;
+    const dateInput = interaction.options.getString('date');
+    const inMinutes = interaction.options.getInteger('in_minutes');
+    const roleMode = interaction.options.getString('mode');
+    const description = interaction.options.getString('description') ?? tpl?.description ?? null;
+
+    let startsAt: number | null = null;
+    if (dateInput) {
+      const parsed = parseLfgDateTime(dateInput, settings.lfgTimezone);
+      if (!parsed.ok) {
+        await interaction.reply({
+          content: t(lang, 'lfg.cmd.invalidDate', { tz: settings.lfgTimezone }),
+          flags: MessageFlags.Ephemeral,
+        });
+        return;
+      }
+      startsAt = parsed.timestampMs;
+    } else if (inMinutes) {
+      startsAt = Date.now() + inMinutes * 60_000;
+    } else if (tpl?.defaultTime) {
+      const parsed = parseLfgDateTime(tpl.defaultTime, settings.lfgTimezone);
+      if (parsed.ok) startsAt = parsed.timestampMs;
+    }
+
     const rolesConfig = roleMode === 'roles'
-      ? {
-          tank: 1,
-          healer: 1,
-          dps: Math.max(1, maxSlots - 2),
-        }
-      : null;
+      ? { tank: 1, healer: 1, dps: Math.max(1, maxSlots - 2) }
+      : roleMode === 'squad'
+        ? null
+        : (tpl?.rolesConfig ?? null);
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const res = await publishLfgEvent(interaction.guild, {
-      channelId: settings.lfgChannelId || interaction.channelId,
+      channelId: tpl?.channelId || settings.lfgChannelId || interaction.channelId,
       creatorId: interaction.user.id,
       title,
       game,
@@ -68,7 +103,7 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
 
     await interaction.editReply({
       content: res.ok
-        ? (lang === 'ru' ? `✅ Сбор **${res.event.title}** опубликован в <#${res.event.channelId}>!` : `✅ Squad **${res.event.title}** posted in <#${res.event.channelId}>!`)
+        ? t(lang, 'lfg.cmd.created', { title: res.event.title, channelId: res.event.channelId })
         : `❌ ${res.error}`,
     });
     return;
@@ -78,10 +113,10 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
     const events = listGuildLfgEvents(guildId, false, 15);
     const embed = new EmbedBuilder()
       .setColor(0x10b981)
-      .setTitle(lang === 'ru' ? '⚔️ Активные сборы (LFG)' : '⚔️ Active LFG Events')
+      .setTitle(t(lang, 'lfg.cmd.listTitle'))
       .setDescription(
         events.length === 0
-          ? (lang === 'ru' ? 'Активных сборов сейчас нет.' : 'No active LFG events right now.')
+          ? t(lang, 'lfg.cmd.listEmpty')
           : events.map(e => `**#${e.id}** — **${e.title}** (${e.activityType}, max ${e.maxSlots})${e.startsAt ? ` • <t:${Math.floor(e.startsAt / 1000)}:R>` : ''}`).join('\n')
       );
     await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
@@ -92,16 +127,16 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
     const id = interaction.options.getInteger('id', true);
     const event = getLfgEventById(id);
     if (!event || event.guildId !== guildId) {
-      await interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: t(lang, 'lfg.cmd.notFound'), flags: MessageFlags.Ephemeral });
       return;
     }
     if (event.creatorId !== interaction.user.id && !hasAdminPermission(interaction)) {
-      await interaction.reply({ content: '❌ Only creator or admin can close this LFG.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: t(lang, 'lfg.cmd.onlyCreatorOrAdmin'), flags: MessageFlags.Ephemeral });
       return;
     }
     updateLfgEventStatus(id, 'closed');
     await refreshLfgMessage(interaction.guild, id);
-    await interaction.reply({ content: `🔒 LFG #${id} closed.`, flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: t(lang, 'lfg.cmd.closed', { id: String(id) }), flags: MessageFlags.Ephemeral });
   }
 }
 
@@ -116,14 +151,12 @@ export async function handleLfgButton(interaction: ButtonInteraction): Promise<v
     const roleKey = (parts[3] || 'member') as LfgRoleKey;
     const res = applyLfgSignupAction(eventId, interaction.user.id, 'join', roleKey);
     if (!res || res.event.guildId !== guildId) {
-      await interaction.reply({ content: '❌ LFG event is closed or not found.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: t(lang, 'lfg.cmd.notFound'), flags: MessageFlags.Ephemeral });
       return;
     }
     await refreshLfgMessage(interaction.guild, eventId);
     await interaction.reply({
-      content: res.finalStatus === 'standby'
-        ? (lang === 'ru' ? '🕒 Слот занят — вы добавлены в **запас**.' : '🕒 Squad/role is full — added to **Standby**.')
-        : (lang === 'ru' ? '✅ Вы записались в состав!' : '✅ Signed up for the squad!'),
+      content: t(lang, res.finalStatus === 'standby' ? 'lfg.cmd.joinedStandby' : 'lfg.cmd.joined'),
       flags: MessageFlags.Ephemeral,
     });
     return;
@@ -133,14 +166,11 @@ export async function handleLfgButton(interaction: ButtonInteraction): Promise<v
     const eventId = Number.parseInt(interaction.customId.replace('lfg_standby_', ''), 10);
     const res = applyLfgSignupAction(eventId, interaction.user.id, 'standby', 'flex');
     if (!res || res.event.guildId !== guildId) {
-      await interaction.reply({ content: '❌ LFG event is closed or not found.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: t(lang, 'lfg.cmd.notFound'), flags: MessageFlags.Ephemeral });
       return;
     }
     await refreshLfgMessage(interaction.guild, eventId);
-    await interaction.reply({
-      content: lang === 'ru' ? '🕒 Вы записаны в запас.' : '🕒 Added to standby list.',
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.reply({ content: t(lang, 'lfg.cmd.standby'), flags: MessageFlags.Ephemeral });
     return;
   }
 
@@ -148,14 +178,11 @@ export async function handleLfgButton(interaction: ButtonInteraction): Promise<v
     const eventId = Number.parseInt(interaction.customId.replace('lfg_leave_', ''), 10);
     const res = applyLfgSignupAction(eventId, interaction.user.id, 'leave');
     if (!res || res.event.guildId !== guildId) {
-      await interaction.reply({ content: '❌ LFG event is closed or not found.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: t(lang, 'lfg.cmd.notFound'), flags: MessageFlags.Ephemeral });
       return;
     }
     await refreshLfgMessage(interaction.guild, eventId);
-    await interaction.reply({
-      content: lang === 'ru' ? '❌ Вы вышли из записи.' : '❌ You left the roster.',
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.reply({ content: t(lang, 'lfg.cmd.left'), flags: MessageFlags.Ephemeral });
     return;
   }
 
@@ -164,14 +191,11 @@ export async function handleLfgButton(interaction: ButtonInteraction): Promise<v
     const event = getLfgEventById(eventId);
     if (!event || event.guildId !== guildId) return;
     if (event.creatorId !== interaction.user.id && !hasAdminPermission(interaction)) {
-      await interaction.reply({ content: '❌ Only creator or admin can close this LFG.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: t(lang, 'lfg.cmd.onlyCreatorOrAdmin'), flags: MessageFlags.Ephemeral });
       return;
     }
     updateLfgEventStatus(eventId, 'closed');
     await refreshLfgMessage(interaction.guild, eventId);
-    await interaction.reply({
-      content: lang === 'ru' ? '🔒 Сбор закрыт.' : '🔒 LFG event closed.',
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.reply({ content: t(lang, 'lfg.cmd.closed', { id: String(eventId) }), flags: MessageFlags.Ephemeral });
   }
 }

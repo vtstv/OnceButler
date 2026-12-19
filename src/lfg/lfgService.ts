@@ -26,7 +26,7 @@ import {
   type LfgRolesConfig,
 } from '../database/repositories/lfgRepo.js';
 import { getGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
-import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
+import { resolveModuleLocale, t, type Locale } from '../utils/i18n.js';
 
 export function resolveLfgLang(
   settings: GuildSettings,
@@ -41,12 +41,6 @@ export function resolveLfgLang(
   });
 }
 
-const ROLE_LABELS: Record<'en' | 'ru' | 'de', Record<LfgRoleKey, string>> = {
-  en: { tank: '🛡️ Tank', healer: '💚 Healer', dps: '⚔️ DPS', flex: '🔄 Flex', member: '🎮 Squad' },
-  ru: { tank: '🛡️ Танк', healer: '💚 Хил', dps: '⚔️ ДД', flex: '🔄 Флекс', member: '🎮 Состав' },
-  de: { tank: '🛡️ Tank', healer: '💚 Heiler', dps: '⚔️ DPS', flex: '🔄 Flex', member: '🎮 Gruppe' },
-};
-
 export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, guildPreferredLocale?: string | null) {
   const settings = getGuildSettings(guildId);
   const lang = resolveLfgLang(settings, guildPreferredLocale, [event.title, event.description]);
@@ -60,11 +54,7 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
       ? 0xf59e0b
       : 0x10b981;
 
-  const statusText = {
-    en: { open: '🟢 Recruiting', full: '🟡 Full (Standby Open)', closed: '🔒 Closed', cancelled: '❌ Cancelled' },
-    ru: { open: '🟢 Набор открыт', full: '🟡 Состав полон (есть запас)', closed: '🔒 Закрыт', cancelled: '❌ Отменён' },
-    de: { open: '🟢 Offen', full: '🟡 Voll (Reserve offen)', closed: '🔒 Geschlossen', cancelled: '❌ Abgesagt' },
-  }[lang][event.status];
+  const statusText = t(lang, `lfg.status.${event.status}`);
 
   const embed = new EmbedBuilder()
     .setColor(color)
@@ -89,7 +79,7 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
       const cap = event.rolesConfig[rk];
       const membersInRole = joined.filter(s => s.roleKey === rk);
       if (cap === undefined && membersInRole.length === 0) continue;
-      const header = `${ROLE_LABELS[lang][rk]} (${membersInRole.length}${cap ? `/${cap}` : ''})`;
+      const header = `${t(lang, `lfg.role.${rk}`)} (${membersInRole.length}${cap ? `/${cap}` : ''})`;
       embed.addFields({
         name: header,
         value: membersInRole.length > 0 ? membersInRole.map(s => `<@${s.userId}>`).join('\n') : '—',
@@ -97,11 +87,7 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
       });
     }
   } else {
-    const title = lang === 'ru'
-      ? `👥 Участники (${joined.length}/${event.maxSlots})`
-      : lang === 'de'
-        ? `👥 Teilnehmer (${joined.length}/${event.maxSlots})`
-        : `👥 Roster (${joined.length}/${event.maxSlots})`;
+    const title = t(lang, 'lfg.rosterTitle', { count: String(joined.length), max: String(event.maxSlots) });
     embed.addFields({
       name: title,
       value: joined.length > 0 ? joined.map((s, i) => `${i + 1}. <@${s.userId}>`).join('\n') : '—',
@@ -111,11 +97,7 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
 
   if (standby.length > 0) {
     embed.addFields({
-      name: lang === 'ru'
-        ? `🕒 Запас (${standby.length})`
-        : lang === 'de'
-          ? `🕒 Reserve (${standby.length})`
-          : `🕒 Standby (${standby.length})`,
+      name: t(lang, 'lfg.standbyTitle', { count: String(standby.length) }),
       value: standby.map((s, i) => `${i + 1}. <@${s.userId}>`).join('\n'),
       inline: false,
     });
@@ -128,10 +110,10 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
     if (event.rolesConfig) {
       rows.push(
         new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_tank`).setLabel(ROLE_LABELS[lang].tank).setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_healer`).setLabel(ROLE_LABELS[lang].healer).setStyle(ButtonStyle.Success),
-          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_dps`).setLabel(ROLE_LABELS[lang].dps).setStyle(ButtonStyle.Danger),
-          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_flex`).setLabel(ROLE_LABELS[lang].flex).setStyle(ButtonStyle.Secondary)
+          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_tank`).setLabel(t(lang, 'lfg.role.tank')).setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_healer`).setLabel(t(lang, 'lfg.role.healer')).setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_dps`).setLabel(t(lang, 'lfg.role.dps')).setStyle(ButtonStyle.Danger),
+          new ButtonBuilder().setCustomId(`lfg_join_${event.id}_flex`).setLabel(t(lang, 'lfg.role.flex')).setStyle(ButtonStyle.Secondary)
         )
       );
     } else {
@@ -140,7 +122,7 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
           new ButtonBuilder()
             .setCustomId(`lfg_join_${event.id}_member`)
             .setEmoji('✅')
-            .setLabel(lang === 'ru' ? 'Записаться' : lang === 'de' ? 'Beitreten' : 'Join Squad')
+            .setLabel(t(lang, 'lfg.btn.join'))
             .setStyle(ButtonStyle.Success)
         )
       );
@@ -151,17 +133,17 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
         new ButtonBuilder()
           .setCustomId(`lfg_standby_${event.id}`)
           .setEmoji('🕒')
-          .setLabel(lang === 'ru' ? 'В запас' : lang === 'de' ? 'Reserve' : 'Standby')
+          .setLabel(t(lang, 'lfg.btn.standby'))
           .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
           .setCustomId(`lfg_leave_${event.id}`)
           .setEmoji('❌')
-          .setLabel(lang === 'ru' ? 'Выйти' : lang === 'de' ? 'Verlassen' : 'Leave')
+          .setLabel(t(lang, 'lfg.btn.leave'))
           .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
           .setCustomId(`lfg_close_${event.id}`)
           .setEmoji('🔒')
-          .setLabel(lang === 'ru' ? 'Закрыть сбор' : lang === 'de' ? 'Schließen' : 'Close')
+          .setLabel(t(lang, 'lfg.btn.close'))
           .setStyle(ButtonStyle.Danger)
       )
     );
@@ -312,14 +294,42 @@ export async function processLfgRemindersTick(client: Client): Promise<void> {
       const lang = resolveLfgLang(settings, guild.preferredLocale, [event.title, event.description]);
       const unix = Math.floor(event.startsAt / 1000);
       const mentions = signups.map(s => `<@${s.userId}>`).join(' ');
-      const text = lang === 'ru'
-        ? `⏰ Напоминание: сбор **${event.title}** начинается <t:${unix}:R>!`
-        : lang === 'de'
-          ? `⏰ Erinnerung: Gruppe **${event.title}** startet <t:${unix}:R>!`
-          : `⏰ Reminder: squad **${event.title}** starts <t:${unix}:R>!`;
+      const text = t(lang, 'lfg.reminderText', { title: event.title, unix: String(unix) });
       await channel.send({ content: `${mentions}\n${text}` }).catch(() => {});
     }
 
     markLfgReminderSent(event.id);
   }
+}
+
+export async function publishLfgCreatorPanel(
+  guild: Guild,
+  overrideChannelId?: string | null
+): Promise<{ ok: true; channelId: string; messageId: string } | { ok: false; error: string }> {
+  const settings = getGuildSettings(guild.id);
+  const channelId = overrideChannelId || settings.lfgChannelId;
+  if (!channelId) {
+    return { ok: false, error: 'lfgChannelId is not configured' };
+  }
+  const channel = guild.channels.cache.get(channelId) as TextChannel | undefined;
+  if (!channel || !channel.isTextBased()) {
+    return { ok: false, error: 'Configured LFG channel not found' };
+  }
+
+  const lang = resolveLfgLang(settings, guild.preferredLocale);
+  const embed = new EmbedBuilder()
+    .setColor(0x6366f1)
+    .setTitle(t(lang, 'lfg.panel.title'))
+    .setDescription(t(lang, 'lfg.panel.desc'));
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`lfg_dm_start:${guild.id}`)
+      .setEmoji('📝')
+      .setLabel(t(lang, 'lfg.panel.btnCreate'))
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  const sent = await channel.send({ embeds: [embed], components: [row] });
+  return { ok: true, channelId, messageId: sent.id };
 }

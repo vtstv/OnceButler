@@ -18,6 +18,7 @@ import { handleMessageXp } from './events/levelingEvents.js';
 import { handleAIReplyMessage } from './commands/ai.js';
 import { handleTicketInteraction } from './commands/tickets.js';
 import { handleLfgButton } from './commands/lfg.js';
+import { handleLfgWizardComponent, handleLfgWizardDM, startLfgWizardFromButton } from '../lfg/lfgDmWizard.js';
 import { handleBirthdayInteraction } from './commands/birthdays.js';
 import { handleRpgInteraction } from '../rpg/rpgInteractionHandler.js';
 import { handleEconomyMessageActivity } from '../rpg/rpgActivityService.js';
@@ -70,7 +71,13 @@ export function registerEvents(client: Client): void {
     if (message.author.bot) return;
 
     if (!message.guild) {
-      handleAdminDM(client, message);
+      const handledByWizard = await handleLfgWizardDM(client, message).catch((err) => {
+        console.error('[LFG WIZARD DM]', err);
+        return false;
+      });
+      if (!handledByWizard) {
+        handleAdminDM(client, message);
+      }
       return;
     }
     
@@ -122,6 +129,14 @@ export function registerEvents(client: Client): void {
         await handleTicketInteraction(interaction);
         return;
       }
+      if (interaction.customId.startsWith('lfg_dm_start:')) {
+        await startLfgWizardFromButton(interaction);
+        return;
+      }
+      if (interaction.customId.startsWith('lfg_wiz_')) {
+        await handleLfgWizardComponent(interaction);
+        return;
+      }
       if (interaction.customId.startsWith('lfg_')) {
         await handleLfgButton(interaction);
         return;
@@ -139,6 +154,10 @@ export function registerEvents(client: Client): void {
     if (interaction.isStringSelectMenu()) {
       if (interaction.customId.startsWith('casino_')) {
         await handleCasinoInteraction(interaction);
+        return;
+      }
+      if (interaction.customId.startsWith('lfg_wiz_')) {
+        await handleLfgWizardComponent(interaction);
         return;
       }
       if (interaction.customId.startsWith('rpg_')) {

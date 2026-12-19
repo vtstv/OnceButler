@@ -215,6 +215,7 @@ export const guildSettingsPatchSchema = z
     lfgDefaultMaxSlots: z.number().int().min(2).max(50).optional(),
     lfgAllowMemberCreate: z.boolean().optional(),
     lfgReminderMinutes: z.number().int().min(1).max(120).optional(),
+    lfgTimezone: z.string().min(1).max(64).optional(),
     lfgLanguage: moduleLocaleSchema,
     // Stream Alerts
     enableStreamAlerts: z.boolean().optional(),

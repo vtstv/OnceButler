@@ -181,3 +181,136 @@ export function getUpcomingUnremindedLfgEvents(windowEndMs: number): LfgEventRec
 export function markLfgReminderSent(eventId: number): void {
   getDb().prepare(`UPDATE lfg_events SET reminder_sent = 1 WHERE id = ?`).run(eventId);
 }
+
+export interface LfgTemplateRecord {
+  id: number;
+  guildId: string;
+  name: string;
+  title: string;
+  game: string | null;
+  description: string | null;
+  activityType: string;
+  channelId: string | null;
+  maxSlots: number;
+  rolesConfig: LfgRolesConfig | null;
+  defaultTime: string | null;
+  createdBy: string;
+  createdAt: number;
+}
+
+function mapTemplate(row: any): LfgTemplateRecord {
+  let rolesConfig: LfgRolesConfig | null = null;
+  if (row.roles_config) {
+    try {
+      rolesConfig = JSON.parse(row.roles_config);
+    } catch {
+      rolesConfig = null;
+    }
+  }
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    name: row.name,
+    title: row.title,
+    game: row.game ?? null,
+    description: row.description ?? null,
+    activityType: row.activity_type,
+    channelId: row.channel_id ?? null,
+    maxSlots: row.max_slots,
+    rolesConfig,
+    defaultTime: row.default_time ?? null,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  };
+}
+
+export function createLfgTemplate(input: {
+  guildId: string;
+  name: string;
+  title: string;
+  game?: string | null;
+  description?: string | null;
+  activityType?: string;
+  channelId?: string | null;
+  maxSlots: number;
+  rolesConfig?: LfgRolesConfig | null;
+  defaultTime?: string | null;
+  createdBy: string;
+}): LfgTemplateRecord {
+  const db = getDb();
+  const res = db.prepare(`
+    INSERT INTO lfg_templates (
+      guild_id, name, title, game, description, activity_type, channel_id,
+      max_slots, roles_config, default_time, created_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    input.guildId,
+    input.name.trim(),
+    input.title.trim(),
+    input.game?.trim() || null,
+    input.description?.trim() || null,
+    input.activityType ?? 'raid',
+    input.channelId || null,
+    Math.max(2, Math.min(50, input.maxSlots)),
+    input.rolesConfig ? JSON.stringify(input.rolesConfig) : null,
+    input.defaultTime?.trim() || null,
+    input.createdBy,
+    Date.now()
+  );
+  return getLfgTemplateById(Number(res.lastInsertRowid))!;
+}
+
+export function getLfgTemplateById(id: number): LfgTemplateRecord | null {
+  const row = getDb().prepare(`SELECT * FROM lfg_templates WHERE id = ?`).get(id);
+  return row ? mapTemplate(row) : null;
+}
+
+export function listGuildLfgTemplates(guildId: string): LfgTemplateRecord[] {
+  const rows = getDb()
+    .prepare(`SELECT * FROM lfg_templates WHERE guild_id = ? ORDER BY name ASC, id ASC`)
+    .all(guildId) as any[];
+  return rows.map(mapTemplate);
+}
+
+export function updateLfgTemplate(
+  id: number,
+  updates: {
+    name?: string;
+    title?: string;
+    game?: string | null;
+    description?: string | null;
+    activityType?: string;
+    channelId?: string | null;
+    maxSlots?: number;
+    rolesConfig?: LfgRolesConfig | null;
+    defaultTime?: string | null;
+  }
+): LfgTemplateRecord | null {
+  const cur = getLfgTemplateById(id);
+  if (!cur) return null;
+  getDb().prepare(`
+    UPDATE lfg_templates
+    SET name = ?, title = ?, game = ?, description = ?, activity_type = ?,
+        channel_id = ?, max_slots = ?, roles_config = ?, default_time = ?
+    WHERE id = ?
+  `).run(
+    (updates.name ?? cur.name).trim(),
+    (updates.title ?? cur.title).trim(),
+    updates.game !== undefined ? (updates.game?.trim() || null) : cur.game,
+    updates.description !== undefined ? (updates.description?.trim() || null) : cur.description,
+    updates.activityType ?? cur.activityType,
+    updates.channelId !== undefined ? (updates.channelId || null) : cur.channelId,
+    Math.max(2, Math.min(50, updates.maxSlots ?? cur.maxSlots)),
+    updates.rolesConfig !== undefined
+      ? (updates.rolesConfig ? JSON.stringify(updates.rolesConfig) : null)
+      : (cur.rolesConfig ? JSON.stringify(cur.rolesConfig) : null),
+    updates.defaultTime !== undefined ? (updates.defaultTime?.trim() || null) : cur.defaultTime,
+    id
+  );
+  return getLfgTemplateById(id);
+}
+
+export function deleteLfgTemplate(id: number): boolean {
+  const res = getDb().prepare(`DELETE FROM lfg_templates WHERE id = ?`).run(id);
+  return res.changes > 0;
+}

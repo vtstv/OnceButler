@@ -605,7 +605,9 @@ export const commands = [
     .addSubcommand(sub =>
       sub.setName('create')
         .setDescription('Create a new LFG / Raid signup')
-        .addStringOption(opt => opt.setName('title').setDescription('Event title').setRequired(true).setMaxLength(100))
+        .addStringOption(opt => opt.setName('title').setDescription('Event title (optional if using template)').setMaxLength(100))
+        .addStringOption(opt => opt.setName('date').setDescription('Start date & time (e.g. 25.12.2026 20:00, завтра 19:30)').setMaxLength(40))
+        .addIntegerOption(opt => opt.setName('template_id').setDescription('Saved LFG template ID').setMinValue(1))
         .addStringOption(opt => opt.setName('game').setDescription('Game name').setMaxLength(80))
         .addStringOption(opt =>
           opt.setName('activity')

@@ -222,6 +222,7 @@ export interface GuildSettings {
   lfgDefaultMaxSlots: number;
   lfgAllowMemberCreate: boolean;
   lfgReminderMinutes: number;
+  lfgTimezone: string;
   // Stream & Feed Alerts module
   enableStreamAlerts: boolean;
   streamAlertsChannelId: string | null;
@@ -471,6 +472,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   lfgDefaultMaxSlots: 4,
   lfgAllowMemberCreate: true,
   lfgReminderMinutes: 15,
+  lfgTimezone: 'Europe/Berlin',
   // Stream & Feed Alerts module
   enableStreamAlerts: false,
   streamAlertsChannelId: null,
@@ -600,7 +602,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableTickets, ticketsMode, ticketsPanelChannelId, ticketsPanelMessageId, ticketsCategoryId, ticketsLogChannelId,
            ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
            ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
-           enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
+           enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes, lfgTimezone,
            enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl, streamAlertsDeleteOnOffline,
            welcomeLanguage, leaderboardLanguage, tempVoiceLanguage, ticketsLanguage, lfgLanguage, streamAlertsLanguage, birthdaysLanguage,
            enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
@@ -808,6 +810,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     lfgDefaultMaxSlots: row.lfgDefaultMaxSlots ?? 4,
     lfgAllowMemberCreate: row.lfgAllowMemberCreate !== 0,
     lfgReminderMinutes: row.lfgReminderMinutes ?? 15,
+    lfgTimezone: row.lfgTimezone || 'Europe/Berlin',
     enableStreamAlerts: row.enableStreamAlerts === 1,
     streamAlertsChannelId: row.streamAlertsChannelId ?? null,
     streamAlertsCheckInterval: row.streamAlertsCheckInterval ?? 10,
@@ -922,14 +925,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableTickets, ticketsMode, ticketsPanelChannelId, ticketsPanelMessageId, ticketsCategoryId, ticketsLogChannelId,
                                 ticketsSupportRoleIds, ticketsPanelTitle, ticketsPanelDescription, ticketsWelcomeMessage, ticketsMaxOpenPerUser, ticketsCounter,
            ticketsPanelButtonLabel, ticketsPanelButtonEmoji, ticketsPanelColor, ticketsChannelNameTemplate, ticketsAllowUserClose,
-                                enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes,
+                                enableLfg, lfgChannelId, lfgPingRoleId, lfgDefaultMaxSlots, lfgAllowMemberCreate, lfgReminderMinutes, lfgTimezone,
                                 enableStreamAlerts, streamAlertsChannelId, streamAlertsCheckInterval, streamAlertsTwitchClientId, streamAlertsTwitchClientSecret, streamAlertsDefaultImageUrl, streamAlertsDeleteOnOffline,
                                 welcomeLanguage, leaderboardLanguage, tempVoiceLanguage, ticketsLanguage, lfgLanguage, streamAlertsLanguage, birthdaysLanguage,
                                 enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(230).fill('?').join(', ')})
+    VALUES (${Array(231).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -1126,6 +1129,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       lfgDefaultMaxSlots = excluded.lfgDefaultMaxSlots,
       lfgAllowMemberCreate = excluded.lfgAllowMemberCreate,
       lfgReminderMinutes = excluded.lfgReminderMinutes,
+      lfgTimezone = excluded.lfgTimezone,
       enableStreamAlerts = excluded.enableStreamAlerts,
       streamAlertsChannelId = excluded.streamAlertsChannelId,
       streamAlertsCheckInterval = excluded.streamAlertsCheckInterval,
@@ -1357,6 +1361,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.lfgDefaultMaxSlots,
     merged.lfgAllowMemberCreate ? 1 : 0,
     merged.lfgReminderMinutes,
+    merged.lfgTimezone,
     merged.enableStreamAlerts ? 1 : 0,
     merged.streamAlertsChannelId,
     merged.streamAlertsCheckInterval,

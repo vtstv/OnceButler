@@ -694,6 +694,7 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN lfgDefaultMaxSlots INTEGER DEFAULT 4',
     'ALTER TABLE guild_settings ADD COLUMN lfgAllowMemberCreate INTEGER DEFAULT 1',
     'ALTER TABLE guild_settings ADD COLUMN lfgReminderMinutes INTEGER DEFAULT 15',
+    "ALTER TABLE guild_settings ADD COLUMN lfgTimezone TEXT DEFAULT 'Europe/Berlin'",
     // Stream & Feed Alerts
     'ALTER TABLE guild_settings ADD COLUMN enableStreamAlerts INTEGER DEFAULT 0',
     'ALTER TABLE guild_settings ADD COLUMN streamAlertsChannelId TEXT DEFAULT NULL',
@@ -790,6 +791,23 @@ export function runMigrations(): void {
       FOREIGN KEY(event_id) REFERENCES lfg_events(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_lfg_signups_event ON lfg_signups(event_id);
+
+    CREATE TABLE IF NOT EXISTS lfg_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      title TEXT NOT NULL,
+      game TEXT DEFAULT NULL,
+      description TEXT DEFAULT NULL,
+      activity_type TEXT NOT NULL DEFAULT 'raid',
+      channel_id TEXT DEFAULT NULL,
+      max_slots INTEGER NOT NULL DEFAULT 4,
+      roles_config TEXT DEFAULT NULL,
+      default_time TEXT DEFAULT NULL,
+      created_by TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lfg_templates_guild ON lfg_templates(guild_id);
 
     CREATE TABLE IF NOT EXISTS stream_feeds (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
