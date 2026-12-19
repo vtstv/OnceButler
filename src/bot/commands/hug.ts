@@ -83,7 +83,7 @@ export async function handleHug(interaction: ChatInputCommandInteraction): Promi
     .addFields(
       { 
         name: target.displayName, 
-        value: `🌟 ${t(locale, 'hug.moodGained', { amount: moodBonus.toString() })} (${oldTargetMood} → ${targetStats.mood})`,
+        value: `🌟 ${t(locale, 'hug.moodGained', { amount: Math.round(moodBonus).toString() })} (${Math.round(oldTargetMood)} → ${Math.round(targetStats.mood)})`,
         inline: true
       },
       {

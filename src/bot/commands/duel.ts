@@ -141,8 +141,8 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
       bet: betAmount.toString()
     }))
     .addFields(
-      { name: challenger.displayName, value: `⚡ ${challengerStats.energy}`, inline: true },
-      { name: opponent.displayName, value: `⚡ ${opponentStats.energy}`, inline: true },
+      { name: challenger.displayName, value: `⚡ ${Math.round(challengerStats.energy)}`, inline: true },
+      { name: opponent.displayName, value: `⚡ ${Math.round(opponentStats.energy)}`, inline: true },
       ...(requestedBet > 0
         ? [{ name: pickText(locale, { en: 'Coin Wager', ru: 'Ставка', de: 'Einsatz' }), value: `${requestedBet.toLocaleString()} ${currencyEmoji}`, inline: true }]
         : [])
