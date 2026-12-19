@@ -28,8 +28,14 @@ export const RARITY_EMOJI: Record<string, string> = {
 
 export const TYPE_EMOJI: Record<string, string> = {
   weapon: '⚔️',
-  armor: '🛡️',
-  accessory: '💍',
+  offhand: '🛡️',
+  head: '👑',
+  armor: '🦺',
+  gloves: '🧤',
+  boots: '👢',
+  amulet: '📿',
+  ring: '💍',
+  accessory: '✨',
   potion: '🧪',
 };
 

@@ -18,6 +18,7 @@ import {
 } from '../../database/repositories/economyRepo.js';
 import {
   getItemDefinition,
+  isValidEquipSlot,
   purchaseItemDefinition,
 } from '../../database/repositories/inventoryRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
@@ -265,10 +266,17 @@ export function registerGuildRpgGameActionsRoutes(
     const { guildId, userId } = getContext(request);
     const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
     if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
-    const body = (request.body ?? {}) as { equip?: boolean };
-    const ok = body.equip === false ? await doUnequip(guildId, userId, itemId) : await doEquip(guildId, userId, itemId);
+    const body = (request.body ?? {}) as { equip?: boolean; slot?: string };
+    const slot = typeof body.slot === 'string' && body.slot.length > 0 ? body.slot : undefined;
+    if (slot && !isValidEquipSlot(slot)) {
+      return sendError(reply, 400, 'BAD_REQUEST', 'Invalid equipment slot');
+    }
+    const ok =
+      body.equip === false
+        ? await doUnequip(guildId, userId, itemId)
+        : await doEquip(guildId, userId, itemId, slot && isValidEquipSlot(slot) ? slot : undefined);
     if (!ok) return sendError(reply, 409, 'EQUIP_FAILED', 'Could not toggle item equip state');
-    return sendOk(reply, { itemId, equipped: body.equip !== false });
+    return sendOk(reply, { itemId, equipped: body.equip !== false, slot: slot ?? null });
   });
 
   app.post(`${base}/craft/upgrade`, { preHandler: guard }, async (request, reply) => {

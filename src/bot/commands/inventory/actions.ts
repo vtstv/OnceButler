@@ -8,11 +8,17 @@ import {
   removeFromInventory,
   getItemDefinition,
   purchaseItemDefinition,
+  type EquipSlot,
 } from '../../../database/repositories/inventoryRepo.js';
 import { getMemberStats, upsertMemberStats } from '../../../database/repositories/memberStatsRepo.js';
 
-export async function doEquip(guildId: string, userId: string, itemId: number): Promise<boolean> {
-  const result = equipItem(guildId, userId, itemId);
+export async function doEquip(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  targetSlot?: EquipSlot
+): Promise<boolean> {
+  const result = equipItem(guildId, userId, itemId, targetSlot);
   return result.success;
 }
 

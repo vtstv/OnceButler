@@ -40,7 +40,7 @@ export const rpgItemCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
     description: z.string().trim().max(300).default(''),
-    type: z.enum(['weapon', 'armor', 'accessory', 'potion']),
+    type: z.enum(['weapon', 'offhand', 'head', 'armor', 'gloves', 'boots', 'amulet', 'ring', 'accessory', 'potion']),
     rarity: z.enum(['common', 'uncommon', 'rare', 'epic', 'legendary']).default('common'),
     price: z.number().int().min(1).max(10_000_000),
     attackBonus: z.number().int().min(0).max(500).default(0),
@@ -56,7 +56,7 @@ export const rpgItemPatchSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
     description: z.string().trim().max(300).optional(),
-    type: z.enum(['weapon', 'armor', 'accessory', 'potion']).optional(),
+    type: z.enum(['weapon', 'offhand', 'head', 'armor', 'gloves', 'boots', 'amulet', 'ring', 'accessory', 'potion']).optional(),
     rarity: z.enum(['common', 'uncommon', 'rare', 'epic', 'legendary']).optional(),
     price: z.number().int().min(1).max(10_000_000).optional(),
     attackBonus: z.number().int().min(0).max(500).optional(),

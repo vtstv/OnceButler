@@ -79,6 +79,7 @@ export function registerGuildRpgGameRoutes(
           itemId: row.itemId,
           quantity: row.quantity,
           equipped: row.equipped,
+          equipSlot: row.equipSlot ?? null,
           upgradeLevel: row.upgradeLevel ?? 0,
           item: {
             id: def.id,

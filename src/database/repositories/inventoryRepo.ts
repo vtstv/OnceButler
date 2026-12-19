@@ -4,8 +4,84 @@
 
 import { getDb } from '../db.js';
 
-export type ItemType = 'weapon' | 'armor' | 'potion' | 'accessory';
+export type EquipSlot =
+  | 'head'
+  | 'amulet'
+  | 'armor'
+  | 'weapon'
+  | 'offhand'
+  | 'gloves'
+  | 'boots'
+  | 'ring1'
+  | 'ring2';
+
+export type ItemType =
+  | 'weapon'
+  | 'offhand'
+  | 'head'
+  | 'armor'
+  | 'gloves'
+  | 'boots'
+  | 'amulet'
+  | 'ring'
+  | 'accessory'
+  | 'potion';
+
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export const EQUIP_SLOTS: readonly EquipSlot[] = [
+  'head',
+  'amulet',
+  'armor',
+  'weapon',
+  'offhand',
+  'gloves',
+  'boots',
+  'ring1',
+  'ring2',
+];
+
+export const ITEM_TYPES: readonly ItemType[] = [
+  'weapon',
+  'offhand',
+  'head',
+  'armor',
+  'gloves',
+  'boots',
+  'amulet',
+  'ring',
+  'accessory',
+  'potion',
+];
+
+export function isValidEquipSlot(slot: string): slot is EquipSlot {
+  return (EQUIP_SLOTS as readonly string[]).includes(slot);
+}
+
+export function getAllowedSlotsForType(type: ItemType): EquipSlot[] {
+  switch (type) {
+    case 'weapon':
+      return ['weapon'];
+    case 'offhand':
+      return ['offhand'];
+    case 'head':
+      return ['head'];
+    case 'armor':
+      return ['armor'];
+    case 'gloves':
+      return ['gloves'];
+    case 'boots':
+      return ['boots'];
+    case 'amulet':
+      return ['amulet'];
+    case 'ring':
+      return ['ring1', 'ring2'];
+    case 'accessory':
+      return ['amulet', 'ring1', 'ring2', 'offhand', 'head'];
+    case 'potion':
+      return [];
+  }
+}
 
 export interface InventoryItem {
   id: number;
@@ -14,6 +90,7 @@ export interface InventoryItem {
   itemId: number;
   quantity: number;
   equipped: boolean;
+  equipSlot: EquipSlot | null;
   upgradeLevel: number;
   acquiredAt: string;
 }
@@ -261,39 +338,72 @@ export function removeFromInventory(guildId: string, userId: string, itemId: num
   return true;
 }
 
-export function equipItem(guildId: string, userId: string, itemId: number): { success: boolean; error?: string } {
+export function equipItem(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  targetSlot?: EquipSlot
+): { success: boolean; error?: string; slot?: EquipSlot } {
   const db = getDb();
   const item = getInventoryItem(guildId, userId, itemId);
   if (!item) return { success: false, error: 'Item not in inventory' };
-  
+
   const itemDef = getItemDefinition(itemId);
   if (!itemDef) return { success: false, error: 'Item definition not found' };
-  
+
   if (itemDef.type === 'potion') {
     return { success: false, error: 'Potions cannot be equipped, use /inventory use' };
   }
-  
-  // Unequip other items of the same type
+
+  const allowedSlots = getAllowedSlotsForType(itemDef.type);
+  if (allowedSlots.length === 0) {
+    return { success: false, error: 'Item cannot be equipped' };
+  }
+
+  let slot: EquipSlot;
+  if (targetSlot) {
+    if (!allowedSlots.includes(targetSlot)) {
+      return { success: false, error: `Item cannot be equipped in slot ${targetSlot}` };
+    }
+    slot = targetSlot;
+  } else if (itemDef.type === 'ring') {
+    // Pick the first free ring slot, otherwise replace ring1
+    const occupied = db
+      .prepare(
+        `SELECT equip_slot FROM user_inventory
+         WHERE guild_id = ? AND user_id = ? AND equipped = 1 AND equip_slot IN ('ring1', 'ring2') AND item_id != ?`
+      )
+      .all(guildId, userId, itemId) as Array<{ equip_slot: string }>;
+    const occupiedSet = new Set(occupied.map((r) => r.equip_slot));
+    if (!occupiedSet.has('ring1')) slot = 'ring1';
+    else if (!occupiedSet.has('ring2')) slot = 'ring2';
+    else slot = 'ring1';
+  } else {
+    slot = allowedSlots[0];
+  }
+
+  // Unequip whatever is currently in the target slot (or any legacy row with same slot/type when equip_slot was null)
   db.prepare(`
-    UPDATE user_inventory SET equipped = 0 
-    WHERE guild_id = ? AND user_id = ? AND item_id IN (
-      SELECT id FROM item_definitions WHERE type = ?
+    UPDATE user_inventory SET equipped = 0, equip_slot = NULL
+    WHERE guild_id = ? AND user_id = ? AND equipped = 1 AND (
+      equip_slot = ?
+      OR (equip_slot IS NULL AND item_id IN (SELECT id FROM item_definitions WHERE type = ?))
     )
-  `).run(guildId, userId, itemDef.type);
-  
-  // Equip this item
+  `).run(guildId, userId, slot, itemDef.type);
+
+  // Equip this item into the resolved slot
   db.prepare(`
-    UPDATE user_inventory SET equipped = 1 
+    UPDATE user_inventory SET equipped = 1, equip_slot = ?
     WHERE guild_id = ? AND user_id = ? AND item_id = ?
-  `).run(guildId, userId, itemId);
-  
-  return { success: true };
+  `).run(slot, guildId, userId, itemId);
+
+  return { success: true, slot };
 }
 
 export function unequipItem(guildId: string, userId: string, itemId: number): boolean {
   const db = getDb();
   const result = db.prepare(`
-    UPDATE user_inventory SET equipped = 0 
+    UPDATE user_inventory SET equipped = 0, equip_slot = NULL
     WHERE guild_id = ? AND user_id = ? AND item_id = ?
   `).run(guildId, userId, itemId);
   return result.changes > 0;
@@ -359,60 +469,98 @@ export function getCombatStats(guildId: string, userId: string): {
 
 // ==================== DEFAULT ITEMS ====================
 
-export function seedDefaultItems(guildId: string = 'global'): void {
+export interface DefaultItemSeed {
+  name: string;
+  description: string;
+  type: ItemType;
+  rarity: ItemRarity;
+  price: number;
+  stats: {
+    attackBonus?: number;
+    defenseBonus?: number;
+    healthBonus?: number;
+    critChanceBonus?: number;
+    energyRestore?: number;
+    moodRestore?: number;
+  };
+}
+
+export const DEFAULT_RPG_ITEMS: DefaultItemSeed[] = [
+  // WEAPONS
+  { name: '🗡️ Wooden Sword', description: 'A basic training sword', type: 'weapon', rarity: 'common', price: 100, stats: { attackBonus: 5 } },
+  { name: '⚔️ Iron Sword', description: 'A sturdy iron blade', type: 'weapon', rarity: 'uncommon', price: 300, stats: { attackBonus: 10 } },
+  { name: '🔱 Steel Trident', description: 'Triple the damage potential', type: 'weapon', rarity: 'rare', price: 750, stats: { attackBonus: 16, critChanceBonus: 3 } },
+  { name: '🪓 Battle Axe', description: 'Heavy but devastating', type: 'weapon', rarity: 'rare', price: 900, stats: { attackBonus: 22 } },
+  { name: '⚡ Lightning Blade', description: 'Crackles with electric energy', type: 'weapon', rarity: 'epic', price: 2000, stats: { attackBonus: 28, critChanceBonus: 6 } },
+  { name: '🔥 Inferno Sword', description: 'Burns with eternal flame', type: 'weapon', rarity: 'legendary', price: 5000, stats: { attackBonus: 36, critChanceBonus: 8 } },
+
+  // OFFHAND (SHIELDS & RELICS)
+  { name: '🪵 Wooden Buckler', description: 'A light round shield', type: 'offhand', rarity: 'common', price: 130, stats: { defenseBonus: 4, healthBonus: 2 } },
+  { name: '🛡️ Iron Shield', description: 'Reinforced iron defender', type: 'offhand', rarity: 'uncommon', price: 360, stats: { defenseBonus: 8, healthBonus: 4 } },
+  { name: '📘 Rune Focus', description: 'Arcane tome channeling embers', type: 'offhand', rarity: 'rare', price: 820, stats: { attackBonus: 7, defenseBonus: 5, critChanceBonus: 3 } },
+  { name: '🛡️ Aegis Shield', description: 'Bulwark forged for wardens', type: 'offhand', rarity: 'epic', price: 2100, stats: { attackBonus: 7, defenseBonus: 12, healthBonus: 8, critChanceBonus: 3 } },
+  { name: '🔮 Orb of Eternity', description: 'Contains infinite power', type: 'offhand', rarity: 'legendary', price: 6000, stats: { attackBonus: 13, defenseBonus: 13, healthBonus: 11, critChanceBonus: 5 } },
+
+  // HEAD (HELMS & CROWNS)
+  { name: '🧢 Leather Hood', description: 'Weathered traveler hood', type: 'head', rarity: 'common', price: 120, stats: { defenseBonus: 3, healthBonus: 2 } },
+  { name: '🪖 Iron Helm', description: 'Protects skull and brow', type: 'head', rarity: 'uncommon', price: 320, stats: { defenseBonus: 6, healthBonus: 4 } },
+  { name: '👑 Crown of Valor', description: 'Worn by champions', type: 'head', rarity: 'rare', price: 1000, stats: { attackBonus: 4, defenseBonus: 7, healthBonus: 7, critChanceBonus: 2 } },
+  { name: '💠 Archmage Circlet', description: 'Sharpens focus and resolve', type: 'head', rarity: 'epic', price: 1900, stats: { attackBonus: 6, defenseBonus: 9, healthBonus: 9, critChanceBonus: 3 } },
+  { name: '💀 Dragonbone Crown', description: 'Carved from an ancient wyrm', type: 'head', rarity: 'legendary', price: 4200, stats: { attackBonus: 8, defenseBonus: 13, healthBonus: 12, critChanceBonus: 4 } },
+
+  // ARMOR
+  { name: '🥋 Leather Vest', description: 'Basic protection', type: 'armor', rarity: 'common', price: 100, stats: { defenseBonus: 5 } },
+  { name: '🛡️ Chainmail', description: 'Interlocking metal rings', type: 'armor', rarity: 'uncommon', price: 350, stats: { defenseBonus: 10, healthBonus: 4 } },
+  { name: '🦺 Knight Armor', description: 'Full plate protection', type: 'armor', rarity: 'rare', price: 800, stats: { defenseBonus: 17, healthBonus: 7 } },
+  { name: '💎 Crystal Armor', description: 'Magically enhanced protection', type: 'armor', rarity: 'epic', price: 1800, stats: { defenseBonus: 25, healthBonus: 11 } },
+  { name: '🐉 Dragon Scale Mail', description: 'Made from actual dragon scales', type: 'armor', rarity: 'legendary', price: 4500, stats: { defenseBonus: 34, healthBonus: 18 } },
+
+  // GLOVES
+  { name: '🧤 Cloth Wraps', description: 'Simple hand bindings', type: 'gloves', rarity: 'common', price: 110, stats: { attackBonus: 2, defenseBonus: 1 } },
+  { name: '🥊 Leather Gauntlets', description: 'Firm grip for strikes', type: 'gloves', rarity: 'uncommon', price: 290, stats: { attackBonus: 4, defenseBonus: 3, critChanceBonus: 1 } },
+  { name: '✊ Steel Vambraces', description: 'Plated forearm guards', type: 'gloves', rarity: 'rare', price: 700, stats: { attackBonus: 6, defenseBonus: 5, critChanceBonus: 2 } },
+  { name: '🧤 Shadow Grips', description: 'Supple gloves of night', type: 'gloves', rarity: 'epic', price: 1700, stats: { attackBonus: 9, defenseBonus: 6, critChanceBonus: 3 } },
+  { name: '🔥 Titan Gauntlets', description: 'Crushing force of giants', type: 'gloves', rarity: 'legendary', price: 3900, stats: { attackBonus: 12, defenseBonus: 7, healthBonus: 5, critChanceBonus: 4 } },
+
+  // BOOTS
+  { name: '🥾 Worn Boots', description: 'Dusty road boots', type: 'boots', rarity: 'common', price: 110, stats: { defenseBonus: 2, healthBonus: 3 } },
+  { name: '👢 Swift Boots', description: 'Light and nimble', type: 'boots', rarity: 'uncommon', price: 300, stats: { defenseBonus: 4, healthBonus: 5, critChanceBonus: 1 } },
+  { name: '🥾 Knight Greaves', description: 'Heavy steel leg guards', type: 'boots', rarity: 'rare', price: 720, stats: { defenseBonus: 7, healthBonus: 7, critChanceBonus: 1 } },
+  { name: '👢 Windwalker Sabatons', description: 'Steps lighter than ash', type: 'boots', rarity: 'epic', price: 1750, stats: { defenseBonus: 9, healthBonus: 10, critChanceBonus: 2 } },
+  { name: '🔥 Emberstep Boots', description: 'Leaves sparks in its wake', type: 'boots', rarity: 'legendary', price: 3800, stats: { defenseBonus: 11, healthBonus: 13, critChanceBonus: 3 } },
+
+  // AMULETS
+  { name: '📿 Copper Talisman', description: 'A plain ward on twine', type: 'amulet', rarity: 'common', price: 140, stats: { attackBonus: 2, defenseBonus: 2 } },
+  { name: '📿 Power Amulet', description: 'Enhances combat prowess', type: 'amulet', rarity: 'uncommon', price: 400, stats: { attackBonus: 4, defenseBonus: 4 } },
+  { name: '🧿 Wardstone Charm', description: 'Resists deadly blows', type: 'amulet', rarity: 'rare', price: 880, stats: { attackBonus: 5, defenseBonus: 6, healthBonus: 5, critChanceBonus: 2 } },
+  { name: '🌟 Star Pendant', description: 'Blessed by the cosmos', type: 'amulet', rarity: 'epic', price: 2500, stats: { attackBonus: 7, defenseBonus: 7, critChanceBonus: 4 } },
+  { name: '❤️‍🔥 Heart of Ash', description: 'Pulses with citadel flame', type: 'amulet', rarity: 'legendary', price: 4600, stats: { attackBonus: 9, defenseBonus: 9, healthBonus: 9, critChanceBonus: 4 } },
+
+  // RINGS (2 slots: ring1 & ring2)
+  { name: '💍 Lucky Ring', description: 'Brings good fortune', type: 'ring', rarity: 'common', price: 150, stats: { critChanceBonus: 2 } },
+  { name: '💍 Iron Signet', description: 'Mark of the outer watch', type: 'ring', rarity: 'common', price: 140, stats: { attackBonus: 2, defenseBonus: 2 } },
+  { name: '💍 Hunter Band', description: 'Steady aim in combat', type: 'ring', rarity: 'uncommon', price: 340, stats: { attackBonus: 4, critChanceBonus: 2 } },
+  { name: '💍 Crimson Ring', description: 'Hungers for battle', type: 'ring', rarity: 'rare', price: 780, stats: { attackBonus: 5, healthBonus: 4, critChanceBonus: 2 } },
+  { name: '💍 Frostfire Signet', description: 'Dual-tempered alloy', type: 'ring', rarity: 'epic', price: 1850, stats: { attackBonus: 6, defenseBonus: 5, healthBonus: 5, critChanceBonus: 3 } },
+  { name: '💍 Phoenix Band', description: 'Rises unbroken from cinder', type: 'ring', rarity: 'legendary', price: 4100, stats: { attackBonus: 8, defenseBonus: 6, healthBonus: 7, critChanceBonus: 4 } },
+
+  // POTIONS
+  { name: '🧪 Minor Energy Potion', description: 'Restores 15 energy', type: 'potion', rarity: 'common', price: 50, stats: { energyRestore: 15 } },
+  { name: '🧪 Energy Potion', description: 'Restores 30 energy', type: 'potion', rarity: 'uncommon', price: 120, stats: { energyRestore: 30 } },
+  { name: '🧪 Greater Energy Potion', description: 'Restores 50 energy', type: 'potion', rarity: 'rare', price: 250, stats: { energyRestore: 50 } },
+  { name: '💊 Mood Booster', description: 'Restores 20 mood', type: 'potion', rarity: 'common', price: 60, stats: { moodRestore: 20 } },
+  { name: '💊 Greater Mood Booster', description: 'Restores 40 mood', type: 'potion', rarity: 'uncommon', price: 150, stats: { moodRestore: 40 } },
+  { name: '✨ Elixir of Restoration', description: 'Restores 50 energy and 50 mood', type: 'potion', rarity: 'epic', price: 500, stats: { energyRestore: 50, moodRestore: 50 } },
+];
+
+export function seedDefaultItems(_guildId: string = 'global'): void {
   const db = getDb();
-  
+
   // Check if already seeded
   const existing = db.prepare(`SELECT COUNT(*) as count FROM item_definitions WHERE is_default = 1`).get() as any;
   if (existing.count > 0) return;
 
-  const defaultItems: Array<{
-    name: string;
-    description: string;
-    type: ItemType;
-    rarity: ItemRarity;
-    price: number;
-    stats: {
-      attackBonus?: number;
-      defenseBonus?: number;
-      healthBonus?: number;
-      critChanceBonus?: number;
-      energyRestore?: number;
-      moodRestore?: number;
-    };
-  }> = [
-    // WEAPONS
-    { name: '🗡️ Wooden Sword', description: 'A basic training sword', type: 'weapon', rarity: 'common', price: 100, stats: { attackBonus: 5 } },
-    { name: '⚔️ Iron Sword', description: 'A sturdy iron blade', type: 'weapon', rarity: 'uncommon', price: 300, stats: { attackBonus: 12 } },
-    { name: '🔱 Steel Trident', description: 'Triple the damage potential', type: 'weapon', rarity: 'rare', price: 750, stats: { attackBonus: 20, critChanceBonus: 5 } },
-    { name: '🪓 Battle Axe', description: 'Heavy but devastating', type: 'weapon', rarity: 'rare', price: 900, stats: { attackBonus: 28 } },
-    { name: '⚡ Lightning Blade', description: 'Crackles with electric energy', type: 'weapon', rarity: 'epic', price: 2000, stats: { attackBonus: 35, critChanceBonus: 10 } },
-    { name: '🔥 Inferno Sword', description: 'Burns with eternal flame', type: 'weapon', rarity: 'legendary', price: 5000, stats: { attackBonus: 50, critChanceBonus: 15 } },
-
-    // ARMOR
-    { name: '🥋 Leather Vest', description: 'Basic protection', type: 'armor', rarity: 'common', price: 100, stats: { defenseBonus: 5 } },
-    { name: '🛡️ Chainmail', description: 'Interlocking metal rings', type: 'armor', rarity: 'uncommon', price: 350, stats: { defenseBonus: 12, healthBonus: 5 } },
-    { name: '🦺 Knight Armor', description: 'Full plate protection', type: 'armor', rarity: 'rare', price: 800, stats: { defenseBonus: 22, healthBonus: 10 } },
-    { name: '💎 Crystal Armor', description: 'Magically enhanced protection', type: 'armor', rarity: 'epic', price: 1800, stats: { defenseBonus: 35, healthBonus: 15 } },
-    { name: '🐉 Dragon Scale Mail', description: 'Made from actual dragon scales', type: 'armor', rarity: 'legendary', price: 4500, stats: { defenseBonus: 50, healthBonus: 25 } },
-
-    // ACCESSORIES
-    { name: '💍 Lucky Ring', description: 'Brings good fortune', type: 'accessory', rarity: 'common', price: 150, stats: { critChanceBonus: 3 } },
-    { name: '📿 Power Amulet', description: 'Enhances combat prowess', type: 'accessory', rarity: 'uncommon', price: 400, stats: { attackBonus: 5, defenseBonus: 5 } },
-    { name: '👑 Crown of Valor', description: 'Worn by champions', type: 'accessory', rarity: 'rare', price: 1000, stats: { attackBonus: 10, healthBonus: 10, critChanceBonus: 5 } },
-    { name: '🌟 Star Pendant', description: 'Blessed by the cosmos', type: 'accessory', rarity: 'epic', price: 2500, stats: { attackBonus: 15, defenseBonus: 15, critChanceBonus: 8 } },
-    { name: '🔮 Orb of Eternity', description: 'Contains infinite power', type: 'accessory', rarity: 'legendary', price: 6000, stats: { attackBonus: 25, defenseBonus: 25, healthBonus: 20, critChanceBonus: 12 } },
-
-    // POTIONS
-    { name: '🧪 Minor Energy Potion', description: 'Restores 15 energy', type: 'potion', rarity: 'common', price: 50, stats: { energyRestore: 15 } },
-    { name: '🧪 Energy Potion', description: 'Restores 30 energy', type: 'potion', rarity: 'uncommon', price: 120, stats: { energyRestore: 30 } },
-    { name: '🧪 Greater Energy Potion', description: 'Restores 50 energy', type: 'potion', rarity: 'rare', price: 250, stats: { energyRestore: 50 } },
-    { name: '💊 Mood Booster', description: 'Restores 20 mood', type: 'potion', rarity: 'common', price: 60, stats: { moodRestore: 20 } },
-    { name: '💊 Greater Mood Booster', description: 'Restores 40 mood', type: 'potion', rarity: 'uncommon', price: 150, stats: { moodRestore: 40 } },
-    { name: '✨ Elixir of Restoration', description: 'Restores 50 energy and 50 mood', type: 'potion', rarity: 'epic', price: 500, stats: { energyRestore: 50, moodRestore: 50 } },
-  ];
-
-  for (const item of defaultItems) {
+  for (const item of DEFAULT_RPG_ITEMS) {
     createItemDefinition('global', item.name, item.description, item.type, item.rarity, item.price, item.stats, true);
   }
 }
@@ -448,6 +596,7 @@ function mapRowToInventory(row: any): InventoryItem {
     itemId: row.item_id,
     quantity: row.quantity,
     equipped: row.equipped === 1,
+    equipSlot: (row.equip_slot ?? null) as EquipSlot | null,
     upgradeLevel: row.upgrade_level ?? 0,
     acquiredAt: row.acquired_at,
   };

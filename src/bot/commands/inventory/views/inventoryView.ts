@@ -86,8 +86,13 @@ export function buildInventoryView(
     .addOptions(
       new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.allCategories')).setValue('category:all').setEmoji('📦').setDefault(state.category === 'all'),
       new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.weapons')).setValue('category:weapon').setEmoji('⚔️').setDefault(state.category === 'weapon'),
-      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.armor')).setValue('category:armor').setEmoji('🛡️').setDefault(state.category === 'armor'),
-      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.accessories')).setValue('category:accessory').setEmoji('💍').setDefault(state.category === 'accessory'),
+      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.offhands')).setValue('category:offhand').setEmoji('🛡️').setDefault(state.category === 'offhand'),
+      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.heads')).setValue('category:head').setEmoji('👑').setDefault(state.category === 'head'),
+      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.armor')).setValue('category:armor').setEmoji('🦺').setDefault(state.category === 'armor'),
+      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.gloves')).setValue('category:gloves').setEmoji('🧤').setDefault(state.category === 'gloves'),
+      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.boots')).setValue('category:boots').setEmoji('👢').setDefault(state.category === 'boots'),
+      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.amulets')).setValue('category:amulet').setEmoji('📿').setDefault(state.category === 'amulet'),
+      new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.rings')).setValue('category:ring').setEmoji('💍').setDefault(state.category === 'ring'),
       new StringSelectMenuOptionBuilder().setLabel(t(locale, 'inventory.potions')).setValue('category:potion').setEmoji('🧪').setDefault(state.category === 'potion'),
     );
   components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(categorySelect));

@@ -3,6 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from './db.js';
+import { migrateRpgNineSlots } from './migrateRpgNineSlots.js';
 
 export function runMigrations(): void {
   const db = getDb();
@@ -1096,6 +1097,12 @@ export function runMigrations(): void {
     if (!e.message.includes('duplicate column')) throw e;
   }
 
+  try {
+    db.exec('ALTER TABLE user_inventory ADD COLUMN equip_slot TEXT DEFAULT NULL');
+  } catch (e: any) {
+    if (!e.message.includes('duplicate column')) throw e;
+  }
+
   const rpgGuildV2Cols = [
     'ALTER TABLE guild_settings ADD COLUMN economyEnableQuests INTEGER DEFAULT 1',
     'ALTER TABLE guild_settings ADD COLUMN economyQuestRewardMult REAL DEFAULT 1.0',
@@ -1270,4 +1277,6 @@ export function runMigrations(): void {
     );
     CREATE INDEX IF NOT EXISTS idx_rpg_events_guild_time ON rpg_events(guild_id, id DESC);
   `);
+
+  migrateRpgNineSlots(db);
 }
