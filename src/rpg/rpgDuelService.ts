@@ -5,7 +5,7 @@
 import { getDb } from '../database/db.js';
 import { getGlobalEconomyRpgConfig } from '../database/repositories/botSettingsRepo.js';
 import { addRpgXp, getWallet, recordDuelOutcome } from '../database/repositories/economyRepo.js';
-import { getCombatStats } from '../database/repositories/inventoryRepo.js';
+import { getCombatStats, getEquippedItems } from '../database/repositories/inventoryRepo.js';
 import { getMemberStats, upsertMemberStats } from '../database/repositories/memberStatsRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
@@ -13,6 +13,12 @@ import { checkWalletAchievements } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
+import {
+  generateBattleLog,
+  parseBattleLog,
+  resolveWeaponRarity,
+  type BattleChoreography,
+} from './rpgBattleChoreography.js';
 
 export const MIN_ENERGY_TO_DUEL = 10;
 const WEB_DUEL_EXPIRE_MS = 10 * 60 * 1000; // 10 min for async web challenges
@@ -34,6 +40,7 @@ export interface RpgDuelRecord {
   createdAt: number;
   expiresAt: number;
   resolvedAt: number | null;
+  battleLog: BattleChoreography | null;
 }
 
 function mapDuel(row: any): RpgDuelRecord {
@@ -53,6 +60,7 @@ function mapDuel(row: any): RpgDuelRecord {
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     resolvedAt: row.resolved_at ?? null,
+    battleLog: parseBattleLog(row.battle_log_json),
   };
 }
 
@@ -215,11 +223,34 @@ export function acceptWebDuel(
     const actualLoss = Math.min(loserStats.energy, betEnergy);
     const energyWon = Math.floor(actualLoss * 0.8 * (1 + winnerCombat.healthBonus / 100));
 
+    const cWallet = getWallet(guildId, challengerId);
+    const oWallet = getWallet(guildId, opponentId);
+    const cEquipped = getEquippedItems(guildId, challengerId);
+    const oEquipped = getEquippedItems(guildId, opponentId);
+    const battleLog = generateBattleLog({
+      playerWon: cWins,
+      winnerCrit,
+      playerClass: cWallet.rpgClass,
+      enemyClass: oWallet.rpgClass,
+      playerPet: cWallet.petKey,
+      enemyPet: oWallet.petKey,
+      playerWeaponRarity: resolveWeaponRarity(cEquipped),
+      enemyWeaponRarity: resolveWeaponRarity(oEquipped),
+      playerPower: cPower,
+      enemyPower: oPower,
+      playerDefense: cCombat.defenseBonus,
+      enemyDefense: oCombat.defenseBonus,
+      playerCritChance: cCombat.critChanceBonus + cMods.critBonus,
+      enemyCritChance: oCombat.critChanceBonus + oMods.critBonus,
+      playerHealthBonus: cCombat.healthBonus,
+      enemyHealthBonus: oCombat.healthBonus,
+    });
+
     const updatedRow = db.prepare(`
       UPDATE rpg_duels
-      SET status = 'completed', winner_id = ?, loser_id = ?, energy_won = ?, energy_lost = ?, crit = ?, resolved_at = ?
+      SET status = 'completed', winner_id = ?, loser_id = ?, energy_won = ?, energy_lost = ?, crit = ?, resolved_at = ?, battle_log_json = ?
       WHERE id = ? AND status = 'pending'
-    `).run(winnerId, loserId, energyWon, actualLoss, winnerCrit ? 1 : 0, nowMs, duelId);
+    `).run(winnerId, loserId, energyWon, actualLoss, winnerCrit ? 1 : 0, nowMs, JSON.stringify(battleLog), duelId);
     if (updatedRow.changes !== 1) {
       return { ok: false, code: 'DUEL_NOT_PENDING', error: 'Duel is no longer pending' };
     }

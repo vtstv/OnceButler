@@ -1313,6 +1313,7 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     'ALTER TABLE rpg_raid_bosses ADD COLUMN ended_at INTEGER DEFAULT NULL',
     'ALTER TABLE rpg_raid_bosses ADD COLUMN message_sync_failed INTEGER DEFAULT 0',
     'ALTER TABLE rpg_raid_bosses ADD COLUMN discord_close_synced INTEGER DEFAULT 0',
+    'ALTER TABLE rpg_duels ADD COLUMN battle_log_json TEXT DEFAULT NULL',
   ];
   for (const sql of cols) {
     try {

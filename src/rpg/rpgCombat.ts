@@ -13,6 +13,7 @@ import {
 import {
   addToInventory,
   getCombatStats,
+  getEquippedItems,
   getShopItemDefinitions,
   type ItemDefinition,
 } from '../database/repositories/inventoryRepo.js';
@@ -26,6 +27,7 @@ import { getActiveModifiers } from './rpgClassesPets.js';
 import { buildLocaleRecord, localizeRpgItemName, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
+import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 
 export type HuntDifficulty = 'easy' | 'normal' | 'hard' | 'boss';
 export type HuntEncounterMode = 'attack' | 'stealth' | 'scout';
@@ -114,6 +116,7 @@ export interface HuntOutcome {
   leveledUp?: boolean;
   lootItem?: ItemDefinition | null;
   energySpent?: number;
+  battleLog?: BattleChoreography;
 }
 
 export function getHuntCooldownMs(settings: GuildSettings): number {
@@ -227,6 +230,24 @@ export function executeHunt(
   }
   checkWalletAchievements(guildId, userId);
 
+  const equipped = getEquippedItems(guildId, userId);
+  const battleLog = generateBattleLog({
+    playerWon: won,
+    winnerCrit: crit,
+    playerClass: wallet.rpgClass,
+    enemyClass: encounter === 'scout' ? 'rogue' : 'enemy',
+    playerPet: wallet.petKey,
+    playerWeaponRarity: resolveWeaponRarity(equipped),
+    enemyWeaponRarity: difficulty === 'boss' ? 'legendary' : difficulty === 'hard' ? 'epic' : difficulty === 'normal' ? 'rare' : 'common',
+    playerPower,
+    enemyPower,
+    playerDefense: combat.defenseBonus,
+    enemyDefense: Math.round(tier.enemyPower * 0.15),
+    playerCritChance: 5 + combat.critChanceBonus + critBonus,
+    playerHealthBonus: combat.healthBonus,
+    enemyHealthBonus: Math.round(tier.enemyPower * 0.35),
+  });
+
   return {
     ok: true,
     won,
@@ -241,6 +262,7 @@ export function executeHunt(
     leveledUp: xpResult.leveledUp,
     lootItem,
     energySpent: energyCost,
+    battleLog,
   };
 }
 
