@@ -829,5 +829,12 @@
   "rpg.duel.resultTitle": "⚔️ Duell beendet",
   "rpg.duel.resultDesc": "🏆 <@{winnerId}> hat <@{loserId}> besiegt!{critLine}\n⚡ **+{energyWon}** / **-{energyLost}**{betLine}",
   "rpg.duel.declinedTitle": "✖️ Duell abgelehnt",
-  "rpg.duel.declinedDesc": "<@{userId}> hat die Herausforderung beendet."
+  "rpg.duel.declinedDesc": "<@{userId}> hat die Herausforderung beendet.",
+  "common.confirm": "Bestätigen",
+  "games.roulette.result": "Ergebnis",
+  "games.roulette.yourBet": "Dein Einsatz",
+  "games.roulette.odd": "Ungerade",
+  "games.roulette.even": "Gerade",
+  "games.roulette.low": "Niedrig (1–18)",
+  "games.roulette.high": "Hoch (19–36)"
 }

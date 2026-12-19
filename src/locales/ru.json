@@ -829,5 +829,12 @@
   "rpg.duel.resultTitle": "⚔️ Дуэль завершена",
   "rpg.duel.resultDesc": "🏆 <@{winnerId}> победил <@{loserId}>!{critLine}\n⚡ **+{energyWon}** / **-{energyLost}**{betLine}",
   "rpg.duel.declinedTitle": "✖️ Дуэль отклонена",
-  "rpg.duel.declinedDesc": "<@{userId}> завершил вызов на дуэль."
+  "rpg.duel.declinedDesc": "<@{userId}> завершил вызов на дуэль.",
+  "common.confirm": "Подтвердить",
+  "games.roulette.result": "Результат",
+  "games.roulette.yourBet": "Ваша ставка",
+  "games.roulette.odd": "Нечёт",
+  "games.roulette.even": "Чёт",
+  "games.roulette.low": "1–18",
+  "games.roulette.high": "19–36"
 }
