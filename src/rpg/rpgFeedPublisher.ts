@@ -56,7 +56,11 @@ export function publishRpgEventToDiscord(data: {
   const level = meta.level !== undefined ? String(meta.level) : meta.newLevel !== undefined ? String(meta.newLevel) : '';
   const name = typeof meta.clanName === 'string' ? meta.clanName : typeof meta.bossName === 'string' ? meta.bossName : data.summary;
 
-  const line = tRpg(locale, `rpg.feed.${data.eventType}`, {
+  const feedKey =
+    data.eventType === 'rob' || data.eventType === 'duel_win'
+      ? `rpg.feed.${data.eventType}.${Math.floor(Math.random() * 3)}`
+      : `rpg.feed.${data.eventType}`;
+  const line = tRpg(locale, feedKey, {
     actor,
     target,
     item,

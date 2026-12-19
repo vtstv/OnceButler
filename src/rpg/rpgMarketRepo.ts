@@ -21,13 +21,37 @@ export interface MarketListing {
   sellerId: string;
   itemId: number;
   itemName: string;
+  itemType: string;
+  itemDescription: string;
   itemRarity: string;
+  attackBonus: number;
+  defenseBonus: number;
+  healthBonus: number;
+  critChanceBonus: number;
+  energyRestore: number;
+  moodRestore: number;
   upgradeLevel: number;
   price: number;
   status: 'active' | 'sold' | 'cancelled' | 'expired';
   buyerId: string | null;
   createdAt: number;
   expiresAt: number;
+}
+
+export function formatMarketItemStats(listing: Pick<
+  MarketListing,
+  'upgradeLevel' | 'attackBonus' | 'defenseBonus' | 'healthBonus' | 'critChanceBonus' | 'energyRestore' | 'moodRestore'
+>): string {
+  const lv = Math.max(0, listing.upgradeLevel ?? 0);
+  const scale = (base: number) => Math.round(base * (1 + lv * 0.15));
+  const parts: string[] = [];
+  if (listing.attackBonus > 0) parts.push(`⚔️ ATK +${scale(listing.attackBonus)}`);
+  if (listing.defenseBonus > 0) parts.push(`🛡️ DEF +${scale(listing.defenseBonus)}`);
+  if (listing.healthBonus > 0) parts.push(`❤️ HP +${scale(listing.healthBonus)}`);
+  if (listing.critChanceBonus > 0) parts.push(`💥 CRIT +${listing.critChanceBonus + lv}%`);
+  if (listing.energyRestore > 0) parts.push(`⚡ +${listing.energyRestore}`);
+  if (listing.moodRestore > 0) parts.push(`😊 +${listing.moodRestore}`);
+  return parts.join(' • ');
 }
 
 function mapListing(row: any): MarketListing {
@@ -37,7 +61,15 @@ function mapListing(row: any): MarketListing {
     sellerId: row.seller_id,
     itemId: row.item_id,
     itemName: row.item_name ?? `#${row.item_id}`,
+    itemType: row.item_type ?? 'accessory',
+    itemDescription: row.item_description ?? '',
     itemRarity: row.item_rarity ?? 'common',
+    attackBonus: row.attack_bonus ?? 0,
+    defenseBonus: row.defense_bonus ?? 0,
+    healthBonus: row.health_bonus ?? 0,
+    critChanceBonus: row.crit_chance_bonus ?? 0,
+    energyRestore: row.energy_restore ?? 0,
+    moodRestore: row.mood_restore ?? 0,
     upgradeLevel: row.upgrade_level ?? 0,
     price: row.price,
     status: row.status,
@@ -50,7 +82,17 @@ function mapListing(row: any): MarketListing {
 export function getActiveMarketListings(guildId: string, limit = 25): MarketListing[] {
   const db = getDb();
   const rows = db.prepare(`
-    SELECT m.*, id.name AS item_name, id.rarity AS item_rarity
+    SELECT m.*,
+      id.name AS item_name,
+      id.type AS item_type,
+      id.description AS item_description,
+      id.rarity AS item_rarity,
+      id.attack_bonus AS attack_bonus,
+      id.defense_bonus AS defense_bonus,
+      id.health_bonus AS health_bonus,
+      id.crit_chance_bonus AS crit_chance_bonus,
+      id.energy_restore AS energy_restore,
+      id.mood_restore AS mood_restore
     FROM rpg_market_listings m
     LEFT JOIN item_definitions id ON id.id = m.item_id
     WHERE m.guild_id = ? AND m.status = 'active' AND m.expires_at > ?

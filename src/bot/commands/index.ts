@@ -72,7 +72,7 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
       case 'rob': {
         const { executeRobbery } = await import('../../rpg/rpgRobService.js');
         const { getGuildSettings } = await import('../../database/repositories/settingsRepo.js');
-        const { formatRelativeTimestamp, getCurrencyEmoji, pickText, resolveEconomyLocale } = await import('../../rpg/rpgFormat.js');
+        const { formatRelativeTimestamp, getCurrencyEmoji, pickText, resolveEconomyLocale, tRpg } = await import('../../rpg/rpgFormat.js');
         if (!interaction.guild) {
           await interaction.reply({ content: 'Server only.', flags: MessageFlags.Ephemeral });
           break;
@@ -97,10 +97,16 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
           await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
           break;
         }
+        const robVariant = Math.floor(Math.random() * 4);
+        const robVars = {
+          amount: (res.amount ?? 0).toLocaleString(),
+          emoji,
+          target: `<@${target.id}>`,
+        };
         await interaction.reply({
           content: res.succeeded
-            ? pickText(locale, { en: `🦹 You stole **${res.amount?.toLocaleString()}** ${emoji} from <@${target.id}>!`, ru: `🦹 Вы украли **${res.amount?.toLocaleString()}** ${emoji} у <@${target.id}>!`, de: `🦹 Du hast **${res.amount?.toLocaleString()}** ${emoji} von <@${target.id}> gestohlen!` })
-            : pickText(locale, { en: `🚨 Caught! You paid a **${res.amount?.toLocaleString()}** ${emoji} fine to <@${target.id}>.`, ru: `🚨 Поймали! Штраф **${res.amount?.toLocaleString()}** ${emoji} передан <@${target.id}>.`, de: `🚨 Erwischt! Strafe **${res.amount?.toLocaleString()}** ${emoji} an <@${target.id}>.` }),
+            ? tRpg(locale, `rpg.rob.success.${robVariant}`, robVars)
+            : tRpg(locale, `rpg.rob.fail.${robVariant}`, robVars),
         });
         break;
       }

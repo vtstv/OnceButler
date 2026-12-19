@@ -19,7 +19,7 @@ import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from './rpgAchievements.js'
 import { getGuildClans, getUserClan } from './rpgClansRepo.js';
 import { RPG_CLASSES, RPG_PETS } from './rpgClassesPets.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
-import { getActiveMarketListings } from './rpgMarketRepo.js';
+import { formatMarketItemStats, getActiveMarketListings } from './rpgMarketRepo.js';
 import { ensureDailyQuests, getQuestLabel } from './rpgQuestsService.js';
 
 export function buildQuestsView(guild: Guild, userId: string, settings: GuildSettings) {
@@ -131,9 +131,12 @@ export function buildMarketView(guild: Guild, userId: string, settings: GuildSet
   const w = getWallet(guild.id, userId);
   const listings = getActiveMarketListings(guild.id, 15);
 
-  const lines = listings.map(l =>
-    `**#${l.id}** ${RARITY_EMOJI[l.itemRarity] ?? '⚪'} **${localizeRpgItemName(l.itemName, locale)}**${l.upgradeLevel > 0 ? ` +${l.upgradeLevel}` : ''} — **${l.price.toLocaleString()}** ${emoji} (<@${l.sellerId}>)`
-  );
+  const lines = listings.map((l) => {
+    const stats = formatMarketItemStats(l);
+    const meta = [stats, l.itemDescription].filter(Boolean).join(' — ');
+    const head = `**#${l.id}** ${RARITY_EMOJI[l.itemRarity] ?? '⚪'} ${TYPE_EMOJI[l.itemType] ?? '📦'} **${localizeRpgItemName(l.itemName, locale)}**${l.upgradeLevel > 0 ? ` **+${l.upgradeLevel}**` : ''} — **${l.price.toLocaleString()}** ${emoji} (<@${l.sellerId}>)`;
+    return meta ? `${head}\n↳ ${meta}` : head;
+  });
 
   const embed = new EmbedBuilder()
     .setColor(0x0EA5E9)
@@ -157,7 +160,9 @@ export function buildMarketView(guild: Guild, userId: string, settings: GuildSet
                   `${tRpg(locale, l.sellerId === userId ? 'rpg.panel.marketCancel' : 'rpg.panel.marketBuy')} #${l.id}: ${localizeRpgItemName(l.itemName, locale).slice(0, 48)} — ${l.price}`
                 )
                 .setValue(`${l.sellerId === userId ? 'cancel' : 'buy'}:${l.id}`)
-                .setDescription(`${l.itemRarity}${l.upgradeLevel > 0 ? ` +${l.upgradeLevel}` : ''}`)
+                .setDescription(
+                  `${l.itemRarity}${l.upgradeLevel > 0 ? ` +${l.upgradeLevel}` : ''}${formatMarketItemStats(l) ? ` • ${formatMarketItemStats(l)}` : ''}`.slice(0, 100)
+                )
             )
           )
       )

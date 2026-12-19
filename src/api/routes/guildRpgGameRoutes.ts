@@ -58,6 +58,14 @@ function resolveMemberInfo(
   };
 }
 
+function resolveIdsInText(guild: Guild, text: string | null | undefined): string {
+  if (!text) return '';
+  return text.replace(/\b(\d{17,20})\b/g, (id) => {
+    const m = guild.members.cache.get(id);
+    return m ? (m.displayName || m.user.username) : resolveMemberInfo(guild, id).displayName;
+  });
+}
+
 export function registerGuildRpgGameRoutes(
   app: FastifyInstance,
   client: Client,
@@ -217,7 +225,10 @@ export function registerGuildRpgGameRoutes(
     }));
 
     const seasons = getSeasonArchive(guildId).slice(0, 5);
-    const recentTxAll = getRecentTransactions(guildId, 50, userId);
+    const recentTxAll = getRecentTransactions(guildId, 50, userId).map((tx) => ({
+      ...tx,
+      description: resolveIdsInText(guild, tx.description),
+    }));
     const recentTx = recentTxAll.slice(0, 15);
     const casinoLog = recentTxAll.filter((tx) => tx.type === 'gamble').slice(0, 12);
     const duels = getPlayerDuels(guildId, userId, 15).map((d) => {
