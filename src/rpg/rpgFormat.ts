@@ -86,3 +86,27 @@ export function localizeRpgItemName(rawName: string, locale: Locale): string {
   if (translated === key) return rawName;
   return `${emoji}${translated}`;
 }
+
+export type RpgAvatarMode = 'discord' | 'class';
+
+export function getRpgClassArtUrl(
+  rpgClass: 'none' | 'warrior' | 'rogue' | 'mage' | 'guardian',
+  rpgGender: 'male' | 'female' = 'male'
+): string {
+  const key = rpgClass === 'none' ? 'warrior' : rpgClass;
+  const suffix = rpgGender === 'female' ? '_female' : '';
+  const base = (process.env.RPG_ART_BASE_URL || 'https://rpg.murr.li/art').replace(/\/+$/, '');
+  return `${base}/class_${key}${suffix}.webp`;
+}
+
+export function resolveRpgAvatarUrl(
+  discordAvatarUrl: string | null,
+  rpgClass: 'none' | 'warrior' | 'rogue' | 'mage' | 'guardian',
+  rpgGender: 'male' | 'female',
+  avatarMode: RpgAvatarMode = 'discord'
+): string {
+  if (avatarMode === 'class' || !discordAvatarUrl) {
+    return getRpgClassArtUrl(rpgClass, rpgGender);
+  }
+  return discordAvatarUrl;
+}

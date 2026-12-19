@@ -72,6 +72,7 @@ const marketListSchema = z.object({
 const clanCreateSchema = z.object({ name: z.string().trim().min(2).max(28) });
 const classSchema = z.object({ classKey: z.enum(['warrior', 'rogue', 'mage', 'guardian']) });
 const genderSchema = z.object({ gender: z.enum(['male', 'female']) });
+const avatarModeSchema = z.object({ avatarMode: z.enum(['discord', 'class']) });
 const petSchema = z.object({ petKey: z.enum(['fox', 'wolf', 'owl', 'cat']) });
 const robSchema = z.object({ targetUserId: z.string().regex(SNOWFLAKE_REGEX) });
 const duelChallengeSchema = z.object({
@@ -446,6 +447,14 @@ export function registerGuildRpgGameActionsRoutes(
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid gender');
     updateWallet(guildId, userId, { rpgGender: parsed.data.gender });
     return sendOk(reply, { ok: true, gender: parsed.data.gender });
+  });
+
+  app.post(`${base}/hero/avatar-mode`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const parsed = avatarModeSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid avatar mode');
+    updateWallet(guildId, userId, { rpgAvatarMode: parsed.data.avatarMode });
+    return sendOk(reply, { ok: true, avatarMode: parsed.data.avatarMode });
   });
 
   app.post(`${base}/hero/pet`, { preHandler: guard }, async (request, reply) => {

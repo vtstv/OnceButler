@@ -24,6 +24,7 @@ export interface UserWallet {
   shards: number;
   rpgClass: 'none' | 'warrior' | 'rogue' | 'mage' | 'guardian';
   rpgGender: 'male' | 'female';
+  rpgAvatarMode: 'discord' | 'class';
   lastClassChange: number;
   petKey: 'fox' | 'wolf' | 'owl' | 'cat' | null;
   petLevel: number;
@@ -113,7 +114,7 @@ export function getWallet(guildId: string, userId: string): UserWallet {
     `SELECT guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
             daily_streak, last_bank_interest, last_hunt,
             rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
-            shards, rpg_class, rpg_gender, last_class_change, pet_key, pet_level, pet_xp,
+            shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
             last_rob, rob_wins, rob_losses
      FROM economy_wallets WHERE guild_id = ? AND user_id = ?`
   ).get(guildId, userId) as any;
@@ -139,6 +140,7 @@ export function getWallet(guildId: string, userId: string): UserWallet {
       shards: 0,
       rpgClass: 'none',
       rpgGender: 'male',
+      rpgAvatarMode: 'discord',
       lastClassChange: 0,
       petKey: null,
       petLevel: 1,
@@ -166,9 +168,9 @@ export function updateWallet(
          guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
          daily_streak, last_bank_interest, last_hunt,
          rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
-         shards, rpg_class, rpg_gender, last_class_change, pet_key, pet_level, pet_xp,
+         shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
          last_rob, rob_wins, rob_losses
-       ) VALUES (${Array(26).fill('?').join(', ')})
+       ) VALUES (${Array(27).fill('?').join(', ')})
        ON CONFLICT(guild_id, user_id) DO UPDATE SET
          balance = excluded.balance,
          bank = excluded.bank,
@@ -187,6 +189,7 @@ export function updateWallet(
          shards = excluded.shards,
          rpg_class = excluded.rpg_class,
          rpg_gender = excluded.rpg_gender,
+         rpg_avatar_mode = excluded.rpg_avatar_mode,
          last_class_change = excluded.last_class_change,
          pet_key = excluded.pet_key,
          pet_level = excluded.pet_level,
@@ -214,6 +217,7 @@ export function updateWallet(
       Math.max(0, Math.round(merged.shards)),
       merged.rpgClass ?? 'none',
       merged.rpgGender === 'female' ? 'female' : 'male',
+      merged.rpgAvatarMode === 'class' ? 'class' : 'discord',
       Math.max(0, Math.round(merged.lastClassChange ?? 0)),
       merged.petKey ?? null,
       Math.max(1, Math.round(merged.petLevel ?? 1)),
@@ -558,7 +562,7 @@ export function searchWallets(guildId: string, query: string = '', limit: number
         `SELECT guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
                 daily_streak, last_bank_interest, last_hunt,
                 rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
-                shards, rpg_class, rpg_gender, last_class_change, pet_key, pet_level, pet_xp,
+                shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
                 last_rob, rob_wins, rob_losses
          FROM economy_wallets
          WHERE guild_id = ? AND user_id LIKE ?
@@ -568,7 +572,7 @@ export function searchWallets(guildId: string, query: string = '', limit: number
         `SELECT guild_id, user_id, balance, bank, total_earned, last_daily, last_work,
                 daily_streak, last_bank_interest, last_hunt,
                 rpg_xp, rpg_level, pve_wins, pve_losses, duel_wins, duel_losses,
-                shards, rpg_class, rpg_gender, last_class_change, pet_key, pet_level, pet_xp,
+                shards, rpg_class, rpg_gender, rpg_avatar_mode, last_class_change, pet_key, pet_level, pet_xp,
                 last_rob, rob_wins, rob_losses
          FROM economy_wallets
          WHERE guild_id = ?
@@ -826,6 +830,7 @@ function mapRowToWallet(row: any): UserWallet {
     shards: row.shards ?? 0,
     rpgClass: (['warrior', 'rogue', 'mage', 'guardian'].includes(row.rpg_class) ? row.rpg_class : 'none'),
     rpgGender: row.rpg_gender === 'female' ? 'female' : 'male',
+    rpgAvatarMode: row.rpg_avatar_mode === 'class' ? 'class' : 'discord',
     lastClassChange: row.last_class_change ?? 0,
     petKey: (['fox', 'wolf', 'owl', 'cat'].includes(row.pet_key) ? row.pet_key : null),
     petLevel: Math.max(1, row.pet_level ?? 1),

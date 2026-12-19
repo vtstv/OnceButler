@@ -33,17 +33,28 @@ import { getActiveMarketListings } from '../../rpg/rpgMarketRepo.js';
 import { QUEST_TIMEZONE, ensureDailyQuests, getNextQuestResetAt } from '../../rpg/rpgQuestsService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
 import { requireGuildMember } from '../auth/rbac.js';
+import { resolveRpgAvatarUrl } from '../../rpg/rpgFormat.js';
 import { sendError, sendOk } from '../utils/httpHelpers.js';
 
-function resolveMemberInfo(guild: Guild, userId: string): { displayName: string; avatarUrl: string | null } {
+function resolveMemberInfo(
+  guild: Guild,
+  userId: string,
+  size: 64 | 128 | 256 | 512 = 128
+): { displayName: string; avatarUrl: string | null } {
   const m = guild.members.cache.get(userId);
+  const w = getWallet(guild.id, userId);
+  const discordAvatar = m ? m.user.displayAvatarURL({ size }) : null;
+  const avatarUrl = resolveRpgAvatarUrl(discordAvatar, w.rpgClass, w.rpgGender, w.rpgAvatarMode);
   if (m) {
     return {
       displayName: m.displayName || m.user.username,
-      avatarUrl: m.user.displayAvatarURL({ size: 64 }),
+      avatarUrl,
     };
   }
-  return { displayName: `User ${userId.slice(-4)}`, avatarUrl: null };
+  return {
+    displayName: `User ${userId.slice(-4)}`,
+    avatarUrl: w.rpgAvatarMode === 'class' ? avatarUrl : null,
+  };
 }
 
 export function registerGuildRpgGameRoutes(
@@ -208,14 +219,18 @@ export function registerGuildRpgGameRoutes(
     const recentTxAll = getRecentTransactions(guildId, 50, userId);
     const recentTx = recentTxAll.slice(0, 15);
     const casinoLog = recentTxAll.filter((tx) => tx.type === 'gamble').slice(0, 12);
-    const duels = getPlayerDuels(guildId, userId, 15).map((d) => ({
-      ...d,
-      challengerName: resolveMemberInfo(guild, d.challengerId).displayName,
-      opponentName: resolveMemberInfo(guild, d.opponentId).displayName,
-      challengerAvatar: resolveMemberInfo(guild, d.challengerId).avatarUrl,
-      opponentAvatar: resolveMemberInfo(guild, d.opponentId).avatarUrl,
-      isIncoming: d.opponentId === userId,
-    }));
+    const duels = getPlayerDuels(guildId, userId, 15).map((d) => {
+      const challenger = resolveMemberInfo(guild, d.challengerId, 256);
+      const opponent = resolveMemberInfo(guild, d.opponentId, 256);
+      return {
+        ...d,
+        challengerName: challenger.displayName,
+        opponentName: opponent.displayName,
+        challengerAvatar: challenger.avatarUrl,
+        opponentAvatar: opponent.avatarUrl,
+        isIncoming: d.opponentId === userId,
+      };
+    });
 
     const events = getRecentRpgEvents(guildId, 30).map((ev) => ({
       id: ev.id,
@@ -368,7 +383,12 @@ export function registerGuildRpgGameRoutes(
       results.push({
         userId: member.id,
         displayName: dn,
-        avatarUrl: member.user.displayAvatarURL({ size: 64 }),
+        avatarUrl: resolveRpgAvatarUrl(
+          member.user.displayAvatarURL({ size: 128 }),
+          w.rpgClass,
+          w.rpgGender,
+          w.rpgAvatarMode
+        ),
         balance: w.balance,
       });
       if (results.length >= 15) break;

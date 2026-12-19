@@ -24,7 +24,7 @@ import {
 import { getMemberStats } from '../database/repositories/memberStatsRepo.js';
 import { getGuildSettings, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../bot/commands/inventory/types.js';
-import { getCurrencyEmoji, getCurrencyName, localizeRpgItemName, parseEmbedColor, resolveEconomyLocale, tRpg } from './rpgFormat.js';
+import { getCurrencyEmoji, getCurrencyName, localizeRpgItemName, parseEmbedColor, resolveEconomyLocale, resolveRpgAvatarUrl, tRpg } from './rpgFormat.js';
 import { HUNT_TIERS } from './rpgCombat.js';
 
 export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
@@ -170,7 +170,7 @@ export function buildWalletView(guild: Guild, userId: string, username: string, 
   const embed = new EmbedBuilder()
     .setColor(0xF1C40F)
     .setTitle(`${emoji} ${username}`)
-    .setThumbnail(avatarUrl)
+    .setThumbnail(resolveRpgAvatarUrl(avatarUrl, wallet.rpgClass, wallet.rpgGender, wallet.rpgAvatarMode))
     .addFields(
       { name: tRpg(locale, 'rpg.wallet.cash'), value: `${wallet.balance.toLocaleString()} ${emoji}`, inline: true },
       { name: tRpg(locale, 'rpg.wallet.bank'), value: `${wallet.bank.toLocaleString()} ${emoji}`, inline: true },
