@@ -27,6 +27,7 @@ import { getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/r
 import { RPG_CLASSES, RPG_PETS, getActiveModifiers } from '../../rpg/rpgClassesPets.js';
 import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
 import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
+import { getPlayerDuels } from '../../rpg/rpgDuelService.js';
 import { getActiveMarketListings } from '../../rpg/rpgMarketRepo.js';
 import { ensureDailyQuests } from '../../rpg/rpgQuestsService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
@@ -195,6 +196,14 @@ export function registerGuildRpgGameRoutes(
 
     const seasons = getSeasonArchive(guildId).slice(0, 5);
     const recentTx = getRecentTransactions(guildId, 15, userId);
+    const duels = getPlayerDuels(guildId, userId, 15).map((d) => ({
+      ...d,
+      challengerName: resolveMemberInfo(guild, d.challengerId).displayName,
+      opponentName: resolveMemberInfo(guild, d.opponentId).displayName,
+      challengerAvatar: resolveMemberInfo(guild, d.challengerId).avatarUrl,
+      opponentAvatar: resolveMemberInfo(guild, d.opponentId).avatarUrl,
+      isIncoming: d.opponentId === userId,
+    }));
 
     const lastWorkMs = wallet.lastWork ? new Date(wallet.lastWork).getTime() : 0;
     const workCdMs = Math.max(globalCfg.minWorkCooldownMinutes, settings.economyWorkCooldown ?? 30) * 60 * 1000;
@@ -231,6 +240,7 @@ export function registerGuildRpgGameRoutes(
         enableRpg: settings.economyEnableRpg,
         enableCasino: settings.economyEnableCasino,
         enableDuels: settings.economyEnableDuels && globalCfg.allowDuelsCoinsGlobal,
+        maxDuelBet: Math.min(globalCfg.maxDuelBet, settings.economyDuelMaxBet ?? 1000),
         enablePve: settings.economyEnablePve && globalCfg.allowPveGlobal,
         enableEncounters: settings.economyEnableEncounters,
         enableDrops: settings.economyEnableDrops && globalCfg.allowDropsGlobal,
@@ -295,6 +305,7 @@ export function registerGuildRpgGameRoutes(
       leaderboard,
       seasons,
       recentTx,
+      duels,
       catalog: {
         huntTiers: Object.values(HUNT_TIERS).map((t) => ({
           key: t.key,

@@ -1237,5 +1237,24 @@ export function runMigrations(): void {
       winners_json TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_rpg_seasons_guild ON rpg_seasons(guild_id);
+
+    CREATE TABLE IF NOT EXISTS rpg_duels (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      challenger_id TEXT NOT NULL,
+      opponent_id TEXT NOT NULL,
+      bet_coins INTEGER DEFAULT 0,
+      bet_energy INTEGER NOT NULL,
+      status TEXT DEFAULT 'pending',
+      winner_id TEXT DEFAULT NULL,
+      loser_id TEXT DEFAULT NULL,
+      energy_won INTEGER DEFAULT 0,
+      energy_lost INTEGER DEFAULT 0,
+      crit INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      resolved_at INTEGER DEFAULT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_duels_guild ON rpg_duels(guild_id, status, expires_at);
   `);
 }

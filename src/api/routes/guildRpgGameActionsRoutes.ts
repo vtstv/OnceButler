@@ -29,6 +29,7 @@ import { adoptOrUpgradePet, selectRpgClass } from '../../rpg/rpgClassesPets.js';
 import { executeHunt } from '../../rpg/rpgCombat.js';
 import { salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
 import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
+import { acceptWebDuel, cancelOrDeclineWebDuel, createWebDuelChallenge } from '../../rpg/rpgDuelService.js';
 import { getCurrencyEmoji, pickText, resolveEconomyLocale } from '../../rpg/rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
 import { claimDailyQuest, incrementQuestProgress, type QuestKey } from '../../rpg/rpgQuestsService.js';
@@ -61,6 +62,10 @@ const clanCreateSchema = z.object({ name: z.string().trim().min(2).max(28) });
 const classSchema = z.object({ classKey: z.enum(['warrior', 'rogue', 'mage', 'guardian']) });
 const petSchema = z.object({ petKey: z.enum(['fox', 'wolf', 'owl', 'cat']) });
 const robSchema = z.object({ targetUserId: z.string().regex(SNOWFLAKE_REGEX) });
+const duelChallengeSchema = z.object({
+  opponentId: z.string().regex(SNOWFLAKE_REGEX),
+  betCoins: z.number().int().min(0).max(1_000_000).optional().default(0),
+});
 const flipSchema = z.object({
   bet: z.number().int().positive().max(1_000_000),
   choice: z.enum(['heads', 'tails']),
@@ -420,5 +425,42 @@ export function registerGuildRpgGameActionsRoutes(
     incrementQuestProgress(guildId, userId, 'casino', 1, settings);
     checkWalletAchievements(guildId, userId);
     return sendOk(reply, { won, reels, mult, bet: parsed.data.bet, payout, net: payout - parsed.data.bet });
+  });
+
+  app.post(`${base}/duel/challenge`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.enableEconomy) return sendError(reply, 403, 'MODULE_DISABLED', 'Economy disabled');
+    const parsed = duelChallengeSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid duel payload');
+    const res = createWebDuelChallenge(guildId, userId, parsed.data.opponentId, parsed.data.betCoins, settings);
+    if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not create duel', { retryAfterMs: res.retryAfterMs });
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/duel/:duelId/accept`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    const duelId = Number.parseInt((request.params as { duelId: string }).duelId, 10);
+    if (!Number.isInteger(duelId) || duelId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid duel ID');
+    const res = acceptWebDuel(guildId, duelId, userId, settings);
+    if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not accept duel');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/duel/:duelId/decline`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const duelId = Number.parseInt((request.params as { duelId: string }).duelId, 10);
+    if (!Number.isInteger(duelId) || duelId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid duel ID');
+    const res = cancelOrDeclineWebDuel(guildId, duelId, userId, 'decline');
+    if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not decline duel');
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/duel/:duelId/cancel`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const duelId = Number.parseInt((request.params as { duelId: string }).duelId, 10);
+    if (!Number.isInteger(duelId) || duelId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid duel ID');
+    const res = cancelOrDeclineWebDuel(guildId, duelId, userId, 'cancel');
+    if (!res.ok) return sendError(reply, 409, 'DUEL_FAILED', res.error ?? 'Could not cancel duel');
+    return sendOk(reply, res);
   });
 }
