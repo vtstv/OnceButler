@@ -31,7 +31,7 @@ import { salvageBulkItems, salvageItem, upgradeItem } from '../../rpg/rpgCraftSe
 import { recordRpgEvent } from '../../rpg/rpgFeedRepo.js';
 import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
 import { acceptWebDuel, cancelOrDeclineWebDuel, createWebDuelChallenge } from '../../rpg/rpgDuelService.js';
-import { getCurrencyEmoji, pickText, resolveEconomyLocale } from '../../rpg/rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
 import { claimDailyQuest, incrementQuestProgress, type QuestKey } from '../../rpg/rpgQuestsService.js';
 import { executeRobbery } from '../../rpg/rpgRobService.js';
@@ -193,14 +193,18 @@ export function registerGuildRpgGameActionsRoutes(
         const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
         const emoji = getCurrencyEmoji(settings);
         const item = res.drop.rewardItemId ? getItemDefinition(res.drop.rewardItemId) : null;
+        const itemPart = item ? ` + **${localizeRpgItemName(item.name, locale)}**` : '';
         const embed = EmbedBuilder.from(msg.embeds[0])
           .setColor(0x10B981)
-          .setDescription(pickText(locale, {
-            en: `🎉 <@${userId}> claimed **${res.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''}!`,
-            ru: `🎉 <@${userId}> забрал(а) **${res.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''}!`,
-            de: `🎉 <@${userId}> hat **${res.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''} erhalten!`,
-          }))
-          .setFooter({ text: pickText(locale, { en: 'Claimed (Web)', ru: 'Забрано (Web)', de: 'Abgeholt (Web)' }) });
+          .setDescription(
+            tRpg(locale, 'rpg.drop.claimedWeb', {
+              userId,
+              coins: res.drop.rewardCoins.toLocaleString(),
+              emoji,
+              itemPart,
+            })
+          )
+          .setFooter({ text: tRpg(locale, 'rpg.drop.claimedWebFooter') });
         await msg.edit({ embeds: [embed], components: [] }).catch(() => {});
       }
     }
@@ -465,21 +469,23 @@ export function registerGuildRpgGameActionsRoutes(
       const guildName = guild?.name ?? 'Discord';
       const duel = res.duel;
       void client.users.fetch(parsed.data.opponentId).then((opponent) => {
+        const betLine = duel.betCoins > 0
+          ? tRpg(locale, 'rpg.duel.dmBetLine', { bet: duel.betCoins.toLocaleString(), emoji })
+          : '';
         const embed = new EmbedBuilder()
           .setColor(0xD9A441)
-          .setTitle(pickText(locale, {
-            en: '⚔️ PvP Duel Challenge!',
-            ru: '⚔️ Вызов на PvP-дуэль!',
-            de: '⚔️ PvP-Duell-Herausforderung!',
-          }))
-          .setDescription(pickText(locale, {
-            en: `**${challengerName}** challenged you to a duel on **${guildName}**!\n\n⚡ Energy stake: **${duel.betEnergy}**${duel.betCoins > 0 ? `\n💰 Coin wager: **${duel.betCoins.toLocaleString()}** ${emoji}` : ''}\n⏳ Expires in 10 minutes.`,
-            ru: `**${challengerName}** вызывает вас на дуэль на сервере **${guildName}**!\n\n⚡ Энергия: **${duel.betEnergy}**${duel.betCoins > 0 ? `\n💰 Ставка: **${duel.betCoins.toLocaleString()}** ${emoji}` : ''}\n⏳ Истекает через 10 минут.`,
-            de: `**${challengerName}** fordert dich auf **${guildName}** zum Duell heraus!\n\n⚡ Energie: **${duel.betEnergy}**${duel.betCoins > 0 ? `\n💰 Einsatz: **${duel.betCoins.toLocaleString()}** ${emoji}` : ''}\n⏳ Läuft in 10 Minuten ab.`,
-          }));
+          .setTitle(tRpg(locale, 'rpg.duel.dmTitle'))
+          .setDescription(
+            tRpg(locale, 'rpg.duel.dmDesc', {
+              challenger: challengerName,
+              guild: guildName,
+              energy: duel.betEnergy,
+              betLine,
+            })
+          );
         const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
-            .setLabel(pickText(locale, { en: 'Open PvP Arena', ru: 'Открыть арену PvP', de: 'PvP-Arena öffnen' }))
+            .setLabel(tRpg(locale, 'rpg.duel.dmButton'))
             .setEmoji('⚔️')
             .setStyle(ButtonStyle.Link)
             .setURL(`https://rpg.murr.li/play/${guildId}`)

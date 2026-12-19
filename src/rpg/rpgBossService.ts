@@ -21,15 +21,17 @@ import { randomInt } from '../utils/random.js';
 import { unlockAchievement } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { pickRandomLootItem } from './rpgCombat.js';
-import { getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
 
-const BOSS_NAMES = {
-  en: ['Ancient Wyrm', 'Obsidian Titan', 'Abyssal Sovereign', 'Storm Leviathan', 'Iron Colossus'],
-  ru: ['Древний змей', 'Обсидиановый титан', 'Владыка Бездны', 'Штормовой левиафан', 'Железный колосс'],
-  de: ['Uralter Lindwurm', 'Obsidiantitan', 'Abgrundherrscher', 'Sturmleviathan', 'Eisenkoloss'],
-};
+const BOSS_NAME_KEYS = [
+  'rpg.boss.name0',
+  'rpg.boss.name1',
+  'rpg.boss.name2',
+  'rpg.boss.name3',
+  'rpg.boss.name4',
+];
 
 function hpBar(cur: number, max: number): string {
   const ratio = max > 0 ? Math.max(0, Math.min(1, cur / max)) : 0;
@@ -58,8 +60,8 @@ export async function spawnRaidBoss(
 
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
-  const names = BOSS_NAMES[locale] ?? BOSS_NAMES.en;
-  const name = names[randomInt(0, names.length - 1)];
+  const nameKey = BOSS_NAME_KEYS[randomInt(0, BOSS_NAME_KEYS.length - 1)];
+  const name = tRpg(locale, nameKey);
   const maxHp = Math.max(200, settings.economyBossBaseHp ?? 1200);
   const rewardPool = Math.max(100, settings.economyBossRewardPool ?? 1500);
   const now = Date.now();
@@ -67,10 +69,10 @@ export async function spawnRaidBoss(
 
   const embed = new EmbedBuilder()
     .setColor(0xDC2626)
-    .setTitle(pickText(locale, { en: `👑 RAID BOSS: ${name}!`, ru: `👑 РЕЙД-БОСС: ${name}!`, de: `👑 RAID-BOSS: ${name}!` }))
+    .setTitle(tRpg(locale, 'rpg.boss.spawnTitle', { name }))
     .setDescription(
       `❤️ **HP:** \`${hpBar(maxHp, maxHp)}\` (${maxHp}/${maxHp})\n` +
-      `💰 **Pool:** **${rewardPool.toLocaleString()}** ${emoji}\n` +
+      `💰 **${tRpg(locale, 'rpg.boss.poolLabel')}:** **${rewardPool.toLocaleString()}** ${emoji}\n` +
       `⏱️ <t:${Math.floor(endsAt / 1000)}:R>`
     );
 
@@ -83,8 +85,8 @@ export async function spawnRaidBoss(
   const bossId = Number(res.lastInsertRowid);
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`rpg_boss:hit:${bossId}`).setLabel(pickText(locale, { en: 'Strike', ru: 'Удар', de: 'Schlag' })).setEmoji('⚔️').setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(`rpg_boss:heavy:${bossId}`).setLabel(pickText(locale, { en: 'Heavy Strike', ru: 'Мощный удар', de: 'Schwerer Schlag' })).setEmoji('💥').setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId(`rpg_boss:hit:${bossId}`).setLabel(tRpg(locale, 'rpg.boss.strikeBtn')).setEmoji('⚔️').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(`rpg_boss:heavy:${bossId}`).setLabel(tRpg(locale, 'rpg.boss.heavyBtn')).setEmoji('💥').setStyle(ButtonStyle.Primary)
   );
   await msg.edit({ embeds: [embed], components: [row] }).catch(() => {});
   updateGuildSettings(guildId, { economyLastBossAt: now });
@@ -267,22 +269,10 @@ export async function handleBossInteraction(interaction: ButtonInteraction): Pro
   if (!result.ok) {
     const msg =
       result.error === 'cooldown'
-        ? pickText(locale, {
-            en: `⏳ Cooldown! Attack again <t:${Math.ceil((Date.now() + (result.retryAfterMs ?? 0)) / 1000)}:R>.`,
-            ru: `⏳ Перезарядка! Следующий удар <t:${Math.ceil((Date.now() + (result.retryAfterMs ?? 0)) / 1000)}:R>.`,
-            de: `⏳ Abklingzeit! Nächster Schlag <t:${Math.ceil((Date.now() + (result.retryAfterMs ?? 0)) / 1000)}:R>.`,
-          })
+        ? tRpg(locale, 'rpg.boss.cooldown', { ts: Math.ceil((Date.now() + (result.retryAfterMs ?? 0)) / 1000) })
         : result.error === 'no_energy'
-          ? `⚡ ${pickText(locale, {
-              en: `Need ${result.requiredEnergy} energy!`,
-              ru: `Нужно ${result.requiredEnergy} энергии!`,
-              de: `Benötigt ${result.requiredEnergy} Energie!`,
-            })}`
-          : pickText(locale, {
-              en: 'This boss is already defeated or expired.',
-              ru: 'Этот босс уже повержен или ушёл.',
-              de: 'Dieser Boss ist bereits weg.',
-            });
+          ? tRpg(locale, 'rpg.boss.noEnergy', { energy: result.requiredEnergy ?? 0 })
+          : tRpg(locale, 'rpg.boss.inactive');
     await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
     return;
   }
@@ -292,21 +282,21 @@ export async function handleBossInteraction(interaction: ButtonInteraction): Pro
     .setColor(result.defeated ? 0x10B981 : 0xDC2626)
     .setTitle(
       result.defeated
-        ? `🏆 ${result.bossName} ${pickText(locale, { en: 'DEFEATED!', ru: 'ПОВЕРЖЕН!', de: 'BESIEGT!' })}`
+        ? `🏆 ${result.bossName} ${tRpg(locale, 'rpg.boss.defeatedBadge')}`
         : `👑 ${result.bossName}`
     )
     .setDescription(
       `❤️ **HP:** \`${hpBar(result.newHp ?? 0, result.maxHp ?? 1)}\` (${result.newHp}/${result.maxHp})\n` +
-      `💰 **Pool:** **${(result.rewardPool ?? 0).toLocaleString()}** ${emoji}\n\n` +
-      `**Top Damage:**\n${board}`
+      `💰 **${tRpg(locale, 'rpg.boss.poolLabel')}:** **${(result.rewardPool ?? 0).toLocaleString()}** ${emoji}\n\n` +
+      `**${tRpg(locale, 'rpg.boss.topDamageLabel')}**\n${board}`
     );
 
   await interaction.update({ embeds: [updatedEmbed], components: result.defeated ? [] : interaction.message.components }).catch(() => {});
   await interaction.followUp({
-    content: `${result.crit ? '💥 **CRIT!** ' : '⚔️ '}${pickText(locale, {
-      en: `You dealt **${result.damage}** damage to **${result.bossName}**! (⚡ -${result.energySpent})`,
-      ru: `Вы нанесли **${result.damage}** урона боссу **${result.bossName}**! (⚡ -${result.energySpent})`,
-      de: `Du hast **${result.damage}** Schaden verursacht! (⚡ -${result.energySpent})`,
+    content: `${result.crit ? '💥 **CRIT!** ' : '⚔️ '}${tRpg(locale, 'rpg.boss.hitReply', {
+      damage: result.damage ?? 0,
+      name: result.bossName ?? '',
+      energy: result.energySpent ?? 0,
     })}`,
     flags: MessageFlags.Ephemeral,
   }).catch(() => {});

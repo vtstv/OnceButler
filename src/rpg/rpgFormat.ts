@@ -3,7 +3,7 @@
 // Licensed under MIT License
 
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
-import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
+import { resolveModuleLocale, t, type Locale } from '../utils/i18n.js';
 
 export function resolveEconomyLocale(
   settings: GuildSettings,
@@ -57,4 +57,32 @@ export function pickText(locale: Locale, pack: EconomyTextPack, vars?: Record<st
     }
   }
   return text;
+}
+
+export function buildLocaleRecord(key: string): Record<Locale, string> {
+  return {
+    en: t('en', key),
+    ru: t('ru', key),
+    de: t('de', key),
+  };
+}
+
+export function tRpg(locale: Locale, key: string, vars?: Record<string, string | number>): string {
+  const replacements: Record<string, string> | undefined = vars
+    ? Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)]))
+    : undefined;
+  return t(locale, key, replacements);
+}
+
+const LEADING_EMOJI_RE = /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*)/u;
+
+export function localizeRpgItemName(rawName: string, locale: Locale): string {
+  const match = rawName.match(LEADING_EMOJI_RE);
+  const emoji = match ? match[1] : '';
+  const base = (match ? rawName.slice(match[1].length) : rawName).trim();
+  const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const key = `rpg.item.${slug}.name`;
+  const translated = t(locale, key);
+  if (translated === key) return rawName;
+  return `${emoji}${translated}`;
 }

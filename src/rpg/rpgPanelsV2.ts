@@ -18,7 +18,7 @@ import { RARITY_EMOJI, TYPE_EMOJI } from '../bot/commands/inventory/types.js';
 import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from './rpgAchievements.js';
 import { getGuildClans, getUserClan } from './rpgClansRepo.js';
 import { RPG_CLASSES, RPG_PETS } from './rpgClassesPets.js';
-import { getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { getActiveMarketListings } from './rpgMarketRepo.js';
 import { ensureDailyQuests, getQuestLabel } from './rpgQuestsService.js';
 
@@ -35,7 +35,7 @@ export function buildQuestsView(guild: Guild, userId: string, settings: GuildSet
 
   const embed = new EmbedBuilder()
     .setColor(0x10B981)
-    .setTitle(pickText(locale, { en: '📋 Daily Quests', ru: '📋 Ежедневные задания', de: '📋 Tägliche Quests' }))
+    .setTitle(tRpg(locale, 'rpg.panel.questsTitle'))
     .setDescription(lines.join('\n\n'));
 
   const row = new ActionRowBuilder<ButtonBuilder>();
@@ -44,7 +44,7 @@ export function buildQuestsView(guild: Guild, userId: string, settings: GuildSet
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(`rpg_quest:claim:${q.questKey}`)
-        .setLabel(q.claimed ? 'Claimed' : `${q.progress}/${q.target}`)
+        .setLabel(q.claimed ? tRpg(locale, 'rpg.panel.claimed') : `${q.progress}/${q.target}`)
         .setEmoji(q.claimed ? '✅' : '🎁')
         .setStyle(canClaim ? ButtonStyle.Success : ButtonStyle.Secondary)
         .setDisabled(!canClaim)
@@ -65,41 +65,48 @@ export function buildCraftView(guild: Guild, userId: string, settings: GuildSett
   const maxLv = settings.economyUpgradeMaxLevel ?? 5;
   const lines = inv.slice(0, 15).map(({ entry, def }) => {
     const up = entry.upgradeLevel > 0 ? ` **+${entry.upgradeLevel}**` : '';
-    return `${RARITY_EMOJI[def.rarity] ?? '⚪'} ${TYPE_EMOJI[def.type] ?? '📦'} **${def.name}**${up} ×${entry.quantity}${entry.equipped ? ' ✅' : ''}`;
+    return `${RARITY_EMOJI[def.rarity] ?? '⚪'} ${TYPE_EMOJI[def.type] ?? '📦'} **${localizeRpgItemName(def.name, locale)}**${up} ×${entry.quantity}${entry.equipped ? ' ✅' : ''}`;
   });
 
   const embed = new EmbedBuilder()
     .setColor(0xF97316)
-    .setTitle(pickText(locale, { en: '⚒️ Forge: Upgrade & Salvage', ru: '⚒️ Кузня: заточка и разборка', de: '⚒️ Schmiede' }))
+    .setTitle(tRpg(locale, 'rpg.panel.forgeTitle'))
     .setDescription(
-      `💰 **${w.balance.toLocaleString()}** ${emoji} • ✨ **${w.shards}** shards • Max: **+${maxLv}**\n\n` +
-      (lines.length > 0 ? lines.join('\n') : pickText(locale, { en: 'No items in inventory.', ru: 'В инвентаре пусто.', de: 'Keine Items.' }))
+      `💰 **${w.balance.toLocaleString()}** ${emoji} • ✨ **${w.shards}** ${tRpg(locale, 'rpg.panel.shardsLabel')} • ${tRpg(locale, 'rpg.panel.maxLabel')}: **+${maxLv}**\n\n` +
+      (lines.length > 0 ? lines.join('\n') : tRpg(locale, 'rpg.panel.invEmpty'))
     );
 
   const components: ActionRowBuilder<StringSelectMenuBuilder>[] = [];
   if (inv.length > 0) {
     const options: StringSelectMenuOptionBuilder[] = [];
     for (const { entry, def } of inv.slice(0, 12)) {
+      const localName = localizeRpgItemName(def.name, locale);
       if (def.type !== 'potion' && entry.upgradeLevel < maxLv) {
         options.push(
           new StringSelectMenuOptionBuilder()
-            .setLabel(`⬆️ Upgrade: ${def.name.slice(0, 50)} (+${entry.upgradeLevel + 1})`)
+            .setLabel(tRpg(locale, 'rpg.panel.upgradeOpt', { name: localName.slice(0, 48), level: entry.upgradeLevel + 1 }))
             .setValue(`upgrade:${def.id}`)
-            .setDescription(`Base cost: ${(settings.economyUpgradeBaseCost ?? 75) * (entry.upgradeLevel + 1)} ${emoji} + ${(entry.upgradeLevel + 1) * 2} shards`)
+            .setDescription(
+              tRpg(locale, 'rpg.panel.upgradeDesc', {
+                coins: (settings.economyUpgradeBaseCost ?? 75) * (entry.upgradeLevel + 1),
+                emoji,
+                shards: (entry.upgradeLevel + 1) * 2,
+              })
+            )
         );
         options.push(
           new StringSelectMenuOptionBuilder()
-            .setLabel(`🛡️ Safe Upgrade: ${def.name.slice(0, 45)} (+${entry.upgradeLevel + 1})`)
+            .setLabel(tRpg(locale, 'rpg.panel.safeUpgradeOpt', { name: localName.slice(0, 43), level: entry.upgradeLevel + 1 }))
             .setValue(`safe:${def.id}`)
-            .setDescription(`+3 shards (no downgrade on fail)`)
+            .setDescription(tRpg(locale, 'rpg.panel.safeUpgradeDesc'))
         );
       }
       if (!entry.equipped || entry.quantity > 1) {
         options.push(
           new StringSelectMenuOptionBuilder()
-            .setLabel(`♻️ Salvage: ${def.name.slice(0, 55)}`)
+            .setLabel(tRpg(locale, 'rpg.panel.salvageOpt', { name: localName.slice(0, 52) }))
             .setValue(`salvage:${def.id}`)
-            .setDescription(`Disenchant 1x into coins + shards`)
+            .setDescription(tRpg(locale, 'rpg.panel.salvageDesc'))
         );
       }
       if (options.length >= 24) break;
@@ -109,7 +116,7 @@ export function buildCraftView(guild: Guild, userId: string, settings: GuildSett
         new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
           new StringSelectMenuBuilder()
             .setCustomId('rpg_craft:action')
-            .setPlaceholder(pickText(locale, { en: 'Choose upgrade or salvage...', ru: 'Выберите заточку или разборку...', de: 'Aktion wählen...' }))
+            .setPlaceholder(tRpg(locale, 'rpg.panel.forgePlaceholder'))
             .addOptions(options.slice(0, 25))
         )
       );
@@ -125,15 +132,15 @@ export function buildMarketView(guild: Guild, userId: string, settings: GuildSet
   const listings = getActiveMarketListings(guild.id, 15);
 
   const lines = listings.map(l =>
-    `**#${l.id}** ${RARITY_EMOJI[l.itemRarity] ?? '⚪'} **${l.itemName}**${l.upgradeLevel > 0 ? ` +${l.upgradeLevel}` : ''} — **${l.price.toLocaleString()}** ${emoji} (<@${l.sellerId}>)`
+    `**#${l.id}** ${RARITY_EMOJI[l.itemRarity] ?? '⚪'} **${localizeRpgItemName(l.itemName, locale)}**${l.upgradeLevel > 0 ? ` +${l.upgradeLevel}` : ''} — **${l.price.toLocaleString()}** ${emoji} (<@${l.sellerId}>)`
   );
 
   const embed = new EmbedBuilder()
     .setColor(0x0EA5E9)
-    .setTitle(pickText(locale, { en: '🛒 Player Market', ru: '🛒 Рынок игроков', de: '🛒 Spielermarkt' }))
+    .setTitle(tRpg(locale, 'rpg.panel.marketTitle'))
     .setDescription(
       `💰 **${w.balance.toLocaleString()}** ${emoji}\n\n` +
-      (lines.length > 0 ? lines.join('\n') : pickText(locale, { en: 'No active listings yet.', ru: 'Пока нет лотов.', de: 'Keine Angebote.' }))
+      (lines.length > 0 ? lines.join('\n') : tRpg(locale, 'rpg.panel.marketEmpty'))
     );
 
   const components: Array<ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>> = [];
@@ -142,11 +149,13 @@ export function buildMarketView(guild: Guild, userId: string, settings: GuildSet
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId('rpg_market:buy')
-          .setPlaceholder(pickText(locale, { en: 'Buy or cancel listing...', ru: 'Купить или снять лот...', de: 'Kaufen / Stornieren...' }))
+          .setPlaceholder(tRpg(locale, 'rpg.panel.marketPlaceholder'))
           .addOptions(
             listings.slice(0, 25).map(l =>
               new StringSelectMenuOptionBuilder()
-                .setLabel(`${l.sellerId === userId ? 'Cancel' : 'Buy'} #${l.id}: ${l.itemName.slice(0, 50)} — ${l.price}`)
+                .setLabel(
+                  `${tRpg(locale, l.sellerId === userId ? 'rpg.panel.marketCancel' : 'rpg.panel.marketBuy')} #${l.id}: ${localizeRpgItemName(l.itemName, locale).slice(0, 48)} — ${l.price}`
+                )
                 .setValue(`${l.sellerId === userId ? 'cancel' : 'buy'}:${l.id}`)
                 .setDescription(`${l.itemRarity}${l.upgradeLevel > 0 ? ` +${l.upgradeLevel}` : ''}`)
             )
@@ -158,7 +167,7 @@ export function buildMarketView(guild: Guild, userId: string, settings: GuildSet
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId('rpg_market:sell_modal')
-        .setLabel(pickText(locale, { en: 'List Item for Sale', ru: 'Выставить предмет', de: 'Item verkaufen' }))
+        .setLabel(tRpg(locale, 'rpg.panel.marketSellBtn'))
         .setEmoji('🏷️')
         .setStyle(ButtonStyle.Success)
     )
@@ -173,38 +182,48 @@ export function buildClansView(guild: Guild, userId: string, settings: GuildSett
   const clans = getGuildClans(guild.id).slice(0, 10);
 
   const list = clans.map((c, i) =>
-    `**${i + 1}.** 🏰 **${c.name}** (Lv.${c.level}, +${c.huntBonusPct}% hunt) — 👥 ${c.membersCount}/${settings.economyClanMaxMembers ?? 20} • 🏦 ${c.treasury.toLocaleString()} ${emoji}`
+    tRpg(locale, 'rpg.panel.clanRow', {
+      rank: i + 1,
+      name: c.name,
+      level: c.level,
+      bonus: c.huntBonusPct,
+      members: c.membersCount,
+      max: settings.economyClanMaxMembers ?? 20,
+      treasury: c.treasury.toLocaleString(),
+      emoji,
+    })
   );
 
   const embed = new EmbedBuilder()
     .setColor(0x8B5CF6)
-    .setTitle(pickText(locale, { en: '🏰 Clans & Squads', ru: '🏰 Кланы и отряды', de: '🏰 Clans' }))
+    .setTitle(tRpg(locale, 'rpg.panel.clansTitle'))
     .setDescription(
       (myClan
-        ? pickText(locale, {
-            en: `Your clan: **${myClan.name}** (Lv.${myClan.level}, +${myClan.huntBonusPct}% hunt, Treasury: ${myClan.treasury.toLocaleString()} ${emoji})\n\n`,
-            ru: `Ваш клан: **${myClan.name}** (Ур.${myClan.level}, +${myClan.huntBonusPct}% охота, Казна: ${myClan.treasury.toLocaleString()} ${emoji})\n\n`,
-            de: `Dein Clan: **${myClan.name}** (Lv.${myClan.level}, +${myClan.huntBonusPct}%, Kasse: ${myClan.treasury.toLocaleString()} ${emoji})\n\n`,
+        ? tRpg(locale, 'rpg.panel.myClan', {
+            name: myClan.name,
+            level: myClan.level,
+            bonus: myClan.huntBonusPct,
+            treasury: myClan.treasury.toLocaleString(),
+            emoji,
           })
-        : pickText(locale, {
-            en: `Create cost: **${(settings.economyClanCreateCost ?? 1000).toLocaleString()}** ${emoji}\n\n`,
-            ru: `Создание клана: **${(settings.economyClanCreateCost ?? 1000).toLocaleString()}** ${emoji}\n\n`,
-            de: `Gründungskosten: **${(settings.economyClanCreateCost ?? 1000).toLocaleString()}** ${emoji}\n\n`,
+        : tRpg(locale, 'rpg.panel.clanCost', {
+            cost: (settings.economyClanCreateCost ?? 1000).toLocaleString(),
+            emoji,
           })) +
-      (list.length > 0 ? list.join('\n') : pickText(locale, { en: 'No clans yet.', ru: 'Кланов пока нет.', de: 'Noch keine Clans.' }))
+      (list.length > 0 ? list.join('\n') : tRpg(locale, 'rpg.panel.clansEmpty'))
     );
 
   const components: Array<ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>> = [];
   const row = new ActionRowBuilder<ButtonBuilder>();
   if (!myClan) {
     row.addComponents(
-      new ButtonBuilder().setCustomId('rpg_clan:create_modal').setLabel(pickText(locale, { en: 'Create Clan', ru: 'Создать клан', de: 'Clan gründen' })).setEmoji('🏰').setStyle(ButtonStyle.Success)
+      new ButtonBuilder().setCustomId('rpg_clan:create_modal').setLabel(tRpg(locale, 'rpg.panel.clanCreateBtn')).setEmoji('🏰').setStyle(ButtonStyle.Success)
     );
   } else {
     row.addComponents(
-      new ButtonBuilder().setCustomId('rpg_clan:donate_modal').setLabel(pickText(locale, { en: 'Donate', ru: 'В казну', de: 'Spenden' })).setEmoji('💰').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId('rpg_clan:upgrade').setLabel(pickText(locale, { en: 'Upgrade', ru: 'Улучшить', de: 'Aufwerten' })).setEmoji('⬆️').setStyle(ButtonStyle.Success).setDisabled(myClan.ownerId !== userId),
-      new ButtonBuilder().setCustomId('rpg_clan:leave').setLabel(pickText(locale, { en: 'Leave', ru: 'Выйти', de: 'Verlassen' })).setEmoji('🚪').setStyle(ButtonStyle.Danger)
+      new ButtonBuilder().setCustomId('rpg_clan:donate_modal').setLabel(tRpg(locale, 'rpg.panel.clanDonateBtn')).setEmoji('💰').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('rpg_clan:upgrade').setLabel(tRpg(locale, 'rpg.panel.clanUpgradeBtn')).setEmoji('⬆️').setStyle(ButtonStyle.Success).setDisabled(myClan.ownerId !== userId),
+      new ButtonBuilder().setCustomId('rpg_clan:leave').setLabel(tRpg(locale, 'rpg.panel.clanLeaveBtn')).setEmoji('🚪').setStyle(ButtonStyle.Danger)
     );
   }
   components.push(row);
@@ -214,7 +233,7 @@ export function buildClansView(guild: Guild, userId: string, settings: GuildSett
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId('rpg_clan:join')
-          .setPlaceholder(pickText(locale, { en: 'Join a clan...', ru: 'Вступить в клан...', de: 'Clan beitreten...' }))
+          .setPlaceholder(tRpg(locale, 'rpg.panel.clanJoinPlaceholder'))
           .addOptions(clans.map(c => new StringSelectMenuOptionBuilder().setLabel(`${c.name} (Lv.${c.level})`).setValue(String(c.id))))
       )
     );
@@ -230,10 +249,10 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
 
   const clsLine = w.rpgClass !== 'none'
     ? `${RPG_CLASSES[w.rpgClass].emoji} **${RPG_CLASSES[w.rpgClass].label[locale]}** (${RPG_CLASSES[w.rpgClass].desc[locale]})`
-    : pickText(locale, { en: 'None', ru: 'Не выбран', de: 'Keine' });
+    : tRpg(locale, 'rpg.panel.none');
   const petLine = w.petKey
     ? `${RPG_PETS[w.petKey].emoji} **${RPG_PETS[w.petKey].label[locale]}** Lv.${w.petLevel} (${RPG_PETS[w.petKey].desc[locale]})`
-    : pickText(locale, { en: 'None', ru: 'Нет', de: 'Keins' });
+    : tRpg(locale, 'rpg.panel.none');
 
   const achList = RPG_ACHIEVEMENTS.filter(a => unlocked.includes(a.id))
     .map(a => `${a.emoji} ${a.title[locale]}`)
@@ -241,18 +260,22 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
 
   const embed = new EmbedBuilder()
     .setColor(0xEC4899)
-    .setTitle(pickText(locale, { en: '🎭 Hero: Class, Pet & Achievements', ru: '🎭 Герой: класс, питомец и достижения', de: '🎭 Held: Klasse, Begleiter & Erfolge' }))
+    .setTitle(tRpg(locale, 'rpg.panel.heroTitle'))
     .addFields(
-      { name: pickText(locale, { en: 'Class', ru: 'Класс', de: 'Klasse' }), value: clsLine, inline: false },
-      { name: pickText(locale, { en: 'Pet', ru: 'Питомец', de: 'Begleiter' }), value: petLine, inline: false },
+      { name: tRpg(locale, 'rpg.panel.classField'), value: clsLine, inline: false },
+      { name: tRpg(locale, 'rpg.panel.petField'), value: petLine, inline: false },
       {
-        name: `${pickText(locale, { en: 'Achievements', ru: 'Достижения', de: 'Erfolge' })} (${unlocked.length}/${RPG_ACHIEVEMENTS.length})`,
+        name: `${tRpg(locale, 'rpg.panel.achField')} (${unlocked.length}/${RPG_ACHIEVEMENTS.length})`,
         value: achList || '—',
         inline: false,
       }
     )
     .setFooter({
-      text: `Class switch: ${settings.economyClassSwitchCost ?? 200} ${emoji} (first free) • Pet: ${settings.economyPetUnlockCost ?? 500} ${emoji}`,
+      text: tRpg(locale, 'rpg.panel.heroFooter', {
+        classCost: settings.economyClassSwitchCost ?? 200,
+        petCost: settings.economyPetUnlockCost ?? 500,
+        emoji,
+      }),
     });
 
   const components: ActionRowBuilder<StringSelectMenuBuilder>[] = [];
@@ -261,7 +284,7 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId('rpg_class:select')
-          .setPlaceholder(pickText(locale, { en: 'Choose class...', ru: 'Выберите класс...', de: 'Klasse wählen...' }))
+          .setPlaceholder(tRpg(locale, 'rpg.panel.classPlaceholder'))
           .addOptions(
             Object.values(RPG_CLASSES).map(c =>
               new StringSelectMenuOptionBuilder()
@@ -279,11 +302,11 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId('rpg_pet:select')
-          .setPlaceholder(pickText(locale, { en: 'Adopt or upgrade pet...', ru: 'Приручить / улучшить питомца...', de: 'Begleiter wählen...' }))
+          .setPlaceholder(tRpg(locale, 'rpg.panel.petPlaceholder'))
           .addOptions(
             Object.values(RPG_PETS).map(p =>
               new StringSelectMenuOptionBuilder()
-                .setLabel(`${p.emoji} ${p.label[locale]}${w.petKey === p.key ? ` (Upgrade Lv.${w.petLevel + 1})` : ''}`)
+                .setLabel(`${p.emoji} ${p.label[locale]}${w.petKey === p.key ? tRpg(locale, 'rpg.panel.petUpgradeSuffix', { level: w.petLevel + 1 }) : ''}`)
                 .setValue(p.key)
                 .setDescription(p.desc[locale])
             )

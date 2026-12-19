@@ -5,6 +5,7 @@
 import { getDb } from '../database/db.js';
 import { addBalance, addRpgXp, getWallet, logTransaction } from '../database/repositories/economyRepo.js';
 import type { Locale } from '../utils/i18n.js';
+import { buildLocaleRecord } from './rpgFormat.js';
 
 export interface RpgAchievementDef {
   id: string;
@@ -15,19 +16,29 @@ export interface RpgAchievementDef {
   rewardXp: number;
 }
 
-export const RPG_ACHIEVEMENTS: RpgAchievementDef[] = [
-  { id: 'first_hunt', emoji: '⚔️', title: { en: 'First Blood', ru: 'Первая кровь', de: 'Erstes Blut' }, desc: { en: 'Win 1 PvE hunt', ru: '1 победа на охоте', de: '1 PvE-Sieg' }, rewardCoins: 50, rewardXp: 30 },
-  { id: 'hunter_10', emoji: '🏹', title: { en: 'Seasoned Hunter', ru: 'Опытный охотник', de: 'Erfahrener Jäger' }, desc: { en: 'Win 10 PvE hunts', ru: '10 побед на охоте', de: '10 PvE-Siege' }, rewardCoins: 250, rewardXp: 100 },
-  { id: 'streak_7', emoji: '🔥', title: { en: 'Weekly Flame', ru: 'Огонь недели', de: 'Wochenflamme' }, desc: { en: '7-day daily streak', ru: 'Серия 7 дней подряд', de: '7 Tage Serie' }, rewardCoins: 200, rewardXp: 80 },
-  { id: 'streak_30', emoji: '🌟', title: { en: 'Unstoppable', ru: 'Неудержимый', de: 'Unaufhaltsam' }, desc: { en: '30-day daily streak', ru: 'Серия 30 дней подряд', de: '30 Tage Serie' }, rewardCoins: 1000, rewardXp: 250 },
-  { id: 'rich_10k', emoji: '💎', title: { en: 'Tycoon', ru: 'Магнат', de: 'Tycoon' }, desc: { en: 'Hold 10,000+ total coins', ru: '10 000+ монет на счетах', de: '10.000+ Münzen' }, rewardCoins: 500, rewardXp: 120 },
-  { id: 'first_upgrade', emoji: '⚒️', title: { en: 'Blacksmith', ru: 'Кузнец', de: 'Schmied' }, desc: { en: 'Upgrade an item to +1', ru: 'Улучшить предмет до +1', de: 'Item auf +1 aufwerten' }, rewardCoins: 100, rewardXp: 50 },
-  { id: 'max_upgrade', emoji: '👑', title: { en: 'Master Forger', ru: 'Мастер ковки', de: 'Meisterschmied' }, desc: { en: 'Upgrade an item to +5', ru: 'Улучшить предмет до +5', de: 'Item auf +5 aufwerten' }, rewardCoins: 600, rewardXp: 200 },
-  { id: 'boss_slayer', emoji: '🐉', title: { en: 'Boss Slayer', ru: 'Убийца боссов', de: 'Boss-Schlächter' }, desc: { en: 'Defeat a server raid boss', ru: 'Победить рейд-босса', de: 'Raid-Boss besiegen' }, rewardCoins: 300, rewardXp: 150 },
-  { id: 'clan_founder', emoji: '🏰', title: { en: 'Founder', ru: 'Основатель', de: 'Gründer' }, desc: { en: 'Create a clan', ru: 'Создать клан', de: 'Clan gründen' }, rewardCoins: 200, rewardXp: 80 },
-  { id: 'market_trader', emoji: '🛒', title: { en: 'Merchant', ru: 'Торговец', de: 'Händler' }, desc: { en: 'Complete a market trade', ru: 'Совершить сделку на рынке', de: 'Markthandel abschließen' }, rewardCoins: 120, rewardXp: 60 },
-  { id: 'robber_lucky', emoji: '🦹', title: { en: 'Smooth Criminal', ru: 'Удачливый вор', de: 'Meisterdieb' }, desc: { en: 'Succeed in a robbery', ru: 'Успешное ограбление', de: 'Erfolgreicher Raub' }, rewardCoins: 100, rewardXp: 50 },
+const ACHIEVEMENT_SPECS: Array<{ id: string; emoji: string; rewardCoins: number; rewardXp: number }> = [
+  { id: 'first_hunt', emoji: '⚔️', rewardCoins: 50, rewardXp: 30 },
+  { id: 'hunter_10', emoji: '🏹', rewardCoins: 250, rewardXp: 100 },
+  { id: 'streak_7', emoji: '🔥', rewardCoins: 200, rewardXp: 80 },
+  { id: 'streak_30', emoji: '🌟', rewardCoins: 1000, rewardXp: 250 },
+  { id: 'rich_10k', emoji: '💎', rewardCoins: 500, rewardXp: 120 },
+  { id: 'first_upgrade', emoji: '⚒️', rewardCoins: 100, rewardXp: 50 },
+  { id: 'max_upgrade', emoji: '👑', rewardCoins: 600, rewardXp: 200 },
+  { id: 'boss_slayer', emoji: '🐉', rewardCoins: 300, rewardXp: 150 },
+  { id: 'clan_founder', emoji: '🏰', rewardCoins: 200, rewardXp: 80 },
+  { id: 'market_trader', emoji: '🛒', rewardCoins: 120, rewardXp: 60 },
+  { id: 'robber_lucky', emoji: '🦹', rewardCoins: 100, rewardXp: 50 },
 ];
+
+export const RPG_ACHIEVEMENTS: RpgAchievementDef[] = ACHIEVEMENT_SPECS.map((s) => ({
+  ...s,
+  get title() {
+    return buildLocaleRecord(`rpg.ach.${s.id}.title`);
+  },
+  get desc() {
+    return buildLocaleRecord(`rpg.ach.${s.id}.desc`);
+  },
+}));
 
 export function getUnlockedAchievements(guildId: string, userId: string): string[] {
   const db = getDb();

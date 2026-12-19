@@ -5,7 +5,7 @@
 import { getDb } from '../database/db.js';
 import { addBalance, addRpgXp, addShards, logTransaction } from '../database/repositories/economyRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
-import type { Locale } from '../utils/i18n.js';
+import { t, type Locale } from '../utils/i18n.js';
 
 export type QuestKey = 'hunt' | 'work' | 'messages' | 'duel' | 'casino' | 'boss';
 
@@ -23,18 +23,17 @@ const QUEST_POOL: Array<{
   target: number;
   baseCoins: number;
   baseXp: number;
-  label: Record<Locale, string>;
 }> = [
-  { key: 'hunt', target: 2, baseCoins: 90, baseXp: 40, label: { en: 'Complete 2 PvE hunts', ru: 'Сходить на охоту 2 раза', de: '2 PvE-Jagden abschließen' } },
-  { key: 'work', target: 2, baseCoins: 75, baseXp: 30, label: { en: 'Work 2 times', ru: 'Поработать 2 раза', de: '2 Mal arbeiten' } },
-  { key: 'messages', target: 10, baseCoins: 60, baseXp: 25, label: { en: 'Send 10 chat messages', ru: 'Отправить 10 сообщений', de: '10 Nachrichten senden' } },
-  { key: 'duel', target: 1, baseCoins: 85, baseXp: 35, label: { en: 'Finish 1 duel', ru: 'Сыграть 1 дуэль', de: '1 Duell bestreiten' } },
-  { key: 'casino', target: 1, baseCoins: 55, baseXp: 20, label: { en: 'Play 1 casino game', ru: 'Сыграть 1 раз в казино', de: '1 Casino-Spiel spielen' } },
-  { key: 'boss', target: 2, baseCoins: 110, baseXp: 50, label: { en: 'Hit the Raid Boss 2 times', ru: 'Ударить рейд-босса 2 раза', de: 'Raid-Boss 2 Mal treffen' } },
+  { key: 'hunt', target: 2, baseCoins: 90, baseXp: 40 },
+  { key: 'work', target: 2, baseCoins: 75, baseXp: 30 },
+  { key: 'messages', target: 10, baseCoins: 60, baseXp: 25 },
+  { key: 'duel', target: 1, baseCoins: 85, baseXp: 35 },
+  { key: 'casino', target: 1, baseCoins: 55, baseXp: 20 },
+  { key: 'boss', target: 2, baseCoins: 110, baseXp: 50 },
 ];
 
 export function getQuestLabel(key: QuestKey, locale: Locale): string {
-  return QUEST_POOL.find(q => q.key === key)?.label[locale] ?? key;
+  return t(locale, `rpg.quest.${key}`);
 }
 
 function todayKey(): string {

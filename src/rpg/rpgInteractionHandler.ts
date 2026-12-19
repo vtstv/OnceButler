@@ -31,7 +31,7 @@ import { executeDailyClaim, executeWorkClaim } from './rpgActions.js';
 import { buildHuntDescription, executeHunt, type HuntDifficulty, type HuntEncounterMode } from './rpgCombat.js';
 import { handleDropClaimButton } from './rpgDropsService.js';
 import { handleRpgV2Interaction } from './rpgInteractionsV2.js';
-import { formatRelativeTimestamp, getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
+import { formatRelativeTimestamp, getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import {
   buildHuntMenuView,
   buildInventoryMenuView,
@@ -45,7 +45,7 @@ export async function handleRpgInteraction(
 ): Promise<void> {
   if (!interaction.guild) {
     if (interaction.isRepliable()) {
-      await interaction.reply({ content: 'Server only.', flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.reply({ content: tRpg('en', 'rpg.int.serverOnly'), flags: MessageFlags.Ephemeral }).catch(() => {});
     }
     return;
   }
@@ -57,11 +57,7 @@ export async function handleRpgInteraction(
 
   if (!settings.enableEconomy) {
     await interaction.reply({
-      content: pickText(locale, {
-        en: 'Economy module is currently disabled on this server.',
-        ru: 'Модуль экономики сейчас отключён на этом сервере.',
-        de: 'Das Wirtschaftsmodul ist auf diesem Server deaktiviert.',
-      }),
+      content: tRpg(locale, 'rpg.int.economyDisabled'),
       flags: MessageFlags.Ephemeral,
     }).catch(() => {});
     return;
@@ -89,22 +85,18 @@ export async function handleRpgInteraction(
       if (!res.ok) {
         const when = res.nextDailyAtMs ? formatRelativeTimestamp(res.nextDailyAtMs) : '';
         await interaction.reply({
-          content: pickText(locale, {
-            en: `⏳ Next daily reward available ${when}.`,
-            ru: `⏳ Следующая ежедневная награда будет доступна ${when}.`,
-            de: `⏳ Nächste tägliche Belohnung verfügbar ${when}.`,
-          }),
+          content: tRpg(locale, 'rpg.int.dailyCooldown', { when }),
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
       const embed = new EmbedBuilder()
         .setColor(0x10B981)
-        .setTitle(pickText(locale, { en: '🎁 Daily Reward Claimed!', ru: '🎁 Ежедневная награда получена!', de: '🎁 Tägliche Belohnung!' }))
+        .setTitle(tRpg(locale, 'rpg.int.dailyTitle'))
         .setDescription(
           `+**${res.totalAmount?.toLocaleString()}** ${emoji}` +
-          (res.bonusAmount && res.bonusAmount > 0 ? ` (${res.baseAmount} + ${res.bonusAmount} streak)` : '') +
-          `\n🔥 ${pickText(locale, { en: 'Streak', ru: 'Серия', de: 'Serie' })}: **${res.streak}**` +
+          (res.bonusAmount && res.bonusAmount > 0 ? tRpg(locale, 'rpg.int.dailyBonus', { base: res.baseAmount ?? 0, bonus: res.bonusAmount }) : '') +
+          `\n🔥 ${tRpg(locale, 'rpg.wallet.streak')}: **${res.streak}**` +
           (res.xpEarned ? ` • ⭐ +${res.xpEarned} XP` : '') +
           (res.leveledUp ? `\n🎉 **Lv. ${res.newLevel}!**` : '')
         );
@@ -117,18 +109,14 @@ export async function handleRpgInteraction(
       if (!res.ok) {
         const when = res.nextWorkAtMs ? formatRelativeTimestamp(res.nextWorkAtMs) : '';
         await interaction.reply({
-          content: pickText(locale, {
-            en: `⏳ You can work again ${when}.`,
-            ru: `⏳ Снова работать можно ${when}.`,
-            de: `⏳ Du kannst wieder arbeiten ${when}.`,
-          }),
+          content: tRpg(locale, 'rpg.int.workCooldown', { when }),
           flags: MessageFlags.Ephemeral,
         });
         return;
       }
       const embed = new EmbedBuilder()
         .setColor(0x3B82F6)
-        .setTitle(pickText(locale, { en: '💼 Work Complete!', ru: '💼 Работа выполнена!', de: '💼 Arbeit erledigt!' }))
+        .setTitle(tRpg(locale, 'rpg.int.workTitle'))
         .setDescription(
           `+**${res.amount?.toLocaleString()}** ${emoji}` +
           (res.xpEarned ? ` • ⭐ +${res.xpEarned} XP` : '') +
@@ -152,24 +140,16 @@ export async function handleRpgInteraction(
       if (!outcome.ok) {
         const msg =
           outcome.error === 'cooldown'
-            ? pickText(locale, {
-                en: `⏳ Next hunt available ${formatRelativeTimestamp(outcome.nextHuntAtMs!)}.`,
-                ru: `⏳ Следующая охота доступна ${formatRelativeTimestamp(outcome.nextHuntAtMs!)}.`,
-                de: `⏳ Nächste Jagd verfügbar ${formatRelativeTimestamp(outcome.nextHuntAtMs!)}.`,
-              })
+            ? tRpg(locale, 'rpg.int.huntCooldown', { when: formatRelativeTimestamp(outcome.nextHuntAtMs!) })
             : outcome.error === 'no_energy'
-              ? pickText(locale, {
-                  en: `⚡ Not enough energy! Need **${outcome.requiredEnergy}**.`,
-                  ru: `⚡ Недостаточно энергии! Нужно **${outcome.requiredEnergy}**.`,
-                  de: `⚡ Nicht genug Energie! Benötigt: **${outcome.requiredEnergy}**.`,
-                })
-              : pickText(locale, { en: 'PvE hunting is disabled.', ru: 'Охота отключена.', de: 'PvE-Jagd ist deaktiviert.' });
+              ? tRpg(locale, 'rpg.int.huntNoEnergy', { energy: outcome.requiredEnergy ?? 0 })
+              : tRpg(locale, 'rpg.int.huntDisabled');
         await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral });
         return;
       }
       const embed = new EmbedBuilder()
         .setColor(outcome.won ? 0x10B981 : 0xEF4444)
-        .setTitle(`${outcome.tier?.emoji ?? '⚔️'} ${outcome.tier?.label[locale] ?? 'Hunt'}`)
+        .setTitle(`${outcome.tier?.emoji ?? '⚔️'} ${outcome.tier?.label[locale] ?? tRpg(locale, 'rpg.int.huntFallbackTitle')}`)
         .setDescription(buildHuntDescription(outcome, locale, emoji));
       const next = buildHuntMenuView(guild, interaction.user.id, settings);
       await interaction.update({ embeds: [embed], components: next.components }).catch(async () => {
@@ -203,7 +183,7 @@ export async function handleRpgInteraction(
     if (id === 'rpg_hub:casino') {
       if (!settings.economyEnableCasino) {
         await interaction.reply({
-          content: pickText(locale, { en: 'Casino is disabled on this server.', ru: 'Казино отключено на этом сервере.', de: 'Casino ist deaktiviert.' }),
+          content: tRpg(locale, 'rpg.int.casinoDisabled'),
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -240,12 +220,12 @@ export async function handleRpgInteraction(
     if (id === 'rpg_hub:bank_modal_open') {
       const modal = new ModalBuilder()
         .setCustomId('rpg_bank_modal')
-        .setTitle(pickText(locale, { en: 'Bank Transfer', ru: 'Операция с банком', de: 'Banktransfer' }))
+        .setTitle(tRpg(locale, 'rpg.int.bankModalTitle'))
         .addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
             new TextInputBuilder()
               .setCustomId('mode')
-              .setLabel(pickText(locale, { en: 'Mode (deposit / withdraw)', ru: 'Режим (deposit / withdraw)', de: 'Modus (deposit / withdraw)' }))
+              .setLabel(tRpg(locale, 'rpg.int.bankModeLabel'))
               .setValue('deposit')
               .setStyle(TextInputStyle.Short)
               .setRequired(true)
@@ -253,7 +233,7 @@ export async function handleRpgInteraction(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
             new TextInputBuilder()
               .setCustomId('amount')
-              .setLabel(pickText(locale, { en: 'Amount', ru: 'Сумма', de: 'Betrag' }))
+              .setLabel(tRpg(locale, 'rpg.int.bankAmountLabel'))
               .setPlaceholder('100')
               .setStyle(TextInputStyle.Short)
               .setRequired(true)
@@ -280,11 +260,11 @@ export async function handleRpgInteraction(
       const next = buildShopMenuView(guild, interaction.user.id, settings, 'roles');
       await interaction.update(next).catch(() => {});
       await interaction.followUp({
-        content: `✅ ${pickText(locale, {
-          en: `Bought **${res.item.name}** for **${res.item.price.toLocaleString()}** ${emoji}!`,
-          ru: `Куплено: **${res.item.name}** за **${res.item.price.toLocaleString()}** ${emoji}!`,
-          de: `Gekauft: **${res.item.name}** für **${res.item.price.toLocaleString()}** ${emoji}!`,
-        })}`,
+        content: tRpg(locale, 'rpg.int.bought', {
+          item: res.item.name,
+          price: res.item.price.toLocaleString(),
+          emoji,
+        }),
         flags: MessageFlags.Ephemeral,
       }).catch(() => {});
       return;
@@ -300,11 +280,11 @@ export async function handleRpgInteraction(
       const next = buildShopMenuView(guild, interaction.user.id, settings, 'gear');
       await interaction.update(next).catch(() => {});
       await interaction.followUp({
-        content: `✅ ${pickText(locale, {
-          en: `Bought **${res.item.name}** for **${res.item.price.toLocaleString()}** ${emoji}!`,
-          ru: `Куплено: **${res.item.name}** за **${res.item.price.toLocaleString()}** ${emoji}!`,
-          de: `Gekauft: **${res.item.name}** für **${res.item.price.toLocaleString()}** ${emoji}!`,
-        })}`,
+        content: tRpg(locale, 'rpg.int.bought', {
+          item: localizeRpgItemName(res.item.name, locale),
+          price: res.item.price.toLocaleString(),
+          emoji,
+        }),
         flags: MessageFlags.Ephemeral,
       }).catch(() => {});
       return;
@@ -322,7 +302,7 @@ export async function handleRpgInteraction(
       await interaction.update(next).catch(() => {});
       if (!ok) {
         await interaction.followUp({
-          content: pickText(locale, { en: '❌ Action failed.', ru: '❌ Не удалось выполнить действие.', de: '❌ Aktion fehlgeschlagen.' }),
+          content: tRpg(locale, 'rpg.int.actionFailed'),
           flags: MessageFlags.Ephemeral,
         }).catch(() => {});
       }
@@ -334,14 +314,14 @@ export async function handleRpgInteraction(
     const mode = interaction.fields.getTextInputValue('mode').trim().toLowerCase();
     const amount = Number.parseInt(interaction.fields.getTextInputValue('amount').trim(), 10);
     if (!Number.isInteger(amount) || amount <= 0) {
-      await interaction.reply({ content: '❌ Invalid amount.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: tRpg(locale, 'rpg.int.invalidAmount'), flags: MessageFlags.Ephemeral });
       return;
     }
     const ok = mode.startsWith('w')
       ? withdrawFromBank(guild.id, interaction.user.id, amount)
       : depositToBank(guild.id, interaction.user.id, amount);
     if (!ok) {
-      await interaction.reply({ content: '❌ Insufficient funds.', flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: tRpg(locale, 'rpg.int.insufficientFunds'), flags: MessageFlags.Ephemeral });
       return;
     }
     const view = buildWalletView(guild, interaction.user.id, interaction.user.username, interaction.user.displayAvatarURL(), settings);

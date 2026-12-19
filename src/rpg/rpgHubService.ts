@@ -17,7 +17,6 @@ import { getGlobalEconomyRpgConfig } from '../database/repositories/botSettingsR
 import { getShopItems, getTopBalances, getWallet, xpForNextRpgLevel } from '../database/repositories/economyRepo.js';
 import {
   getCombatStats,
-  getEquippedItems,
   getInventory,
   getItemDefinition,
   getShopItemDefinitions,
@@ -25,7 +24,7 @@ import {
 import { getMemberStats } from '../database/repositories/memberStatsRepo.js';
 import { getGuildSettings, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../bot/commands/inventory/types.js';
-import { getCurrencyEmoji, getCurrencyName, parseEmbedColor, pickText, resolveEconomyLocale } from './rpgFormat.js';
+import { getCurrencyEmoji, getCurrencyName, localizeRpgItemName, parseEmbedColor, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { HUNT_TIERS } from './rpgCombat.js';
 
 export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
@@ -37,126 +36,82 @@ export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
   const name = getCurrencyName(settings);
   const globalCfg = getGlobalEconomyRpgConfig();
 
-  const title = settings.economyHubTitle?.trim() || pickText(locale, {
-    en: `${emoji} Economy & RPG Hub`,
-    ru: `${emoji} Центр экономики и RPG`,
-    de: `${emoji} Wirtschafts- & RPG-Hub`,
-  });
-  const description = settings.economyHubDescription?.trim() || pickText(locale, {
-    en: `Use the buttons below to manage your **${name}**, claim daily streaks, go on hunts, visit the shop, and climb the leaderboard.`,
-    ru: `Используйте кнопки ниже, чтобы управлять **${name}**, собирать ежедневные награды, ходить на охоту, закупаться в магазине и подниматься в топ.`,
-    de: `Nutze die Buttons unten für **${name}**, tägliche Belohnungen, Jagden, den Shop und die Rangliste.`,
-  });
+  const title = settings.economyHubTitle?.trim() || tRpg(locale, 'rpg.hub.defaultTitle', { emoji });
+  const description = settings.economyHubDescription?.trim() || tRpg(locale, 'rpg.hub.defaultDesc', { name });
 
   const embed = new EmbedBuilder()
     .setColor(parseEmbedColor(settings.economyHubColor, 0xF59E0B))
     .setTitle(title)
     .setDescription(description)
     .addFields(
+      { name: tRpg(locale, 'rpg.hub.fieldCurrency'), value: `${emoji} ${name}`, inline: true },
       {
-        name: pickText(locale, { en: 'Currency', ru: 'Валюта', de: 'Währung' }),
-        value: `${emoji} ${name}`,
+        name: tRpg(locale, 'rpg.hub.fieldDaily'),
+        value: `${settings.economyDailyAmount ?? 100} ${emoji} (+${settings.economyDailyStreakBonus ?? 10}%/${tRpg(locale, 'rpg.hub.perDay')})`,
         inline: true,
       },
       {
-        name: pickText(locale, { en: 'Daily Reward', ru: 'Ежедневная', de: 'Täglich' }),
-        value: `${settings.economyDailyAmount ?? 100} ${emoji} (+${settings.economyDailyStreakBonus ?? 10}%/day)`,
-        inline: true,
-      },
-      {
-        name: pickText(locale, { en: 'Bank Interest', ru: 'Банк', de: 'Bankzins' }),
+        name: tRpg(locale, 'rpg.hub.fieldBank'),
         value: settings.economyEnableBank
           ? `${(settings.economyBankInterest * 100).toFixed(1)}% / ${settings.economyBankInterestIntervalHours ?? 24}h`
-          : pickText(locale, { en: 'Off', ru: 'Выкл', de: 'Aus' }),
+          : tRpg(locale, 'rpg.hub.off'),
         inline: true,
       }
     );
 
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId('rpg_hub:wallet')
-      .setLabel(pickText(locale, { en: 'Wallet & Bank', ru: 'Кошелёк и банк', de: 'Konto & Bank' }))
-      .setEmoji('💰')
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId('rpg_hub:daily')
-      .setLabel(pickText(locale, { en: 'Daily', ru: 'Ежедневная', de: 'Täglich' }))
-      .setEmoji('🎁')
-      .setStyle(ButtonStyle.Success),
-    new ButtonBuilder()
-      .setCustomId('rpg_hub:work')
-      .setLabel(pickText(locale, { en: 'Work', ru: 'Работа', de: 'Arbeit' }))
-      .setEmoji('💼')
-      .setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('rpg_hub:wallet').setLabel(tRpg(locale, 'rpg.hub.btnWallet')).setEmoji('💰').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('rpg_hub:daily').setLabel(tRpg(locale, 'rpg.hub.btnDaily')).setEmoji('🎁').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('rpg_hub:work').setLabel(tRpg(locale, 'rpg.hub.btnWork')).setEmoji('💼').setStyle(ButtonStyle.Secondary)
   );
 
   if (settings.economyEnableRpg && settings.economyEnablePve && globalCfg.allowPveGlobal) {
     row1.addComponents(
-      new ButtonBuilder()
-        .setCustomId('rpg_hub:hunt')
-        .setLabel(pickText(locale, { en: 'Hunt / PvE', ru: 'Охота / PvE', de: 'Jagd / PvE' }))
-        .setEmoji('⚔️')
-        .setStyle(ButtonStyle.Danger)
+      new ButtonBuilder().setCustomId('rpg_hub:hunt').setLabel(tRpg(locale, 'rpg.hub.btnHunt')).setEmoji('⚔️').setStyle(ButtonStyle.Danger)
     );
   }
 
   const row2 = new ActionRowBuilder<ButtonBuilder>();
   if (settings.economyEnableShop) {
     row2.addComponents(
-      new ButtonBuilder()
-        .setCustomId('rpg_hub:shop')
-        .setLabel(pickText(locale, { en: 'Shop', ru: 'Магазин', de: 'Shop' }))
-        .setEmoji('🏪')
-        .setStyle(ButtonStyle.Primary)
+      new ButtonBuilder().setCustomId('rpg_hub:shop').setLabel(tRpg(locale, 'rpg.hub.btnShop')).setEmoji('🏪').setStyle(ButtonStyle.Primary)
     );
   }
   if (settings.economyEnableRpg) {
     row2.addComponents(
-      new ButtonBuilder()
-        .setCustomId('rpg_hub:inventory')
-        .setLabel(pickText(locale, { en: 'Inventory', ru: 'Инвентарь', de: 'Inventar' }))
-        .setEmoji('🎒')
-        .setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId('rpg_hub:inventory').setLabel(tRpg(locale, 'rpg.hub.btnInventory')).setEmoji('🎒').setStyle(ButtonStyle.Secondary)
     );
   }
   if (settings.economyEnableCasino) {
     row2.addComponents(
-      new ButtonBuilder()
-        .setCustomId('rpg_hub:casino')
-        .setLabel(pickText(locale, { en: 'Casino', ru: 'Казино', de: 'Casino' }))
-        .setEmoji('🎲')
-        .setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId('rpg_hub:casino').setLabel(tRpg(locale, 'rpg.hub.btnCasino')).setEmoji('🎲').setStyle(ButtonStyle.Secondary)
     );
   }
   row2.addComponents(
-    new ButtonBuilder()
-      .setCustomId('rpg_hub:leaderboard')
-      .setLabel(pickText(locale, { en: 'Top', ru: 'Топ', de: 'Top' }))
-      .setEmoji('🏆')
-      .setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('rpg_hub:leaderboard').setLabel(tRpg(locale, 'rpg.hub.btnTop')).setEmoji('🏆').setStyle(ButtonStyle.Secondary)
   );
 
   const components: ActionRowBuilder<ButtonBuilder>[] = [row1, row2];
   if (settings.economyEnableRpg) {
     const row3 = new ActionRowBuilder<ButtonBuilder>();
     if (settings.economyEnableQuests) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:quests').setLabel(pickText(locale, { en: 'Quests', ru: 'Квесты', de: 'Quests' })).setEmoji('📋').setStyle(ButtonStyle.Success));
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:quests').setLabel(tRpg(locale, 'rpg.hub.btnQuests')).setEmoji('📋').setStyle(ButtonStyle.Success));
     }
     if (settings.economyEnableCrafting) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:craft').setLabel(pickText(locale, { en: 'Forge', ru: 'Кузня', de: 'Schmiede' })).setEmoji('⚒️').setStyle(ButtonStyle.Secondary));
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:craft').setLabel(tRpg(locale, 'rpg.hub.btnForge')).setEmoji('⚒️').setStyle(ButtonStyle.Secondary));
     }
     if (settings.economyEnableMarket) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:market').setLabel(pickText(locale, { en: 'Market', ru: 'Рынок', de: 'Markt' })).setEmoji('🛒').setStyle(ButtonStyle.Secondary));
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:market').setLabel(tRpg(locale, 'rpg.hub.btnMarket')).setEmoji('🛒').setStyle(ButtonStyle.Secondary));
     }
     if (settings.economyEnableClans) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:clans').setLabel(pickText(locale, { en: 'Clans', ru: 'Кланы', de: 'Clans' })).setEmoji('🏰').setStyle(ButtonStyle.Secondary));
+      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:clans').setLabel(tRpg(locale, 'rpg.hub.btnClans')).setEmoji('🏰').setStyle(ButtonStyle.Secondary));
     }
-    row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:hero').setLabel(pickText(locale, { en: 'Hero', ru: 'Герой', de: 'Held' })).setEmoji('🎭').setStyle(ButtonStyle.Primary));
+    row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:hero').setLabel(tRpg(locale, 'rpg.hub.btnHero')).setEmoji('🎭').setStyle(ButtonStyle.Primary));
     components.push(row3);
 
     const row4 = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
-        .setLabel(pickText(locale, { en: 'Play in Browser', ru: 'Играть в браузере', de: 'Im Browser spielen' }))
+        .setLabel(tRpg(locale, 'rpg.hub.btnPlayWeb'))
         .setEmoji('🌐')
         .setStyle(ButtonStyle.Link)
         .setURL(`https://rpg.murr.li/play/${guild.id}`)
@@ -186,7 +141,6 @@ export async function publishRpgHub(
 
   const payload = buildHubPanelMessage(guild, settings);
 
-  // Try updating existing hub message in the same channel
   if (settings.economyHubMessageId && settings.economyHubChannelId === targetChannelId) {
     const existing = await channel.messages.fetch(settings.economyHubMessageId).catch(() => null);
     if (existing) {
@@ -210,31 +164,44 @@ export function buildWalletView(guild: Guild, userId: string, username: string, 
   const combat = getCombatStats(guild.id, userId);
   const memberStats = getMemberStats(guild.id, userId);
   const neededXp = xpForNextRpgLevel(wallet.rpgLevel);
+  const classLabel = wallet.rpgClass !== 'none' ? tRpg(locale, `rpg.class.${wallet.rpgClass}.label`) : tRpg(locale, 'rpg.panel.none');
+  const petLabel = wallet.petKey ? `${tRpg(locale, `rpg.pet.${wallet.petKey}.label`)} Lv.${wallet.petLevel}` : '—';
 
   const embed = new EmbedBuilder()
     .setColor(0xF1C40F)
     .setTitle(`${emoji} ${username}`)
     .setThumbnail(avatarUrl)
     .addFields(
-      { name: pickText(locale, { en: 'Cash', ru: 'Наличные', de: 'Bargeld' }), value: `${wallet.balance.toLocaleString()} ${emoji}`, inline: true },
-      { name: pickText(locale, { en: 'Bank', ru: 'Банк', de: 'Bank' }), value: `${wallet.bank.toLocaleString()} ${emoji}`, inline: true },
-      { name: pickText(locale, { en: 'Total', ru: 'Всего', de: 'Gesamt' }), value: `${(wallet.balance + wallet.bank).toLocaleString()} ${emoji}`, inline: true },
-      { name: pickText(locale, { en: 'Streak', ru: 'Серия', de: 'Serie' }), value: `🔥 ${wallet.dailyStreak}`, inline: true },
-      { name: pickText(locale, { en: 'RPG Level', ru: 'Уровень RPG', de: 'RPG-Stufe' }), value: `Lv. ${wallet.rpgLevel} (${wallet.rpgXp}/${neededXp} XP)`, inline: true },
-      { name: pickText(locale, { en: 'Energy', ru: 'Энергия', de: 'Energie' }), value: `⚡ ${Math.round(memberStats.energy)}/100`, inline: true },
+      { name: tRpg(locale, 'rpg.wallet.cash'), value: `${wallet.balance.toLocaleString()} ${emoji}`, inline: true },
+      { name: tRpg(locale, 'rpg.wallet.bank'), value: `${wallet.bank.toLocaleString()} ${emoji}`, inline: true },
+      { name: tRpg(locale, 'rpg.wallet.total'), value: `${(wallet.balance + wallet.bank).toLocaleString()} ${emoji}`, inline: true },
+      { name: tRpg(locale, 'rpg.wallet.streak'), value: `🔥 ${wallet.dailyStreak}`, inline: true },
+      { name: tRpg(locale, 'rpg.wallet.rpgLevel'), value: `Lv. ${wallet.rpgLevel} (${wallet.rpgXp}/${neededXp} XP)`, inline: true },
+      { name: tRpg(locale, 'rpg.wallet.energy'), value: `⚡ ${Math.round(memberStats.energy)}/100`, inline: true },
       {
-        name: pickText(locale, { en: 'Combat Stats', ru: 'Боевые статы', de: 'Kampfwerte' }),
+        name: tRpg(locale, 'rpg.wallet.combatStats'),
         value: `⚔️ +${combat.attackBonus}  🛡️ +${combat.defenseBonus}  ❤️ +${combat.healthBonus}  💥 +${combat.critChanceBonus}%`,
         inline: false,
       },
       {
-        name: pickText(locale, { en: 'Record', ru: 'Статистика боёв', de: 'Bilanz' }),
-        value: `PvE: ${wallet.pveWins}W / ${wallet.pveLosses}L • Duel: ${wallet.duelWins}W / ${wallet.duelLosses}L • ✨ ${wallet.shards} shards`,
+        name: tRpg(locale, 'rpg.wallet.record'),
+        value: tRpg(locale, 'rpg.wallet.recordValue', {
+          pveW: wallet.pveWins,
+          pveL: wallet.pveLosses,
+          duelW: wallet.duelWins,
+          duelL: wallet.duelLosses,
+          shards: wallet.shards,
+        }),
         inline: false,
       },
       {
-        name: pickText(locale, { en: 'Hero', ru: 'Герой', de: 'Held' }),
-        value: `🎭 ${wallet.rpgClass} • 🐾 ${wallet.petKey ? `${wallet.petKey} Lv.${wallet.petLevel}` : '—'} • Rob: ${wallet.robWins}W/${wallet.robLosses}L`,
+        name: tRpg(locale, 'rpg.wallet.hero'),
+        value: tRpg(locale, 'rpg.wallet.heroValue', {
+          cls: classLabel,
+          pet: petLabel,
+          robW: wallet.robWins,
+          robL: wallet.robLosses,
+        }),
         inline: false,
       }
     );
@@ -242,25 +209,14 @@ export function buildWalletView(guild: Guild, userId: string, username: string, 
   const row = new ActionRowBuilder<ButtonBuilder>();
   if (settings.economyEnableBank) {
     row.addComponents(
-      new ButtonBuilder()
-        .setCustomId('rpg_hub:bank_dep_all')
-        .setLabel(pickText(locale, { en: 'Deposit All', ru: 'Всё в банк', de: 'Alles einzahlen' }))
-        .setStyle(ButtonStyle.Success)
-        .setDisabled(wallet.balance <= 0),
-      new ButtonBuilder()
-        .setCustomId('rpg_hub:bank_wd_all')
-        .setLabel(pickText(locale, { en: 'Withdraw All', ru: 'Снять всё', de: 'Alles abheben' }))
-        .setStyle(ButtonStyle.Secondary)
-        .setDisabled(wallet.bank <= 0),
-      new ButtonBuilder()
-        .setCustomId('rpg_hub:bank_modal_open')
-        .setLabel(pickText(locale, { en: 'Bank Transfer', ru: 'Сумма', de: 'Betrag' }))
-        .setStyle(ButtonStyle.Primary)
+      new ButtonBuilder().setCustomId('rpg_hub:bank_dep_all').setLabel(tRpg(locale, 'rpg.wallet.depositAll')).setStyle(ButtonStyle.Success).setDisabled(wallet.balance <= 0),
+      new ButtonBuilder().setCustomId('rpg_hub:bank_wd_all').setLabel(tRpg(locale, 'rpg.wallet.withdrawAll')).setStyle(ButtonStyle.Secondary).setDisabled(wallet.bank <= 0),
+      new ButtonBuilder().setCustomId('rpg_hub:bank_modal_open').setLabel(tRpg(locale, 'rpg.wallet.bankTransfer')).setStyle(ButtonStyle.Primary)
     );
   }
   row.addComponents(
-    new ButtonBuilder().setCustomId('rpg_hub:daily').setLabel(pickText(locale, { en: 'Daily', ru: 'Ежедневная', de: 'Täglich' })).setEmoji('🎁').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId('rpg_hub:work').setLabel(pickText(locale, { en: 'Work', ru: 'Работа', de: 'Arbeit' })).setEmoji('💼').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('rpg_hub:daily').setLabel(tRpg(locale, 'rpg.hub.btnDaily')).setEmoji('🎁').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('rpg_hub:work').setLabel(tRpg(locale, 'rpg.hub.btnWork')).setEmoji('💼').setStyle(ButtonStyle.Secondary)
   );
 
   return { embeds: [embed], components: [row] };
@@ -276,25 +232,28 @@ export function buildHuntMenuView(guild: Guild, userId: string, settings: GuildS
   const baseCost = settings.economyHuntEnergyCost ?? 15;
   const estPower = Math.round(30 + (wallet.rpgLevel - 1) * 6 + combat.attackBonus * 1.4 + combat.defenseBonus * 0.9 + combat.healthBonus * 0.5);
 
+  const header = tRpg(locale, 'rpg.hunt.menuHeader', {
+    power: estPower,
+    energy: Math.round(stats.energy),
+    level: wallet.rpgLevel,
+  });
+  const rowsText = Object.values(HUNT_TIERS)
+    .map(tier =>
+      tRpg(locale, 'rpg.hunt.menuRow', {
+        emoji: tier.emoji,
+        label: tier.label[locale],
+        power: tier.enemyPower,
+        energy: Math.max(1, Math.round(baseCost * tier.energyMult)),
+        mult: tier.rewardMult,
+        currency: emoji,
+      })
+    )
+    .join('\n');
+
   const embed = new EmbedBuilder()
     .setColor(0xEF4444)
-    .setTitle(pickText(locale, { en: '⚔️ Choose Your Hunt', ru: '⚔️ Выберите охоту', de: '⚔️ Wähle deine Jagd' }))
-    .setDescription(
-      pickText(locale, {
-        en: `Your Power: **~${estPower}** • Energy: **⚡ ${Math.round(stats.energy)}/100** • Level: **Lv. ${wallet.rpgLevel}**\n\n` +
-            Object.values(HUNT_TIERS)
-              .map(t => `${t.emoji} **${t.label.en}** — Power ~${t.enemyPower} • ⚡ ${Math.max(1, Math.round(baseCost * t.energyMult))} • ${t.rewardMult}x ${emoji}`)
-              .join('\n'),
-        ru: `Ваша сила: **~${estPower}** • Энергия: **⚡ ${Math.round(stats.energy)}/100** • Уровень: **Ур. ${wallet.rpgLevel}**\n\n` +
-            Object.values(HUNT_TIERS)
-              .map(t => `${t.emoji} **${t.label.ru}** — Сила ~${t.enemyPower} • ⚡ ${Math.max(1, Math.round(baseCost * t.energyMult))} • ${t.rewardMult}x ${emoji}`)
-              .join('\n'),
-        de: `Deine Stärke: **~${estPower}** • Energie: **⚡ ${Math.round(stats.energy)}/100** • Stufe: **Lv. ${wallet.rpgLevel}**\n\n` +
-            Object.values(HUNT_TIERS)
-              .map(t => `${t.emoji} **${t.label.de}** — Stärke ~${t.enemyPower} • ⚡ ${Math.max(1, Math.round(baseCost * t.energyMult))} • ${t.rewardMult}x ${emoji}`)
-              .join('\n'),
-      })
-    );
+    .setTitle(tRpg(locale, 'rpg.hunt.menuTitle'))
+    .setDescription(header + rowsText);
 
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId('rpg_hub:hunt_go:easy').setLabel(HUNT_TIERS.easy.label[locale]).setEmoji('🟢').setStyle(ButtonStyle.Success),
@@ -306,8 +265,8 @@ export function buildHuntMenuView(guild: Guild, userId: string, settings: GuildS
   if (settings.economyEnableEncounters) {
     rows.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:stealth').setLabel(pickText(locale, { en: 'Stealth (Normal)', ru: 'Скрытность (Средне)', de: 'Schleichen (Normal)' })).setEmoji('🥷').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:scout').setLabel(pickText(locale, { en: 'Scout Ruins', ru: 'Обыскать руины', de: 'Ruinen erkunden' })).setEmoji('🧭').setStyle(ButtonStyle.Success)
+        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:stealth').setLabel(tRpg(locale, 'rpg.hunt.stealthBtn')).setEmoji('🥷').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:scout').setLabel(tRpg(locale, 'rpg.hunt.scoutBtn')).setEmoji('🧭').setStyle(ButtonStyle.Success)
       )
     );
   }
@@ -324,12 +283,12 @@ export function buildShopMenuView(guild: Guild, userId: string, settings: GuildS
   const tabsRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId('rpg_hub:shop_tab:roles')
-      .setLabel(pickText(locale, { en: 'Server & Roles', ru: 'Сервер и роли', de: 'Server & Rollen' }))
+      .setLabel(tRpg(locale, 'rpg.shop.tabRoles'))
       .setEmoji('👑')
       .setStyle(tab === 'roles' ? ButtonStyle.Primary : ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('rpg_hub:shop_tab:gear')
-      .setLabel(pickText(locale, { en: 'RPG Gear & Potions', ru: 'RPG вещи и зелья', de: 'RPG-Ausrüstung' }))
+      .setLabel(tRpg(locale, 'rpg.shop.tabGear'))
       .setEmoji('⚔️')
       .setStyle(tab === 'gear' ? ButtonStyle.Primary : ButtonStyle.Secondary)
       .setDisabled(!settings.economyEnableRpg)
@@ -338,16 +297,12 @@ export function buildShopMenuView(guild: Guild, userId: string, settings: GuildS
 
   const embed = new EmbedBuilder()
     .setColor(0x9B59B6)
-    .setTitle(`🏪 ${pickText(locale, { en: 'Shop', ru: 'Магазин', de: 'Shop' })}`);
+    .setTitle(tRpg(locale, 'rpg.shop.title'));
 
   if (tab === 'roles') {
     const items = getShopItems(guild.id, true);
     if (items.length === 0) {
-      embed.setDescription(pickText(locale, {
-        en: `Balance: **${wallet.balance.toLocaleString()}** ${emoji}\n\nNo server items yet.`,
-        ru: `Баланс: **${wallet.balance.toLocaleString()}** ${emoji}\n\nВ этом магазине пока нет товаров.`,
-        de: `Guthaben: **${wallet.balance.toLocaleString()}** ${emoji}\n\nNoch keine Server-Artikel.`,
-      }));
+      embed.setDescription(`${tRpg(locale, 'rpg.shop.balanceLabel')}: **${wallet.balance.toLocaleString()}** ${emoji}\n\n${tRpg(locale, 'rpg.shop.rolesEmpty')}`);
     } else {
       embed.setDescription(
         `💰 **${wallet.balance.toLocaleString()}** ${emoji}\n\n` +
@@ -359,13 +314,13 @@ export function buildShopMenuView(guild: Guild, userId: string, settings: GuildS
       );
       const select = new StringSelectMenuBuilder()
         .setCustomId('rpg_shop_buy:roles')
-        .setPlaceholder(pickText(locale, { en: 'Select an item to buy...', ru: 'Выберите товар для покупки...', de: 'Artikel zum Kaufen wählen...' }))
+        .setPlaceholder(tRpg(locale, 'rpg.shop.rolesPlaceholder'))
         .addOptions(
           items.slice(0, 25).map(i =>
             new StringSelectMenuOptionBuilder()
               .setLabel(`${i.name.slice(0, 70)} — ${i.price}`)
               .setValue(String(i.id))
-              .setDescription((i.description || (i.roleId ? 'Role reward' : 'Item')).slice(0, 80))
+              .setDescription((i.description || (i.roleId ? tRpg(locale, 'rpg.shop.roleReward') : tRpg(locale, 'rpg.shop.itemFallback'))).slice(0, 80))
           )
         );
       components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
@@ -373,25 +328,21 @@ export function buildShopMenuView(guild: Guild, userId: string, settings: GuildS
   } else {
     const gear = getShopItemDefinitions(guild.id).filter(i => i.enabled);
     if (gear.length === 0) {
-      embed.setDescription(pickText(locale, {
-        en: `Balance: **${wallet.balance.toLocaleString()}** ${emoji}\n\nNo RPG items available.`,
-        ru: `Баланс: **${wallet.balance.toLocaleString()}** ${emoji}\n\nНет доступных RPG-предметов.`,
-        de: `Guthaben: **${wallet.balance.toLocaleString()}** ${emoji}\n\nKeine RPG-Items verfügbar.`,
-      }));
+      embed.setDescription(`${tRpg(locale, 'rpg.shop.balanceLabel')}: **${wallet.balance.toLocaleString()}** ${emoji}\n\n${tRpg(locale, 'rpg.shop.gearEmpty')}`);
     } else {
       embed.setDescription(
         `💰 **${wallet.balance.toLocaleString()}** ${emoji}\n\n` +
         gear.slice(0, 15).map(i =>
-          `${RARITY_EMOJI[i.rarity] ?? '⚪'} ${TYPE_EMOJI[i.type] ?? '📦'} **${i.name}** — **${i.price.toLocaleString()}** ${emoji} ${getStatPreview(i)}`
+          `${RARITY_EMOJI[i.rarity] ?? '⚪'} ${TYPE_EMOJI[i.type] ?? '📦'} **${localizeRpgItemName(i.name, locale)}** — **${i.price.toLocaleString()}** ${emoji} ${getStatPreview(i)}`
         ).join('\n')
       );
       const select = new StringSelectMenuBuilder()
         .setCustomId('rpg_shop_buy:gear')
-        .setPlaceholder(pickText(locale, { en: 'Buy RPG item...', ru: 'Купить RPG-предмет...', de: 'RPG-Item kaufen...' }))
+        .setPlaceholder(tRpg(locale, 'rpg.shop.gearPlaceholder'))
         .addOptions(
           gear.slice(0, 25).map(i =>
             new StringSelectMenuOptionBuilder()
-              .setLabel(`${i.name.slice(0, 70)} — ${i.price}`)
+              .setLabel(`${localizeRpgItemName(i.name, locale).slice(0, 70)} — ${i.price}`)
               .setValue(String(i.id))
               .setDescription(`${i.rarity} ${i.type} ${getStatPreview(i)}`.slice(0, 90))
           )
@@ -415,19 +366,19 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
 
   const embed = new EmbedBuilder()
     .setColor(0x6366F1)
-    .setTitle(pickText(locale, { en: '🎒 Inventory & Equipment', ru: '🎒 Инвентарь и экипировка', de: '🎒 Inventar & Ausrüstung' }))
+    .setTitle(tRpg(locale, 'rpg.inv.title'))
     .setDescription(
       enriched.length === 0
-        ? pickText(locale, { en: 'Your bag is empty. Visit the Shop or go on a Hunt!', ru: 'Инвентарь пуст. Загляните в магазин или сходите на охоту!', de: 'Dein Inventar ist leer.' })
+        ? tRpg(locale, 'rpg.inv.empty')
         : enriched
             .slice(0, 20)
             .map(({ entry, def }) =>
-              `${entry.equipped ? '✅' : '▫️'} ${RARITY_EMOJI[def.rarity] ?? '⚪'} ${TYPE_EMOJI[def.type] ?? '📦'} **${def.name}** ×${entry.quantity} ${getStatPreview(def)}`
+              `${entry.equipped ? '✅' : '▫️'} ${RARITY_EMOJI[def.rarity] ?? '⚪'} ${TYPE_EMOJI[def.type] ?? '📦'} **${localizeRpgItemName(def.name, locale)}** ×${entry.quantity} ${getStatPreview(def)}`
             )
             .join('\n')
     )
     .addFields({
-      name: pickText(locale, { en: 'Active Stats', ru: 'Активные бонусы', de: 'Aktive Boni' }),
+      name: tRpg(locale, 'rpg.inv.activeStats'),
       value: `⚔️ +${combat.attackBonus} • 🛡️ +${combat.defenseBonus} • ❤️ +${combat.healthBonus} • 💥 +${combat.critChanceBonus}% • ⚡ ${Math.round(stats.energy)}/100`,
     });
 
@@ -435,14 +386,19 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
   if (enriched.length > 0) {
     const select = new StringSelectMenuBuilder()
       .setCustomId('rpg_inv_action')
-      .setPlaceholder(pickText(locale, { en: 'Equip / Unequip / Use item...', ru: 'Надеть / Снять / Использовать...', de: 'Ausrüsten / Benutzen...' }))
+      .setPlaceholder(tRpg(locale, 'rpg.inv.placeholder'))
       .addOptions(
-        enriched.slice(0, 25).map(({ entry, def }) =>
-          new StringSelectMenuOptionBuilder()
-            .setLabel(`${def.type === 'potion' ? 'Use' : entry.equipped ? 'Unequip' : 'Equip'}: ${def.name.slice(0, 60)}`)
+        enriched.slice(0, 25).map(({ entry, def }) => {
+          const actLabel = def.type === 'potion'
+            ? tRpg(locale, 'rpg.inv.actUse')
+            : entry.equipped
+              ? tRpg(locale, 'rpg.inv.actUnequip')
+              : tRpg(locale, 'rpg.inv.actEquip');
+          return new StringSelectMenuOptionBuilder()
+            .setLabel(`${actLabel}: ${localizeRpgItemName(def.name, locale).slice(0, 58)}`)
             .setValue(`${def.type === 'potion' ? 'use' : entry.equipped ? 'unequip' : 'equip'}:${def.id}`)
-            .setDescription(`×${entry.quantity} ${getStatPreview(def)}`.slice(0, 90))
-        )
+            .setDescription(`×${entry.quantity} ${getStatPreview(def)}`.slice(0, 90));
+        })
       );
     components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
   }
@@ -460,8 +416,8 @@ export async function buildLeaderboardView(guild: Guild, settings: GuildSettings
       embeds: [
         new EmbedBuilder()
           .setColor(0xF1C40F)
-          .setTitle(`🏆 ${pickText(locale, { en: 'Leaderboard', ru: 'Таблица лидеров', de: 'Rangliste' })}`)
-          .setDescription(pickText(locale, { en: 'No wallets yet.', ru: 'Пока нет данных.', de: 'Noch keine Konten.' })),
+          .setTitle(tRpg(locale, 'rpg.top.title'))
+          .setDescription(tRpg(locale, 'rpg.top.empty')),
       ],
     };
   }
@@ -481,7 +437,7 @@ export async function buildLeaderboardView(guild: Guild, settings: GuildSettings
     embeds: [
       new EmbedBuilder()
         .setColor(0xF1C40F)
-        .setTitle(`🏆 ${pickText(locale, { en: 'Economy & RPG Leaderboard', ru: 'Топ экономики и RPG', de: 'Wirtschafts- & RPG-Rangliste' })}`)
+        .setTitle(tRpg(locale, 'rpg.top.fullTitle'))
         .setDescription(lines.join('\n')),
     ],
   };

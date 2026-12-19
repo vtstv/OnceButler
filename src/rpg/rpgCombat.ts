@@ -23,7 +23,7 @@ import { randomInt } from '../utils/random.js';
 import { checkWalletAchievements } from './rpgAchievements.js';
 import { getUserClanHuntBonusPct } from './rpgClansRepo.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
-import { pickText } from './rpgFormat.js';
+import { buildLocaleRecord, localizeRpgItemName, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
 
@@ -42,6 +42,14 @@ interface DifficultySpec {
   enemies: { en: string[]; ru: string[]; de: string[] };
 }
 
+function buildEnemiesRecord(tierKey: HuntDifficulty): { en: string[]; ru: string[]; de: string[] } {
+  return {
+    en: [0, 1, 2].map((i) => tRpg('en', `rpg.hunt.tier.${tierKey}.enemy${i}`)),
+    ru: [0, 1, 2].map((i) => tRpg('ru', `rpg.hunt.tier.${tierKey}.enemy${i}`)),
+    de: [0, 1, 2].map((i) => tRpg('de', `rpg.hunt.tier.${tierKey}.enemy${i}`)),
+  };
+}
+
 export const HUNT_TIERS: Record<HuntDifficulty, DifficultySpec> = {
   easy: {
     key: 'easy',
@@ -51,12 +59,8 @@ export const HUNT_TIERS: Record<HuntDifficulty, DifficultySpec> = {
     energyMult: 0.7,
     lootBonus: 0,
     emoji: '🟢',
-    label: { en: 'Patrol (Easy)', ru: 'Патруль (Легко)', de: 'Patrouille (Leicht)' },
-    enemies: {
-      en: ['Wild Boar', 'Scrap Drone', 'Slime Pack'],
-      ru: ['Дикий кабан', 'Дрон-сборщик', 'Стая слизней'],
-      de: ['Wildschwein', 'Schrottdrohne', 'Schleimrudel'],
-    },
+    get label() { return buildLocaleRecord('rpg.hunt.tier.easy.label'); },
+    get enemies() { return buildEnemiesRecord('easy'); },
   },
   normal: {
     key: 'normal',
@@ -66,12 +70,8 @@ export const HUNT_TIERS: Record<HuntDifficulty, DifficultySpec> = {
     energyMult: 1.0,
     lootBonus: 5,
     emoji: '🟡',
-    label: { en: 'Skirmish (Normal)', ru: 'Стычка (Средне)', de: 'Scharmützel (Normal)' },
-    enemies: {
-      en: ['Bandit Raider', 'Mutant Wolf', 'Iron Sentinel'],
-      ru: ['Налётчик', 'Волк-мутант', 'Железный страж'],
-      de: ['Banditenräuber', 'Mutantenwolf', 'Eisenwächter'],
-    },
+    get label() { return buildLocaleRecord('rpg.hunt.tier.normal.label'); },
+    get enemies() { return buildEnemiesRecord('normal'); },
   },
   hard: {
     key: 'hard',
@@ -81,12 +81,8 @@ export const HUNT_TIERS: Record<HuntDifficulty, DifficultySpec> = {
     energyMult: 1.35,
     lootBonus: 12,
     emoji: '🔴',
-    label: { en: 'Raid (Hard)', ru: 'Рейд (Сложно)', de: 'Raid (Schwer)' },
-    enemies: {
-      en: ['Shadow Stalker', 'Void Knight', 'Crystal Golem'],
-      ru: ['Теневой сталкер', 'Рыцарь Бездны', 'Кристальный голем'],
-      de: ['Schattenpirscher', 'Leerenritter', 'Kristallgolem'],
-    },
+    get label() { return buildLocaleRecord('rpg.hunt.tier.hard.label'); },
+    get enemies() { return buildEnemiesRecord('hard'); },
   },
   boss: {
     key: 'boss',
@@ -96,12 +92,8 @@ export const HUNT_TIERS: Record<HuntDifficulty, DifficultySpec> = {
     energyMult: 1.75,
     lootBonus: 25,
     emoji: '👑',
-    label: { en: 'World Boss', ru: 'Мировой босс', de: 'Weltboss' },
-    enemies: {
-      en: ['Ancient Wyrm', 'Obsidian Titan', 'Abyssal Sovereign'],
-      ru: ['Древний змей', 'Обсидиановый титан', 'Владыка Бездны'],
-      de: ['Uralter Lindwurm', 'Obsidiantitan', 'Abgrundherrscher'],
-    },
+    get label() { return buildLocaleRecord('rpg.hunt.tier.boss.label'); },
+    get enemies() { return buildEnemiesRecord('boss'); },
   },
 };
 
@@ -189,7 +181,9 @@ export function executeHunt(
   recordPveResult(guildId, userId, won);
 
   const enemies = tier.enemies[locale] ?? tier.enemies.en;
-  const enemyName = enemies[randomInt(0, enemies.length - 1)];
+  const enemyIdx = randomInt(0, enemies.length - 1);
+  const enemyName = enemies[enemyIdx];
+  const canonicalEnemyName = tier.enemies.en[enemyIdx] ?? enemyName;
 
   let coinsEarned = 0;
   let xpEarned = Math.round(tier.xpReward * mods.xpMult * (won ? 1 : 0.25));
@@ -204,7 +198,7 @@ export function executeHunt(
     coinsEarned = Math.min(globalCfg.maxWorkReward * 4, Math.max(1, coinsEarned));
 
     addBalance(guildId, userId, coinsEarned);
-    logTransaction(guildId, userId, 'hunt', coinsEarned, `Defeated ${enemyName} (${tier.key}/${encounter})`);
+    logTransaction(guildId, userId, 'hunt', coinsEarned, `Defeated ${canonicalEnemyName} (${tier.key}/${encounter})`);
 
     const dropChance = Math.min(
       100,
@@ -270,31 +264,19 @@ export function pickRandomLootItem(guildId: string, tier: HuntDifficulty = 'norm
 
 export function buildHuntDescription(outcome: HuntOutcome, locale: Locale, currencyEmoji: string): string {
   if (!outcome.tier) return '';
-  const resultHeader = outcome.won
-    ? pickText(locale, {
-        en: `⚔️ Victory over **${outcome.enemyName}**!`,
-        ru: `⚔️ Победа над **${outcome.enemyName}**!`,
-        de: `⚔️ Sieg über **${outcome.enemyName}**!`,
-      })
-    : pickText(locale, {
-        en: `💀 Defeated by **${outcome.enemyName}**...`,
-        ru: `💀 Поражение от **${outcome.enemyName}**...`,
-        de: `💀 Niederlage gegen **${outcome.enemyName}**...`,
-      });
+  const resultHeader = tRpg(locale, outcome.won ? 'rpg.hunt.victory' : 'rpg.hunt.defeat', {
+    enemy: outcome.enemyName ?? '',
+  });
 
   const lines = [resultHeader];
   if (outcome.crit) {
-    lines.push(pickText(locale, {
-      en: '💥 **Critical Strike!**',
-      ru: '💥 **Критический удар!**',
-      de: '💥 **Kritischer Treffer!**',
-    }));
+    lines.push(tRpg(locale, 'rpg.hunt.crit'));
   }
   lines.push(
-    pickText(locale, {
-      en: `📊 Power: **${outcome.playerPower}** vs **${outcome.enemyPower}** • ⚡ -${outcome.energySpent}`,
-      ru: `📊 Сила: **${outcome.playerPower}** vs **${outcome.enemyPower}** • ⚡ -${outcome.energySpent}`,
-      de: `📊 Stärke: **${outcome.playerPower}** vs **${outcome.enemyPower}** • ⚡ -${outcome.energySpent}`,
+    tRpg(locale, 'rpg.hunt.power', {
+      playerPower: outcome.playerPower ?? 0,
+      enemyPower: outcome.enemyPower ?? 0,
+      energySpent: outcome.energySpent ?? 0,
     })
   );
   if (outcome.won) {
@@ -303,18 +285,15 @@ export function buildHuntDescription(outcome: HuntOutcome, locale: Locale, curre
     lines.push(`⭐ **+${outcome.xpEarned} XP**`);
   }
   if (outcome.leveledUp) {
-    lines.push(pickText(locale, {
-      en: `🎉 **RPG Level Up!** You are now **Lv. ${outcome.newLevel}**!`,
-      ru: `🎉 **Новый уровень RPG!** Теперь вы **Ур. ${outcome.newLevel}**!`,
-      de: `🎉 **RPG-Stufenaufstieg!** Du bist jetzt **Lv. ${outcome.newLevel}**!`,
-    }));
+    lines.push(tRpg(locale, 'rpg.hunt.levelUp', { level: outcome.newLevel ?? 1 }));
   }
   if (outcome.lootItem) {
-    lines.push(pickText(locale, {
-      en: `🎁 Loot found: **${outcome.lootItem.name}** (${outcome.lootItem.rarity})`,
-      ru: `🎁 Найден трофей: **${outcome.lootItem.name}** (${outcome.lootItem.rarity})`,
-      de: `🎁 Beute gefunden: **${outcome.lootItem.name}** (${outcome.lootItem.rarity})`,
-    }));
+    lines.push(
+      tRpg(locale, 'rpg.hunt.lootFound', {
+        item: localizeRpgItemName(outcome.lootItem.name, locale),
+        rarity: outcome.lootItem.rarity,
+      })
+    );
   }
   return lines.join('\n');
 }

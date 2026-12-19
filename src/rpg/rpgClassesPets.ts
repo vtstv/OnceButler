@@ -6,6 +6,7 @@ import { getDb } from '../database/db.js';
 import { getWallet, logTransaction, removeBalance, removeShards, updateWallet } from '../database/repositories/economyRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import type { Locale } from '../utils/i18n.js';
+import { buildLocaleRecord } from './rpgFormat.js';
 
 export type RpgClassKey = 'warrior' | 'rogue' | 'mage' | 'guardian';
 export type RpgPetKey = 'fox' | 'wolf' | 'owl' | 'cat';
@@ -25,26 +26,26 @@ export const RPG_CLASSES: Record<RpgClassKey, {
 }> = {
   warrior: {
     key: 'warrior', emoji: '⚔️',
-    label: { en: 'Warrior', ru: 'Воин', de: 'Krieger' },
-    desc: { en: '+15% ATK', ru: '+15% к атаке', de: '+15% ANG' },
+    get label() { return buildLocaleRecord('rpg.class.warrior.label'); },
+    get desc() { return buildLocaleRecord('rpg.class.warrior.desc'); },
     atkMult: 1.15, defMult: 1, hpMult: 1, critBonus: 0, lootBonus: 0, xpMult: 1, bossDmgMult: 1.05,
   },
   rogue: {
     key: 'rogue', emoji: '🗡️',
-    label: { en: 'Rogue', ru: 'Разбойник', de: 'Schurke' },
-    desc: { en: '+10% Crit, +10% Loot', ru: '+10% крит, +10% лут', de: '+10% Krit, +10% Beute' },
+    get label() { return buildLocaleRecord('rpg.class.rogue.label'); },
+    get desc() { return buildLocaleRecord('rpg.class.rogue.desc'); },
     atkMult: 1.05, defMult: 0.95, hpMult: 1, critBonus: 10, lootBonus: 10, xpMult: 1, bossDmgMult: 1.05,
   },
   mage: {
     key: 'mage', emoji: '🔮',
-    label: { en: 'Mage', ru: 'Маг', de: 'Magier' },
-    desc: { en: '+15% XP, +15% Boss DMG', ru: '+15% XP, +15% урон по боссу', de: '+15% XP, +15% Boss-Schaden' },
+    get label() { return buildLocaleRecord('rpg.class.mage.label'); },
+    get desc() { return buildLocaleRecord('rpg.class.mage.desc'); },
     atkMult: 1.05, defMult: 0.9, hpMult: 1, critBonus: 3, lootBonus: 0, xpMult: 1.15, bossDmgMult: 1.15,
   },
   guardian: {
     key: 'guardian', emoji: '🛡️',
-    label: { en: 'Guardian', ru: 'Страж', de: 'Wächter' },
-    desc: { en: '+20% DEF, +15% HP', ru: '+20% защита, +15% HP', de: '+20% VER, +15% HP' },
+    get label() { return buildLocaleRecord('rpg.class.guardian.label'); },
+    get desc() { return buildLocaleRecord('rpg.class.guardian.desc'); },
     atkMult: 1, defMult: 1.2, hpMult: 1.15, critBonus: 0, lootBonus: 0, xpMult: 1, bossDmgMult: 1,
   },
 };
@@ -61,26 +62,26 @@ export const RPG_PETS: Record<RpgPetKey, {
 }> = {
   fox: {
     key: 'fox', emoji: '🦊',
-    label: { en: 'Fox', ru: 'Лиса', de: 'Fuchs' },
-    desc: { en: '+10% work coins / lv', ru: '+10% монет с работы / ур.', de: '+10% Arbeitslohn / Lv' },
+    get label() { return buildLocaleRecord('rpg.pet.fox.label'); },
+    get desc() { return buildLocaleRecord('rpg.pet.fox.desc'); },
     workBonusPct: 10, huntAtkPct: 0, xpBonusPct: 0, lootBonusPct: 0,
   },
   wolf: {
     key: 'wolf', emoji: '🐺',
-    label: { en: 'Wolf', ru: 'Волк', de: 'Wolf' },
-    desc: { en: '+8% hunt ATK / lv', ru: '+8% атака на охоте / ур.', de: '+8% Jagd-ANG / Lv' },
+    get label() { return buildLocaleRecord('rpg.pet.wolf.label'); },
+    get desc() { return buildLocaleRecord('rpg.pet.wolf.desc'); },
     workBonusPct: 0, huntAtkPct: 8, xpBonusPct: 0, lootBonusPct: 0,
   },
   owl: {
     key: 'owl', emoji: '🦉',
-    label: { en: 'Owl', ru: 'Сова', de: 'Eule' },
-    desc: { en: '+10% RPG XP / lv', ru: '+10% XP RPG / ур.', de: '+10% RPG-XP / Lv' },
+    get label() { return buildLocaleRecord('rpg.pet.owl.label'); },
+    get desc() { return buildLocaleRecord('rpg.pet.owl.desc'); },
     workBonusPct: 0, huntAtkPct: 0, xpBonusPct: 10, lootBonusPct: 0,
   },
   cat: {
     key: 'cat', emoji: '🐈',
-    label: { en: 'Lucky Cat', ru: 'Кот удачи', de: 'Glückskatze' },
-    desc: { en: '+5% loot luck / lv', ru: '+5% шанс лута / ур.', de: '+5% Beutechance / Lv' },
+    get label() { return buildLocaleRecord('rpg.pet.cat.label'); },
+    get desc() { return buildLocaleRecord('rpg.pet.cat.desc'); },
     workBonusPct: 0, huntAtkPct: 0, xpBonusPct: 0, lootBonusPct: 5,
   },
 };

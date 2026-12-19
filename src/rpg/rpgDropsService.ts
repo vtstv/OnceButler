@@ -28,7 +28,7 @@ import {
   getExpiredUnclaimedDrops,
   markDropExpired,
 } from './rpgDropsRepo.js';
-import { getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { getActiveBoss, spawnRaidBoss } from './rpgBossService.js';
 import { expireOldMarketListings } from './rpgMarketRepo.js';
 
@@ -66,25 +66,18 @@ export async function spawnChestDrop(
       ? pickRandomLootItem(guildId, 'normal')
       : null;
 
+  const itemPart = rewardItem ? ` + **${localizeRpgItemName(rewardItem.name, locale)}**` : '';
   const placeholderEmbed = new EmbedBuilder()
     .setColor(0xF59E0B)
-    .setTitle(pickText(locale, {
-      en: '📦 Mystery Treasure Chest!',
-      ru: '📦 Загадочный сундук!',
-      de: '📦 Mysteriöse Schatztruhe!',
-    }))
-    .setDescription(pickText(locale, {
-      en: `Be the first to claim **${rewardCoins.toLocaleString()}** ${emoji}${rewardItem ? ` + **${rewardItem.name}**` : ''}!`,
-      ru: `Успей забрать первым: **${rewardCoins.toLocaleString()}** ${emoji}${rewardItem ? ` + **${rewardItem.name}**` : ''}!`,
-      de: `Sei der Erste und hol dir **${rewardCoins.toLocaleString()}** ${emoji}${rewardItem ? ` + **${rewardItem.name}**` : ''}!`,
-    }))
-    .setFooter({
-      text: pickText(locale, {
-        en: 'Expires in 30 minutes',
-        ru: 'Исчезнет через 30 минут',
-        de: 'Läuft in 30 Minuten ab',
-      }),
-    });
+    .setTitle(tRpg(locale, 'rpg.drop.title'))
+    .setDescription(
+      tRpg(locale, 'rpg.drop.desc', {
+        coins: rewardCoins.toLocaleString(),
+        emoji,
+        itemPart,
+      })
+    )
+    .setFooter({ text: tRpg(locale, 'rpg.drop.footer') });
 
   const msg = await channel.send({ embeds: [placeholderEmbed] });
   const dropId = createRpgDrop({
@@ -99,7 +92,7 @@ export async function spawnChestDrop(
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`rpg_drop_claim:${dropId}`)
-      .setLabel(pickText(locale, { en: 'Claim Chest!', ru: 'Забрать сундук!', de: 'Truhe öffnen!' }))
+      .setLabel(tRpg(locale, 'rpg.drop.claimBtn'))
       .setEmoji('📦')
       .setStyle(ButtonStyle.Success)
   );
@@ -124,23 +117,25 @@ export async function handleDropClaimButton(interaction: ButtonInteraction): Pro
   if (!result.success || !result.drop) {
     const msg =
       result.reason === 'expired'
-        ? pickText(locale, { en: '⌛ This chest has expired.', ru: '⌛ Этот сундук уже исчез.', de: '⌛ Diese Truhe ist abgelaufen.' })
-        : pickText(locale, { en: '😅 Someone already claimed this chest!', ru: '😅 Кто-то уже забрал этот сундук!', de: '😅 Jemand hat diese Truhe schon geöffnet!' });
+        ? tRpg(locale, 'rpg.drop.expired')
+        : tRpg(locale, 'rpg.drop.alreadyClaimed');
     await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
     return;
   }
 
   const item = result.drop.rewardItemId ? getItemDefinition(result.drop.rewardItemId) : null;
+  const itemPart = item ? ` + **${localizeRpgItemName(item.name, locale)}**` : '';
   const claimedEmbed = EmbedBuilder.from(interaction.message.embeds[0] ?? new EmbedBuilder())
     .setColor(0x10B981)
-    .setDescription(pickText(locale, {
-      en: `🎉 <@${interaction.user.id}> claimed **${result.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''}!`,
-      ru: `🎉 <@${interaction.user.id}> забрал(а) **${result.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''}!`,
-      de: `🎉 <@${interaction.user.id}> hat **${result.drop.rewardCoins.toLocaleString()}** ${emoji}${item ? ` + **${item.name}**` : ''} erhalten!`,
-    }))
-    .setFooter({
-      text: pickText(locale, { en: 'Claimed', ru: 'Забрано', de: 'Abgeholt' }),
-    });
+    .setDescription(
+      tRpg(locale, 'rpg.drop.claimed', {
+        userId: interaction.user.id,
+        coins: result.drop.rewardCoins.toLocaleString(),
+        emoji,
+        itemPart,
+      })
+    )
+    .setFooter({ text: tRpg(locale, 'rpg.drop.claimedFooter') });
 
   await interaction.update({ embeds: [claimedEmbed], components: [] }).catch(() => {});
 }
@@ -228,9 +223,7 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
           const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
           const expEmbed = EmbedBuilder.from(msg.embeds[0])
             .setColor(0x6B7280)
-            .setFooter({
-              text: pickText(locale, { en: 'Expired', ru: 'Истёк', de: 'Abgelaufen' }),
-            });
+            .setFooter({ text: tRpg(locale, 'rpg.drop.expiredFooter') });
           await msg.edit({ embeds: [expEmbed], components: [] }).catch(() => {});
         }
       }

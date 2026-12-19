@@ -17,7 +17,7 @@ import { handleBossInteraction } from './rpgBossService.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from './rpgClansRepo.js';
 import { adoptOrUpgradePet, selectRpgClass, type RpgClassKey, type RpgPetKey } from './rpgClassesPets.js';
 import { salvageItem, upgradeItem } from './rpgCraftService.js';
-import { getCurrencyEmoji, pickText, resolveEconomyLocale } from './rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from './rpgMarketRepo.js';
 import { buildClansView, buildCraftView, buildHeroView, buildMarketView, buildQuestsView } from './rpgPanelsV2.js';
 import { claimDailyQuest, type QuestKey } from './rpgQuestsService.js';
@@ -71,13 +71,13 @@ export async function handleRpgV2Interaction(
     if (id === 'rpg_market:sell_modal') {
       const modal = new ModalBuilder()
         .setCustomId('rpg_market_sell_submit')
-        .setTitle(pickText(locale, { en: 'List Item on Market', ru: 'Выставить лот', de: 'Angebot erstellen' }))
+        .setTitle(tRpg(locale, 'rpg.v2.marketSellTitle'))
         .addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
             new TextInputBuilder().setCustomId('item_id').setLabel('Item ID').setPlaceholder('1').setStyle(TextInputStyle.Short).setRequired(true)
           ),
           new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder().setCustomId('price').setLabel(pickText(locale, { en: 'Price', ru: 'Цена', de: 'Preis' })).setPlaceholder('250').setStyle(TextInputStyle.Short).setRequired(true)
+            new TextInputBuilder().setCustomId('price').setLabel(tRpg(locale, 'rpg.v2.marketPriceLabel')).setPlaceholder('250').setStyle(TextInputStyle.Short).setRequired(true)
           )
         );
       await interaction.showModal(modal);
@@ -86,10 +86,10 @@ export async function handleRpgV2Interaction(
     if (id === 'rpg_clan:create_modal') {
       const modal = new ModalBuilder()
         .setCustomId('rpg_clan_create_submit')
-        .setTitle(pickText(locale, { en: 'Create Clan', ru: 'Создать клан', de: 'Clan gründen' }))
+        .setTitle(tRpg(locale, 'rpg.v2.clanCreateTitle'))
         .addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder().setCustomId('name').setLabel(pickText(locale, { en: 'Clan Name', ru: 'Название клана', de: 'Clanname' })).setMaxLength(32).setStyle(TextInputStyle.Short).setRequired(true)
+            new TextInputBuilder().setCustomId('name').setLabel(tRpg(locale, 'rpg.v2.clanNameLabel')).setMaxLength(32).setStyle(TextInputStyle.Short).setRequired(true)
           )
         );
       await interaction.showModal(modal);
@@ -98,10 +98,10 @@ export async function handleRpgV2Interaction(
     if (id === 'rpg_clan:donate_modal') {
       const modal = new ModalBuilder()
         .setCustomId('rpg_clan_donate_submit')
-        .setTitle(pickText(locale, { en: 'Donate to Clan', ru: 'Взнос в казну', de: 'Spenden' }))
+        .setTitle(tRpg(locale, 'rpg.v2.clanDonateTitle'))
         .addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder().setCustomId('amount').setLabel(pickText(locale, { en: 'Amount', ru: 'Сумма', de: 'Betrag' })).setPlaceholder('100').setStyle(TextInputStyle.Short).setRequired(true)
+            new TextInputBuilder().setCustomId('amount').setLabel(tRpg(locale, 'rpg.v2.amountLabel')).setPlaceholder('100').setStyle(TextInputStyle.Short).setRequired(true)
           )
         );
       await interaction.showModal(modal);
@@ -114,7 +114,7 @@ export async function handleRpgV2Interaction(
         return true;
       }
       await interaction.update(buildClansView(guild, interaction.user.id, settings)).catch(() => {});
-      await interaction.followUp({ content: `⬆️ Clan Lv.${res.newLevel} (+${res.bonusPct}% hunt)!`, flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.followUp({ content: tRpg(locale, 'rpg.v2.clanUpgraded', { level: res.newLevel ?? 1, bonus: res.bonusPct ?? 0 }), flags: MessageFlags.Ephemeral }).catch(() => {});
       return true;
     }
     if (id === 'rpg_clan:leave') {
@@ -132,7 +132,9 @@ export async function handleRpgV2Interaction(
         const res = salvageItem(guild.id, interaction.user.id, itemId, settings);
         await interaction.update(buildCraftView(guild, interaction.user.id, settings)).catch(() => {});
         await interaction.followUp({
-          content: res.ok ? `♻️ **${res.itemName}** → +**${res.coins}** ${emoji} • +**${res.shards}** ✨` : `❌ ${res.error}`,
+          content: res.ok
+            ? tRpg(locale, 'rpg.v2.salvaged', { item: localizeRpgItemName(res.itemName ?? '', locale), coins: res.coins ?? 0, emoji, shards: res.shards ?? 0 })
+            : `❌ ${res.error}`,
           flags: MessageFlags.Ephemeral,
         }).catch(() => {});
       } else {
@@ -141,8 +143,8 @@ export async function handleRpgV2Interaction(
         await interaction.followUp({
           content: res.ok
             ? res.succeeded
-              ? `✅ **${res.itemName}** → **+${res.newLevel}**!`
-              : `💔 Upgrade failed (**${res.itemName}** is now +${res.newLevel}).`
+              ? tRpg(locale, 'rpg.v2.upgraded', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })
+              : tRpg(locale, 'rpg.v2.upgradeFailed', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })
             : `❌ ${res.error}`,
           flags: MessageFlags.Ephemeral,
         }).catch(() => {});
@@ -157,7 +159,11 @@ export async function handleRpgV2Interaction(
         : buyMarketListing(guild.id, interaction.user.id, listingId, settings);
       await interaction.update(buildMarketView(guild, interaction.user.id, settings)).catch(() => {});
       await interaction.followUp({
-        content: res.ok ? (act === 'cancel' ? '✅ Listing cancelled.' : `✅ Bought for ${'price' in res ? res.price : ''} ${emoji}!`) : `❌ ${res.error}`,
+        content: res.ok
+          ? act === 'cancel'
+            ? tRpg(locale, 'rpg.v2.listingCancelled')
+            : tRpg(locale, 'rpg.v2.listingBought', { price: String('price' in res ? res.price ?? '' : ''), emoji })
+          : `❌ ${res.error}`,
         flags: MessageFlags.Ephemeral,
       }).catch(() => {});
       return true;
@@ -173,7 +179,7 @@ export async function handleRpgV2Interaction(
       const res = selectRpgClass(guild.id, interaction.user.id, interaction.values[0] as RpgClassKey, settings);
       await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
       await interaction.followUp({
-        content: res.ok ? `✅ Class updated!${res.cost ? ` (-${res.cost} ${emoji})` : ''}` : `❌ ${res.error}`,
+        content: res.ok ? tRpg(locale, 'rpg.v2.classUpdated', { costPart: res.cost ? ` (-${res.cost} ${emoji})` : '' }) : `❌ ${res.error}`,
         flags: MessageFlags.Ephemeral,
       }).catch(() => {});
       return true;
@@ -182,7 +188,7 @@ export async function handleRpgV2Interaction(
       const res = adoptOrUpgradePet(guild.id, interaction.user.id, interaction.values[0] as RpgPetKey, settings);
       await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
       await interaction.followUp({
-        content: res.ok ? `🐾 Pet ready (Lv.${res.level})!` : `❌ ${res.error}`,
+        content: res.ok ? tRpg(locale, 'rpg.v2.petReady', { level: res.level ?? 1 }) : `❌ ${res.error}`,
         flags: MessageFlags.Ephemeral,
       }).catch(() => {});
       return true;
@@ -195,7 +201,7 @@ export async function handleRpgV2Interaction(
       const price = Number.parseInt(interaction.fields.getTextInputValue('price').trim(), 10);
       const res = createMarketListing(guild.id, interaction.user.id, itemId, price, settings);
       await interaction.reply({
-        content: res.ok ? `✅ Listing #${res.listingId} created!` : `❌ ${res.error}`,
+        content: res.ok ? tRpg(locale, 'rpg.v2.listingCreated', { id: res.listingId ?? '' }) : `❌ ${res.error}`,
         flags: MessageFlags.Ephemeral,
       });
       return true;
@@ -204,7 +210,7 @@ export async function handleRpgV2Interaction(
       const name = interaction.fields.getTextInputValue('name');
       const res = createClan(guild.id, interaction.user.id, name, settings);
       await interaction.reply({
-        content: res.ok ? `🏰 Clan **${name.trim()}** founded!` : `❌ ${res.error}`,
+        content: res.ok ? tRpg(locale, 'rpg.v2.clanFounded', { name: name.trim() }) : `❌ ${res.error}`,
         flags: MessageFlags.Ephemeral,
       });
       return true;
@@ -213,7 +219,7 @@ export async function handleRpgV2Interaction(
       const amount = Number.parseInt(interaction.fields.getTextInputValue('amount').trim(), 10);
       const res = donateToClan(guild.id, interaction.user.id, amount);
       await interaction.reply({
-        content: res.ok ? `💰 Donated! Treasury: **${res.treasury?.toLocaleString()}** ${emoji}` : `❌ ${res.error}`,
+        content: res.ok ? tRpg(locale, 'rpg.v2.clanDonated', { treasury: res.treasury?.toLocaleString() ?? '0', emoji }) : `❌ ${res.error}`,
         flags: MessageFlags.Ephemeral,
       });
       return true;
