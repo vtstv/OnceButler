@@ -7,16 +7,41 @@ import type { Client } from 'discord.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
-import { getActiveBoss, spawnRaidBoss } from '../../rpg/rpgBossService.js';
+import { getActiveBoss, getBossById, spawnRaidBoss, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { deleteClanAdmin, getGuildClans } from '../../rpg/rpgClansRepo.js';
 import { cancelMarketListing, getActiveMarketListings } from '../../rpg/rpgMarketRepo.js';
-import { getSeasonArchive, startNewSeason } from '../../rpg/rpgSeasonsRepo.js';
+import {
+  awardSeasonPrizeRoles,
+  getSeasonArchive,
+  previewNewSeason,
+  startNewSeason,
+} from '../../rpg/rpgSeasonsRepo.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import { parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
 import { nullableSnowflakeSchema } from '../utils/validators.js';
 
 const spawnBossSchema = z.object({ channelId: nullableSnowflakeSchema.optional() }).strict();
-const startSeasonSchema = z.object({ confirm: z.literal(true), keepItems: z.boolean().default(true) }).strict();
+
+const seasonOptionsSchema = {
+  keepItems: z.boolean().default(true),
+  resetWallets: z.boolean().optional(),
+  resetTransactions: z.boolean().optional(),
+  resetQuests: z.boolean().optional(),
+  resetDrops: z.boolean().optional(),
+  cancelPendingDuels: z.boolean().optional(),
+  closeActiveBoss: z.boolean().optional(),
+  settleMarketListings: z.boolean().optional(),
+};
+
+const previewSeasonSchema = z.object(seasonOptionsSchema).strict();
+
+const startSeasonSchema = z
+  .object({
+    confirm: z.literal(true),
+    expectedSeasonNumber: z.number().int().positive().optional(),
+    ...seasonOptionsSchema,
+  })
+  .strict();
 
 export function registerGuildRpgV2Routes(
   app: FastifyInstance,
@@ -40,6 +65,16 @@ export function registerGuildRpgV2Routes(
     const res = await spawnRaidBoss(client, guildId, parsed.data.channelId ?? undefined);
     if (!res.ok) return sendError(reply, 400, 'SPAWN_FAILED', res.error ?? 'Failed to spawn boss');
     return sendOk(reply, res, 201);
+  });
+
+  app.post('/api/v1/guilds/:guildId/economy/boss/:bossId/sync', { preHandler: accessGuard }, async (req, reply) => {
+    const { guildId, bossId: rawId } = req.params as { guildId: string; bossId: string };
+    const bossId = parseIntIdOrReply(rawId, reply, 'boss ID');
+    if (bossId === null) return reply;
+    const boss = getBossById(bossId, guildId);
+    if (!boss) return sendError(reply, 404, 'NOT_FOUND', 'Boss not found in this guild');
+    const syncRes = await syncBossDiscordMessage(client, bossId);
+    return sendOk(reply, { bossId, ...syncRes });
   });
 
   // ==================== MARKET MODERATION ====================
@@ -78,13 +113,51 @@ export function registerGuildRpgV2Routes(
     return sendOk(reply, { seasons: getSeasonArchive(guildId) });
   });
 
+  app.post('/api/v1/guilds/:guildId/economy/seasons/preview', { preHandler: accessGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const parsed = previewSeasonSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid season preview payload', parsed.error.flatten());
+    }
+    return sendOk(reply, previewNewSeason(guildId, parsed.data));
+  });
+
   app.post('/api/v1/guilds/:guildId/economy/seasons/start', { preHandler: accessGuard }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const parsed = startSeasonSchema.safeParse(req.body);
     if (!parsed.success) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Confirmation { confirm: true } required');
     }
-    const res = await startNewSeason(client, guildId, parsed.data.keepItems);
+    const res = await startNewSeason(client, guildId, {
+      keepItems: parsed.data.keepItems,
+      resetWallets: parsed.data.resetWallets,
+      resetTransactions: parsed.data.resetTransactions,
+      resetQuests: parsed.data.resetQuests,
+      resetDrops: parsed.data.resetDrops,
+      cancelPendingDuels: parsed.data.cancelPendingDuels,
+      closeActiveBoss: parsed.data.closeActiveBoss,
+      settleMarketListings: parsed.data.settleMarketListings,
+      expectedSeasonNumber: parsed.data.expectedSeasonNumber,
+      actorId: req.obUserId ?? null,
+    });
+    if (!res.ok) {
+      return sendError(reply, 409, res.code ?? 'SEASON_CONFLICT', res.error ?? 'Season transition rejected');
+    }
     return sendOk(reply, res, 201);
   });
+
+  app.post(
+    '/api/v1/guilds/:guildId/economy/seasons/:seasonNumber/retry-prizes',
+    { preHandler: accessGuard },
+    async (req, reply) => {
+      const { guildId, seasonNumber: rawNum } = req.params as { guildId: string; seasonNumber: string };
+      const seasonNumber = parseIntIdOrReply(rawNum, reply, 'season number');
+      if (seasonNumber === null) return reply;
+      const res = await awardSeasonPrizeRoles(client, guildId, seasonNumber);
+      if (res.prizeResults.length === 0 && !res.ok) {
+        return sendError(reply, 404, 'NOT_FOUND', 'Archived season not found');
+      }
+      return sendOk(reply, { seasonNumber, ...res });
+    }
+  );
 }
