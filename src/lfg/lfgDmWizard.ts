@@ -1,14 +1,12 @@
 // Copyright (c) 2026 Murr (https://github.com/vtstv)
-// OnceButler Discord Bot - Simplified Raid Creation Wizard via DM
+// OnceButler Discord Bot - Simplified Raid Creation & Editing Wizard via DM
 // Licensed under MIT License
 
 import {
   ActionRowBuilder,
   ButtonBuilder,
-  ButtonStyle,
   EmbedBuilder,
   MessageFlags,
-  PermissionFlagsBits,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   type ButtonInteraction,
@@ -20,41 +18,31 @@ import {
 } from 'discord.js';
 import { env } from '../config/env.js';
 import {
+  getLfgEventById,
   getLfgTemplateById,
-  listGuildLfgTemplates,
-  type LfgRolesConfig,
+  updateLfgEvent,
+  type LfgEventRecord,
 } from '../database/repositories/lfgRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
 import { t, type Locale } from '../utils/i18n.js';
-import { normalizeLfgTimezone, parseLfgDateTime, resolveQuickDayTimestamp } from './lfgDateParser.js';
-import { publishLfgEvent, resolveLfgLang } from './lfgService.js';
+import { parseLfgDateTime, resolveQuickDayTimestamp } from './lfgDateParser.js';
+import { publishLfgEvent, refreshLfgMessage, resolveLfgLang } from './lfgService.js';
+import {
+  buildConfirmPayload,
+  buildDateStepPayload,
+  buildEditPickPayload,
+  buildTemplateStepPayload,
+  cancelBtn,
+  canUserCreateLfg,
+  canUserEditLfgEvent,
+  listEditableGuildLfgEvents,
+  parseSlotsOrRolesInput,
+  resolveFallbackLocale,
+  type WizardSession,
+} from './lfgDmWizardViews.js';
 
-type WizardStep =
-  | 'select_guild'
-  | 'select_template'
-  | 'enter_date'
-  | 'enter_title'
-  | 'enter_description'
-  | 'enter_slots'
-  | 'confirm';
-
-interface WizardSession {
-  userId: string;
-  guildId: string | null;
-  lang: Locale;
-  step: WizardStep;
-  templateId: number | null;
-  channelId: string | null;
-  title: string;
-  game: string | null;
-  description: string | null;
-  activityType: string;
-  maxSlots: number;
-  rolesConfig: LfgRolesConfig | null;
-  defaultTime: string | null;
-  startsAt: number | null;
-  updatedAt: number;
-}
+export { canUserCreateLfg, canUserEditLfgEvent };
 
 const SESSION_TTL_MS = 15 * 60 * 1000;
 const MAX_SESSIONS = 200;
@@ -74,153 +62,6 @@ function pruneSessions(now = Date.now()): void {
   }
 }
 
-export function canUserCreateLfg(guild: Guild, member: GuildMember): boolean {
-  const settings = getGuildSettings(guild.id);
-  if (!settings.enableLfg) return false;
-  if (settings.lfgAllowMemberCreate) return true;
-  if (member.id === env.adminId || env.botAdminIds.includes(member.id)) return true;
-  if (member.id === guild.ownerId) return true;
-  if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
-  const managerRoles = settings.managerRoles ?? [];
-  return managerRoles.some((rid) => member.roles.cache.has(rid));
-}
-
-function resolveFallbackLocale(rawLocale?: string | null): Locale {
-  if (rawLocale?.startsWith('ru')) return 'ru';
-  if (rawLocale?.startsWith('de')) return 'de';
-  return 'en';
-}
-
-function cancelBtn(lang: Locale) {
-  return new ButtonBuilder()
-    .setCustomId('lfg_wiz_cancel')
-    .setLabel(t(lang, 'lfg.wiz.cancel'))
-    .setStyle(ButtonStyle.Secondary);
-}
-
-function buildTemplateStepPayload(s: WizardSession) {
-  const templates = listGuildLfgTemplates(s.guildId!);
-  const lang = s.lang;
-
-  const embed = new EmbedBuilder()
-    .setColor(0x6366f1)
-    .setTitle(t(lang, 'lfg.wiz.step1Title'))
-    .setDescription(t(lang, templates.length > 0 ? 'lfg.wiz.step1Desc' : 'lfg.wiz.step1Empty'));
-
-  const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
-  if (templates.length > 0) {
-    const select = new StringSelectMenuBuilder()
-      .setCustomId('lfg_wiz_tpl')
-      .setPlaceholder(t(lang, 'lfg.wiz.tplPlaceholder'))
-      .addOptions(
-        templates.slice(0, 25).map((tpl) => {
-          const slotsMeta = t(lang, 'lfg.wiz.tplSlotsMeta', { slots: String(tpl.maxSlots) });
-          const desc = [tpl.game, slotsMeta, tpl.defaultTime].filter(Boolean).join(' • ');
-          return new StringSelectMenuOptionBuilder()
-            .setLabel(tpl.name.slice(0, 80))
-            .setValue(String(tpl.id))
-            .setDescription((desc || tpl.title).slice(0, 90));
-        })
-      );
-    rows.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));
-  }
-
-  rows.push(
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId('lfg_wiz_scratch')
-        .setEmoji('✨')
-        .setLabel(t(lang, 'lfg.wiz.btnScratch'))
-        .setStyle(ButtonStyle.Primary),
-      cancelBtn(lang)
-    )
-  );
-  return { embeds: [embed], components: rows };
-}
-
-function buildDateStepPayload(s: WizardSession) {
-  const tz = normalizeLfgTimezone(getGuildSettings(s.guildId!).lfgTimezone);
-  const lang = s.lang;
-
-  const embed = new EmbedBuilder()
-    .setColor(0xf59e0b)
-    .setTitle(t(lang, 'lfg.wiz.dateTitle'))
-    .setDescription(t(lang, 'lfg.wiz.dateDesc', { tz }));
-
-  const row = new ActionRowBuilder<ButtonBuilder>();
-  if (s.defaultTime) {
-    row.addComponents(
-      new ButtonBuilder()
-        .setCustomId('lfg_wiz_quick_0')
-        .setLabel(t(lang, 'lfg.wiz.quickToday', { time: s.defaultTime }))
-        .setStyle(ButtonStyle.Success),
-      new ButtonBuilder()
-        .setCustomId('lfg_wiz_quick_1')
-        .setLabel(t(lang, 'lfg.wiz.quickTomorrow', { time: s.defaultTime }))
-        .setStyle(ButtonStyle.Primary)
-    );
-  }
-  row.addComponents(
-    new ButtonBuilder()
-      .setCustomId('lfg_wiz_skip_date')
-      .setLabel(t(lang, 'lfg.wiz.btnSkipDate'))
-      .setStyle(ButtonStyle.Secondary),
-    cancelBtn(lang)
-  );
-  return { embeds: [embed], components: [row] };
-}
-
-function buildConfirmPayload(s: WizardSession) {
-  const settings = getGuildSettings(s.guildId!);
-  const lang = s.lang;
-  const targetCh = s.channelId || settings.lfgChannelId;
-  const whenLine = s.startsAt
-    ? `<t:${Math.floor(s.startsAt / 1000)}:F> (<t:${Math.floor(s.startsAt / 1000)}:R>)`
-    : t(lang, 'lfg.wiz.noDate');
-  const slotsLine = s.rolesConfig
-    ? `🛡️ ${s.rolesConfig.tank ?? 0} / 💚 ${s.rolesConfig.healer ?? 0} / ⚔️ ${s.rolesConfig.dps ?? 0}${s.rolesConfig.flex ? ` / 🔄 ${s.rolesConfig.flex}` : ''} (${s.maxSlots})`
-    : `${s.maxSlots}`;
-
-  const embed = new EmbedBuilder()
-    .setColor(0x10b981)
-    .setTitle(t(lang, 'lfg.wiz.confirmTitle'))
-    .addFields(
-      { name: t(lang, 'lfg.wiz.fieldTitle'), value: s.title || '—', inline: true },
-      { name: t(lang, 'lfg.wiz.fieldGame'), value: s.game || '—', inline: true },
-      { name: t(lang, 'lfg.wiz.fieldChannel'), value: targetCh ? `<#${targetCh}>` : '—', inline: true },
-      { name: t(lang, 'lfg.wiz.fieldStart'), value: whenLine, inline: false },
-      { name: t(lang, 'lfg.wiz.fieldSlots'), value: slotsLine, inline: true }
-    );
-  if (s.description) {
-    embed.addFields({ name: t(lang, 'lfg.wiz.fieldDesc'), value: s.description.slice(0, 500) });
-  }
-
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId('lfg_wiz_publish')
-      .setEmoji('🚀')
-      .setLabel(t(lang, 'lfg.wiz.btnPublish'))
-      .setStyle(ButtonStyle.Success),
-    new ButtonBuilder()
-      .setCustomId('lfg_wiz_edit_date')
-      .setEmoji('🕒')
-      .setLabel(t(lang, 'lfg.wiz.btnEditDate'))
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('lfg_wiz_edit_title')
-      .setEmoji('✏️')
-      .setLabel(t(lang, 'lfg.wiz.btnEditTitle'))
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('lfg_wiz_edit_desc')
-      .setEmoji('📄')
-      .setLabel(t(lang, 'lfg.wiz.btnEditDesc'))
-      .setStyle(ButtonStyle.Secondary),
-    cancelBtn(lang)
-  );
-  return { embeds: [embed], components: [row] };
-}
-
 function createBaseSession(userId: string, guild: Guild): WizardSession {
   const settings = getGuildSettings(guild.id);
   const lang = resolveLfgLang(settings, guild.preferredLocale);
@@ -228,6 +69,8 @@ function createBaseSession(userId: string, guild: Guild): WizardSession {
     userId,
     guildId: guild.id,
     lang,
+    mode: 'create',
+    editingEventId: null,
     step: 'select_template',
     templateId: null,
     channelId: settings.lfgChannelId,
@@ -237,10 +80,47 @@ function createBaseSession(userId: string, guild: Guild): WizardSession {
     activityType: 'raid',
     maxSlots: settings.lfgDefaultMaxSlots ?? 4,
     rolesConfig: null,
+    imageUrl: null,
     defaultTime: null,
     startsAt: null,
     updatedAt: Date.now(),
   };
+}
+
+function createEditSession(userId: string, guild: Guild, event: LfgEventRecord): WizardSession {
+  const settings = getGuildSettings(guild.id);
+  const lang = resolveLfgLang(settings, guild.preferredLocale, [event.title, event.description]);
+  return {
+    userId,
+    guildId: guild.id,
+    lang,
+    mode: 'edit',
+    editingEventId: event.id,
+    step: 'confirm',
+    templateId: null,
+    channelId: event.channelId,
+    title: event.title,
+    game: event.game,
+    description: event.description,
+    activityType: event.activityType,
+    maxSlots: event.maxSlots,
+    rolesConfig: event.rolesConfig ? { ...event.rolesConfig } : null,
+    imageUrl: event.imageUrl,
+    defaultTime: null,
+    startsAt: event.startsAt,
+    updatedAt: Date.now(),
+  };
+}
+
+async function resolveStep1Payload(guild: Guild, member: GuildMember, session: WizardSession) {
+  const canCreate = canUserCreateLfg(guild, member);
+  const editable = listEditableGuildLfgEvents(guild, member);
+  if (!canCreate && editable.length > 0) {
+    session.step = 'select_event';
+    return buildEditPickPayload(session, editable, false);
+  }
+  session.step = 'select_template';
+  return buildTemplateStepPayload(session, editable.length);
 }
 
 export async function startLfgWizardFromButton(interaction: ButtonInteraction): Promise<void> {
@@ -256,21 +136,62 @@ export async function startLfgWizardFromButton(interaction: ButtonInteraction): 
   const settings = getGuildSettings(guild.id);
   const lang = resolveLfgLang(settings, guild.preferredLocale);
   const member = await guild.members.fetch(interaction.user.id).catch(() => null);
-  if (!member || !canUserCreateLfg(guild, member)) {
+  if (!member) {
+    await interaction.reply({ content: t(lang, 'lfg.cmd.noPermission'), flags: MessageFlags.Ephemeral });
+    return;
+  }
+  const canCreate = canUserCreateLfg(guild, member);
+  const editable = listEditableGuildLfgEvents(guild, member);
+  if (!canCreate && editable.length === 0) {
     await interaction.reply({ content: t(lang, 'lfg.cmd.noPermission'), flags: MessageFlags.Ephemeral });
     return;
   }
 
   pruneSessions();
   const session = createBaseSession(interaction.user.id, guild);
+  const payload = await resolveStep1Payload(guild, member, session);
   sessions.set(interaction.user.id, session);
 
   try {
-    await interaction.user.send(buildTemplateStepPayload(session));
+    await interaction.user.send(payload);
     await interaction.reply({ content: t(lang, 'lfg.wiz.dmSent'), flags: MessageFlags.Ephemeral });
   } catch {
     sessions.delete(interaction.user.id);
     await interaction.reply({ content: t(lang, 'lfg.wiz.dmBlocked'), flags: MessageFlags.Ephemeral });
+  }
+}
+
+export async function startLfgEditWizardFromButton(
+  interaction: ButtonInteraction,
+  eventId: number
+): Promise<void> {
+  if (!interaction.guild) return;
+  const guild = interaction.guild;
+  const settings = getGuildSettings(guild.id);
+  const lang = resolveLfgLang(settings, guild.preferredLocale);
+
+  const event = getLfgEventById(eventId);
+  if (!event || event.guildId !== guild.id || event.status === 'closed' || event.status === 'cancelled') {
+    await interaction.reply({ content: t(lang, 'lfg.wiz.editClosedOrMissing'), flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  const member = await guild.members.fetch(interaction.user.id).catch(() => null);
+  if (!member || !canUserEditLfgEvent(guild, member, event)) {
+    await interaction.reply({ content: t(lang, 'lfg.cmd.onlyCreatorOrAdminEdit'), flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  pruneSessions();
+  const session = createEditSession(interaction.user.id, guild, event);
+  sessions.set(interaction.user.id, session);
+
+  try {
+    await interaction.user.send(buildConfirmPayload(session));
+    await interaction.reply({ content: t(session.lang, 'lfg.wiz.dmSent'), flags: MessageFlags.Ephemeral });
+  } catch {
+    sessions.delete(interaction.user.id);
+    await interaction.reply({ content: t(session.lang, 'lfg.wiz.dmBlocked'), flags: MessageFlags.Ephemeral });
   }
 }
 
@@ -286,28 +207,35 @@ export async function handleLfgWizardDM(client: Client, message: Message): Promi
   const existing = sessions.get(message.author.id);
 
   if (DM_TRIGGER_RE.test(text)) {
-    const eligible: Guild[] = [];
+    const eligible: Array<{ guild: Guild; member: GuildMember }> = [];
     for (const guild of client.guilds.cache.values()) {
       const m = await guild.members.fetch(message.author.id).catch(() => null);
-      if (m && canUserCreateLfg(guild, m)) eligible.push(guild);
+      if (!m) continue;
+      if (canUserCreateLfg(guild, m) || listEditableGuildLfgEvents(guild, m).length > 0) {
+        eligible.push({ guild, member: m });
+      }
     }
     if (eligible.length === 0) {
-      const fallbackLang = /[а-яё]/i.test(text) ? 'ru' : 'en';
+      const fallbackLang: Locale = /[а-яё]/i.test(text) ? 'ru' : 'en';
       await message.reply(t(fallbackLang, 'lfg.wiz.noEligibleServers'));
       return true;
     }
     if (eligible.length === 1) {
-      const session = createBaseSession(message.author.id, eligible[0]);
+      const { guild, member } = eligible[0];
+      const session = createBaseSession(message.author.id, guild);
+      const payload = await resolveStep1Payload(guild, member, session);
       sessions.set(message.author.id, session);
-      await message.reply(buildTemplateStepPayload(session));
+      await message.reply(payload);
       return true;
     }
 
-    const firstLang = resolveLfgLang(getGuildSettings(eligible[0].id), eligible[0].preferredLocale);
+    const firstLang = resolveLfgLang(getGuildSettings(eligible[0].guild.id), eligible[0].guild.preferredLocale);
     const session: WizardSession = {
       userId: message.author.id,
       guildId: null,
       lang: firstLang,
+      mode: 'create',
+      editingEventId: null,
       step: 'select_guild',
       templateId: null,
       channelId: null,
@@ -317,6 +245,7 @@ export async function handleLfgWizardDM(client: Client, message: Message): Promi
       activityType: 'raid',
       maxSlots: 4,
       rolesConfig: null,
+      imageUrl: null,
       defaultTime: null,
       startsAt: null,
       updatedAt: Date.now(),
@@ -326,7 +255,7 @@ export async function handleLfgWizardDM(client: Client, message: Message): Promi
     const select = new StringSelectMenuBuilder()
       .setCustomId('lfg_wiz_guild')
       .setPlaceholder(t(firstLang, 'lfg.wiz.guildPlaceholder'))
-      .addOptions(eligible.slice(0, 25).map((g) => new StringSelectMenuOptionBuilder().setLabel(g.name.slice(0, 80)).setValue(g.id)));
+      .addOptions(eligible.slice(0, 25).map(({ guild: g }) => new StringSelectMenuOptionBuilder().setLabel(g.name.slice(0, 80)).setValue(g.id)));
     const embed = new EmbedBuilder()
       .setColor(0x6366f1)
       .setTitle(t(firstLang, 'lfg.wiz.guildTitle'))
@@ -365,24 +294,45 @@ export async function handleLfgWizardDM(client: Client, message: Message): Promi
 
   if (existing.step === 'enter_title') {
     existing.title = text.slice(0, 100);
-    if (existing.templateId) {
+    if (existing.mode === 'edit' || existing.templateId) {
       existing.step = 'confirm';
       await message.reply(buildConfirmPayload(existing));
     } else {
       existing.step = 'enter_slots';
-      await message.reply(t(lang, 'lfg.wiz.enterSlots'));
+      await message.reply(t(lang, 'lfg.wiz.enterSlotsOrRoles'));
     }
     return true;
   }
 
+  if (existing.step === 'enter_game') {
+    existing.game = text === '-' ? null : text.slice(0, 80);
+    existing.step = 'confirm';
+    await message.reply(buildConfirmPayload(existing));
+    return true;
+  }
+
+  if (existing.step === 'enter_image') {
+    if (text === '-') {
+      existing.imageUrl = null;
+    } else if (!isSafeExternalHttpUrl(text) || text.length > 512) {
+      await message.reply(t(lang, 'lfg.wiz.invalidImageUrl'));
+      return true;
+    } else {
+      existing.imageUrl = text;
+    }
+    existing.step = 'confirm';
+    await message.reply(buildConfirmPayload(existing));
+    return true;
+  }
+
   if (existing.step === 'enter_slots') {
-    const n = Number.parseInt(text, 10);
-    if (!Number.isFinite(n) || n < 2 || n > 50) {
-      await message.reply(t(lang, 'lfg.wiz.invalidSlots'));
+    const parsed = parseSlotsOrRolesInput(text);
+    if (!parsed) {
+      await message.reply(t(lang, 'lfg.wiz.invalidSlotsOrRoles'));
       return true;
     }
-    existing.maxSlots = n;
-    existing.rolesConfig = null;
+    existing.maxSlots = parsed.maxSlots;
+    existing.rolesConfig = parsed.rolesConfig;
     existing.step = 'confirm';
     await message.reply(buildConfirmPayload(existing));
     return true;
@@ -409,12 +359,9 @@ export async function handleLfgWizardComponent(
 
   if (id === 'lfg_wiz_cancel') {
     const lang = s?.lang ?? fallbackLang;
+    const key = s?.mode === 'edit' ? 'lfg.wiz.editCancelled' : 'lfg.wiz.cancelled';
     sessions.delete(interaction.user.id);
-    await interaction.update({
-      content: t(lang, 'lfg.wiz.cancelled'),
-      embeds: [],
-      components: [],
-    }).catch(() => {});
+    await interaction.update({ content: t(lang, key), embeds: [], components: [] }).catch(() => {});
     return true;
   }
 
@@ -430,9 +377,50 @@ export async function handleLfgWizardComponent(
       await interaction.reply({ content: t(s.lang, 'lfg.wiz.serverNotFound') });
       return true;
     }
+    const member = await guild.members.fetch(interaction.user.id).catch(() => null);
+    if (!member) {
+      await interaction.reply({ content: t(s.lang, 'lfg.cmd.noPermission') });
+      return true;
+    }
     const next = createBaseSession(interaction.user.id, guild);
+    const payload = await resolveStep1Payload(guild, member, next);
     sessions.set(interaction.user.id, next);
-    await interaction.update(buildTemplateStepPayload(next));
+    await interaction.update(payload);
+    return true;
+  }
+
+  if (id === 'lfg_wiz_edit_existing' || id === 'lfg_wiz_back_start') {
+    const guild = interaction.client.guilds.cache.get(s.guildId!);
+    const member = guild ? await guild.members.fetch(interaction.user.id).catch(() => null) : null;
+    if (!guild || !member) {
+      await interaction.update({ content: t(s.lang, 'lfg.wiz.serverNotFound'), embeds: [], components: [] });
+      sessions.delete(interaction.user.id);
+      return true;
+    }
+    if (id === 'lfg_wiz_edit_existing') {
+      const editable = listEditableGuildLfgEvents(guild, member);
+      s.step = 'select_event';
+      await interaction.update(buildEditPickPayload(s, editable, canUserCreateLfg(guild, member)));
+      return true;
+    }
+    const payload = await resolveStep1Payload(guild, member, s);
+    await interaction.update(payload);
+    return true;
+  }
+
+  if (interaction.isStringSelectMenu() && id === 'lfg_wiz_pick_event') {
+    const eventId = Number.parseInt(interaction.values[0], 10);
+    const guild = interaction.client.guilds.cache.get(s.guildId!);
+    const member = guild ? await guild.members.fetch(interaction.user.id).catch(() => null) : null;
+    const event = getLfgEventById(eventId);
+    if (!guild || !member || !event || !canUserEditLfgEvent(guild, member, event)) {
+      await interaction.update({ content: t(s.lang, 'lfg.wiz.editClosedOrMissing'), embeds: [], components: [] });
+      sessions.delete(interaction.user.id);
+      return true;
+    }
+    const editSession = createEditSession(interaction.user.id, guild, event);
+    sessions.set(interaction.user.id, editSession);
+    await interaction.update(buildConfirmPayload(editSession));
     return true;
   }
 
@@ -451,6 +439,7 @@ export async function handleLfgWizardComponent(
     s.channelId = tpl.channelId || getGuildSettings(s.guildId!).lfgChannelId;
     s.maxSlots = tpl.maxSlots;
     s.rolesConfig = tpl.rolesConfig;
+    s.imageUrl = tpl.imageUrl;
     s.defaultTime = tpl.defaultTime;
     s.step = 'enter_date';
     await interaction.update(buildDateStepPayload(s));
@@ -458,8 +447,11 @@ export async function handleLfgWizardComponent(
   }
 
   if (id === 'lfg_wiz_scratch') {
+    s.mode = 'create';
+    s.editingEventId = null;
     s.templateId = null;
     s.title = '';
+    s.imageUrl = null;
     s.defaultTime = null;
     s.step = 'enter_date';
     await interaction.update(buildDateStepPayload(s));
@@ -496,13 +488,26 @@ export async function handleLfgWizardComponent(
     await interaction.update(buildDateStepPayload(s));
     return true;
   }
-
   if (id === 'lfg_wiz_edit_title') {
     s.step = 'enter_title';
     await interaction.update({ content: t(s.lang, 'lfg.wiz.enterTitle'), embeds: [], components: [] });
     return true;
   }
-
+  if (id === 'lfg_wiz_edit_game') {
+    s.step = 'enter_game';
+    await interaction.update({ content: t(s.lang, 'lfg.wiz.enterGame'), embeds: [], components: [] });
+    return true;
+  }
+  if (id === 'lfg_wiz_edit_image') {
+    s.step = 'enter_image';
+    await interaction.update({ content: t(s.lang, 'lfg.wiz.enterImage'), embeds: [], components: [] });
+    return true;
+  }
+  if (id === 'lfg_wiz_edit_slots') {
+    s.step = 'enter_slots';
+    await interaction.update({ content: t(s.lang, 'lfg.wiz.enterSlotsOrRoles'), embeds: [], components: [] });
+    return true;
+  }
   if (id === 'lfg_wiz_edit_desc') {
     s.step = 'enter_description';
     await interaction.update({ content: t(s.lang, 'lfg.wiz.enterDesc'), embeds: [], components: [] });
@@ -516,6 +521,43 @@ export async function handleLfgWizardComponent(
       sessions.delete(interaction.user.id);
       return true;
     }
+
+    if (s.mode === 'edit' && s.editingEventId !== null) {
+      const event = getLfgEventById(s.editingEventId);
+      const member = await guild.members.fetch(interaction.user.id).catch(() => null);
+      if (!event || !member || !canUserEditLfgEvent(guild, member, event)) {
+        sessions.delete(interaction.user.id);
+        await interaction.update({ content: t(s.lang, 'lfg.wiz.editClosedOrMissing'), embeds: [], components: [] });
+        return true;
+      }
+      const updated = updateLfgEvent(event.id, {
+        title: s.title,
+        game: s.game,
+        description: s.description,
+        activityType: s.activityType,
+        maxSlots: s.maxSlots,
+        startsAt: s.startsAt,
+        rolesConfig: s.rolesConfig,
+        imageUrl: s.imageUrl,
+      });
+      sessions.delete(interaction.user.id);
+      if (!updated) {
+        await interaction.update({ content: t(s.lang, 'lfg.wiz.editClosedOrMissing'), embeds: [], components: [] });
+        return true;
+      }
+      await refreshLfgMessage(guild, updated.id);
+      await interaction.update({
+        content: t(s.lang, 'lfg.wiz.updated', {
+          id: String(updated.id),
+          title: updated.title,
+          channelId: updated.channelId,
+        }),
+        embeds: [],
+        components: [],
+      });
+      return true;
+    }
+
     const res = await publishLfgEvent(guild, {
       channelId: s.channelId,
       creatorId: interaction.user.id,
@@ -526,6 +568,7 @@ export async function handleLfgWizardComponent(
       maxSlots: s.maxSlots,
       startsAt: s.startsAt,
       rolesConfig: s.rolesConfig,
+      imageUrl: s.imageUrl,
     });
     sessions.delete(interaction.user.id);
     await interaction.update({

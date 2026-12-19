@@ -27,6 +27,7 @@ export interface LfgEventRecord {
   maxSlots: number;
   startsAt: number | null;
   rolesConfig: LfgRolesConfig | null;
+  imageUrl: string | null;
   status: LfgStatus;
   reminderSent: boolean;
   createdAt: number;
@@ -63,6 +64,7 @@ function mapEvent(row: any): LfgEventRecord {
     maxSlots: row.max_slots,
     startsAt: row.starts_at ?? null,
     rolesConfig,
+    imageUrl: row.image_url ?? null,
     status: row.status as LfgStatus,
     reminderSent: row.reminder_sent === 1,
     createdAt: row.created_at,
@@ -91,11 +93,12 @@ export function createLfgEvent(input: {
   maxSlots: number;
   startsAt?: number | null;
   rolesConfig?: LfgRolesConfig | null;
+  imageUrl?: string | null;
 }): LfgEventRecord {
   const db = getDb();
   const result = db.prepare(`
-    INSERT INTO lfg_events (guild_id, channel_id, creator_id, title, game, description, activity_type, max_slots, starts_at, roles_config, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+    INSERT INTO lfg_events (guild_id, channel_id, creator_id, title, game, description, activity_type, max_slots, starts_at, roles_config, image_url, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
   `).run(
     input.guildId,
     input.channelId,
@@ -107,6 +110,7 @@ export function createLfgEvent(input: {
     input.maxSlots,
     input.startsAt ?? null,
     input.rolesConfig ? JSON.stringify(input.rolesConfig) : null,
+    input.imageUrl?.trim() || null,
     Date.now()
   );
   return getLfgEventById(Number(result.lastInsertRowid))!;
@@ -160,6 +164,62 @@ export function updateLfgEventStatus(eventId: number, status: LfgStatus): LfgEve
   return getLfgEventById(eventId);
 }
 
+export function updateLfgEvent(
+  eventId: number,
+  updates: {
+    title?: string;
+    game?: string | null;
+    description?: string | null;
+    activityType?: string;
+    maxSlots?: number;
+    startsAt?: number | null;
+    rolesConfig?: LfgRolesConfig | null;
+    imageUrl?: string | null;
+  }
+): LfgEventRecord | null {
+  const cur = getLfgEventById(eventId);
+  if (!cur) return null;
+
+  const nextTitle = (updates.title !== undefined ? updates.title : cur.title).trim().slice(0, 100) || cur.title;
+  const nextGame = updates.game !== undefined ? (updates.game?.trim().slice(0, 80) || null) : cur.game;
+  const nextDesc = updates.description !== undefined ? (updates.description?.trim().slice(0, 400) || null) : cur.description;
+  const nextActivity = updates.activityType ?? cur.activityType;
+  const nextMaxSlots = Math.max(2, Math.min(50, updates.maxSlots ?? cur.maxSlots));
+  const nextStartsAt = updates.startsAt !== undefined ? updates.startsAt : cur.startsAt;
+  const nextRolesConfig = updates.rolesConfig !== undefined ? updates.rolesConfig : cur.rolesConfig;
+  const nextImageUrl = updates.imageUrl !== undefined ? (updates.imageUrl?.trim() || null) : cur.imageUrl;
+
+  const startsAtChanged = nextStartsAt !== cur.startsAt;
+  const nextReminderSent = startsAtChanged ? 0 : (cur.reminderSent ? 1 : 0);
+
+  let nextStatus = cur.status;
+  if (cur.status === 'open' || cur.status === 'full') {
+    const joinedCount = getLfgSignups(eventId).filter(s => s.status === 'joined').length;
+    nextStatus = joinedCount >= nextMaxSlots ? 'full' : 'open';
+  }
+
+  getDb().prepare(`
+    UPDATE lfg_events
+    SET title = ?, game = ?, description = ?, activity_type = ?,
+        max_slots = ?, starts_at = ?, roles_config = ?, image_url = ?, status = ?, reminder_sent = ?
+    WHERE id = ?
+  `).run(
+    nextTitle,
+    nextGame,
+    nextDesc,
+    nextActivity,
+    nextMaxSlots,
+    nextStartsAt,
+    nextRolesConfig ? JSON.stringify(nextRolesConfig) : null,
+    nextImageUrl,
+    nextStatus,
+    nextReminderSent,
+    eventId
+  );
+
+  return getLfgEventById(eventId);
+}
+
 export function deleteLfgEvent(eventId: number): boolean {
   const res = getDb().prepare(`DELETE FROM lfg_events WHERE id = ?`).run(eventId);
   return res.changes > 0;
@@ -194,6 +254,7 @@ export interface LfgTemplateRecord {
   maxSlots: number;
   rolesConfig: LfgRolesConfig | null;
   defaultTime: string | null;
+  imageUrl: string | null;
   createdBy: string;
   createdAt: number;
 }
@@ -219,6 +280,7 @@ function mapTemplate(row: any): LfgTemplateRecord {
     maxSlots: row.max_slots,
     rolesConfig,
     defaultTime: row.default_time ?? null,
+    imageUrl: row.image_url ?? null,
     createdBy: row.created_by,
     createdAt: row.created_at,
   };
@@ -235,14 +297,15 @@ export function createLfgTemplate(input: {
   maxSlots: number;
   rolesConfig?: LfgRolesConfig | null;
   defaultTime?: string | null;
+  imageUrl?: string | null;
   createdBy: string;
 }): LfgTemplateRecord {
   const db = getDb();
   const res = db.prepare(`
     INSERT INTO lfg_templates (
       guild_id, name, title, game, description, activity_type, channel_id,
-      max_slots, roles_config, default_time, created_by, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      max_slots, roles_config, default_time, image_url, created_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     input.guildId,
     input.name.trim(),
@@ -254,6 +317,7 @@ export function createLfgTemplate(input: {
     Math.max(2, Math.min(50, input.maxSlots)),
     input.rolesConfig ? JSON.stringify(input.rolesConfig) : null,
     input.defaultTime?.trim() || null,
+    input.imageUrl?.trim() || null,
     input.createdBy,
     Date.now()
   );
@@ -284,6 +348,7 @@ export function updateLfgTemplate(
     maxSlots?: number;
     rolesConfig?: LfgRolesConfig | null;
     defaultTime?: string | null;
+    imageUrl?: string | null;
   }
 ): LfgTemplateRecord | null {
   const cur = getLfgTemplateById(id);
@@ -291,7 +356,7 @@ export function updateLfgTemplate(
   getDb().prepare(`
     UPDATE lfg_templates
     SET name = ?, title = ?, game = ?, description = ?, activity_type = ?,
-        channel_id = ?, max_slots = ?, roles_config = ?, default_time = ?
+        channel_id = ?, max_slots = ?, roles_config = ?, default_time = ?, image_url = ?
     WHERE id = ?
   `).run(
     (updates.name ?? cur.name).trim(),
@@ -305,6 +370,7 @@ export function updateLfgTemplate(
       ? (updates.rolesConfig ? JSON.stringify(updates.rolesConfig) : null)
       : (cur.rolesConfig ? JSON.stringify(cur.rolesConfig) : null),
     updates.defaultTime !== undefined ? (updates.defaultTime?.trim() || null) : cur.defaultTime,
+    updates.imageUrl !== undefined ? (updates.imageUrl?.trim() || null) : cur.imageUrl,
     id
   );
   return getLfgTemplateById(id);

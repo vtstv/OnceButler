@@ -62,6 +62,7 @@ const createLfgSchema = z.object({
   startsAtText: z.string().max(60).nullable().optional(),
   templateId: z.number().int().positive().nullable().optional(),
   roleBased: z.boolean().default(false),
+  imageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
   rolesConfig: z.object({
     tank: z.number().int().min(0).max(20).optional(),
     healer: z.number().int().min(0).max(20).optional(),
@@ -79,6 +80,7 @@ const lfgTemplateSchema = z.object({
   channelId: nullableSnowflakeSchema,
   maxSlots: z.number().int().min(2).max(50).default(4),
   defaultTime: z.union([z.string().regex(/^\d{1,2}:\d{2}$/), z.literal('')]).nullable().optional(),
+  imageUrl: z.union([externalHttpUrlSchema, z.literal('')]).nullable().optional(),
   roleBased: z.boolean().default(false),
   rolesConfig: z.object({
     tank: z.number().int().min(0).max(20).optional(),
@@ -205,6 +207,7 @@ export function registerGuildExtendedModulesRoutes(
       maxSlots: d.maxSlots || tpl?.maxSlots || settings.lfgDefaultMaxSlots,
       startsAt,
       rolesConfig,
+      imageUrl: (d.imageUrl !== undefined ? (d.imageUrl?.trim() || null) : (tpl?.imageUrl ?? null)),
     });
 
     if (!res.ok) return sendError(reply, 400, 'BAD_REQUEST', res.error);
@@ -247,6 +250,7 @@ export function registerGuildExtendedModulesRoutes(
       maxSlots: d.maxSlots,
       rolesConfig,
       defaultTime: d.defaultTime && d.defaultTime.trim() ? d.defaultTime.trim() : null,
+      imageUrl: d.imageUrl && d.imageUrl.trim() ? d.imageUrl.trim() : null,
       createdBy: req.obUserId || client.user?.id || '0',
     });
     return sendOk(reply, { template: tpl }, 201);
@@ -278,6 +282,7 @@ export function registerGuildExtendedModulesRoutes(
       maxSlots: d.maxSlots,
       rolesConfig,
       defaultTime: d.defaultTime !== undefined ? (d.defaultTime?.trim() || null) : undefined,
+      imageUrl: d.imageUrl !== undefined ? (d.imageUrl?.trim() || null) : undefined,
     });
     return sendOk(reply, { template: updated });
   });

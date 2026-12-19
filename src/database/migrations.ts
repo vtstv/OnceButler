@@ -773,6 +773,7 @@ export function runMigrations(): void {
       max_slots INTEGER NOT NULL DEFAULT 4,
       starts_at INTEGER DEFAULT NULL,
       roles_config TEXT DEFAULT NULL,
+      image_url TEXT DEFAULT NULL,
       status TEXT NOT NULL DEFAULT 'open',
       reminder_sent INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
@@ -804,10 +805,25 @@ export function runMigrations(): void {
       max_slots INTEGER NOT NULL DEFAULT 4,
       roles_config TEXT DEFAULT NULL,
       default_time TEXT DEFAULT NULL,
+      image_url TEXT DEFAULT NULL,
       created_by TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_lfg_templates_guild ON lfg_templates(guild_id);
+  `);
+
+  for (const sql of [
+    'ALTER TABLE lfg_events ADD COLUMN image_url TEXT DEFAULT NULL',
+    'ALTER TABLE lfg_templates ADD COLUMN image_url TEXT DEFAULT NULL',
+  ]) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  db.exec(`
 
     CREATE TABLE IF NOT EXISTS stream_feeds (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

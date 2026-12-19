@@ -26,6 +26,7 @@ import {
   type LfgRolesConfig,
 } from '../database/repositories/lfgRepo.js';
 import { getGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
+import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
 import { resolveModuleLocale, t, type Locale } from '../utils/i18n.js';
 
 export function resolveLfgLang(
@@ -72,6 +73,9 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
   }
   if (event.description) metaLines.push('', event.description);
   embed.setDescription(metaLines.join('\n'));
+  if (event.imageUrl && isSafeExternalHttpUrl(event.imageUrl)) {
+    embed.setImage(event.imageUrl);
+  }
 
   if (event.rolesConfig) {
     const roleKeys: Array<keyof LfgRolesConfig> = ['tank', 'healer', 'dps', 'flex'];
@@ -141,6 +145,11 @@ export function buildLfgMessagePayload(guildId: string, event: LfgEventRecord, g
           .setLabel(t(lang, 'lfg.btn.leave'))
           .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
+          .setCustomId(`lfg_edit_${event.id}`)
+          .setEmoji('✏️')
+          .setLabel(t(lang, 'lfg.btn.edit'))
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
           .setCustomId(`lfg_close_${event.id}`)
           .setEmoji('🔒')
           .setLabel(t(lang, 'lfg.btn.close'))
@@ -164,6 +173,7 @@ export async function publishLfgEvent(
     maxSlots?: number;
     startsAt?: number | null;
     rolesConfig?: LfgRolesConfig | null;
+    imageUrl?: string | null;
   }
 ): Promise<{ ok: true; event: LfgEventRecord } | { ok: false; error: string }> {
   const settings = getGuildSettings(guild.id);
@@ -188,6 +198,7 @@ export async function publishLfgEvent(
     maxSlots,
     startsAt: input.startsAt ?? null,
     rolesConfig: input.rolesConfig ?? null,
+    imageUrl: input.imageUrl?.trim() && isSafeExternalHttpUrl(input.imageUrl.trim()) ? input.imageUrl.trim() : null,
   });
 
   // Creator automatically joins as first member/flex unless role-based where creator can pick later

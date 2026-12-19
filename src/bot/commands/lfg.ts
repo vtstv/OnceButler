@@ -12,7 +12,7 @@ import {
 } from '../../database/repositories/lfgRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { parseLfgDateTime } from '../../lfg/lfgDateParser.js';
-import { canUserCreateLfg } from '../../lfg/lfgDmWizard.js';
+import { canUserCreateLfg, startLfgEditWizardFromButton } from '../../lfg/lfgDmWizard.js';
 import { applyLfgSignupAction, publishLfgEvent, refreshLfgMessage, resolveLfgLang } from '../../lfg/lfgService.js';
 import { t } from '../../utils/i18n.js';
 import { hasAdminPermission } from './utils.js';
@@ -99,6 +99,7 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
       maxSlots,
       startsAt,
       rolesConfig,
+      imageUrl: tpl?.imageUrl ?? null,
     });
 
     await interaction.editReply({
@@ -183,6 +184,13 @@ export async function handleLfgButton(interaction: ButtonInteraction): Promise<v
     }
     await refreshLfgMessage(interaction.guild, eventId);
     await interaction.reply({ content: t(lang, 'lfg.cmd.left'), flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  if (interaction.customId.startsWith('lfg_edit_')) {
+    const eventId = Number.parseInt(interaction.customId.replace('lfg_edit_', ''), 10);
+    if (!Number.isFinite(eventId)) return;
+    await startLfgEditWizardFromButton(interaction, eventId);
     return;
   }
 
