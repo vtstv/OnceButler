@@ -65,6 +65,7 @@ export function generateBattleLog(input: {
   enemyCritChance?: number;
   playerHealthBonus?: number;
   enemyHealthBonus?: number;
+  disablePlayerCrit?: boolean;
 }): BattleChoreography {
   const playerMaxHp = Math.max(100, Math.round(100 + (input.playerHealthBonus ?? 0) * 1.4));
   const enemyMaxHp = Math.max(100, Math.round(100 + (input.enemyHealthBonus ?? 0) * 1.4));
@@ -94,7 +95,7 @@ export function generateBattleLog(input: {
   const eBlockChance = Math.min(35, 6 + Math.round((input.enemyDefense ?? 0) * 0.6) + (eClass === 'guardian' ? 12 : 0));
   const pDodgeChance = Math.min(28, pClass === 'rogue' ? 16 : 6);
   const eDodgeChance = Math.min(28, eClass === 'rogue' ? 16 : 6);
-  const pCritChance = Math.min(55, Math.max(8, input.playerCritChance ?? 12));
+  const pCritChance = input.disablePlayerCrit ? 0 : Math.min(55, Math.max(8, input.playerCritChance ?? 12));
   const eCritChance = Math.min(55, Math.max(8, input.enemyCritChance ?? 10));
 
   for (let i = 0; i < totalExchanges; i++) {
@@ -128,7 +129,7 @@ export function generateBattleLog(input: {
       } else if (roll <= eDodgeChance + eBlockChance) {
         pKind = 'block';
         pDmg = Math.max(4, Math.round(enemyMaxHp * 0.08 * ratio));
-      } else if (roll <= eDodgeChance + eBlockChance + pCritChance) {
+      } else if (pCritChance > 0 && roll <= eDodgeChance + eBlockChance + pCritChance) {
         pKind = 'crit';
         pDmg = Math.max(12, Math.round(enemyMaxHp * 0.27 * ratio));
       } else {

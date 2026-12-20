@@ -4,11 +4,12 @@
 
 import { getDb } from '../database/db.js';
 import { addBalance, addRpgXp, addShards, getWallet, logTransaction } from '../database/repositories/economyRepo.js';
-import { getCombatStats } from '../database/repositories/inventoryRepo.js';
+import { getCombatStats, getEquippedItems } from '../database/repositories/inventoryRepo.js';
 import { getMemberStats, upsertMemberStats } from '../database/repositories/memberStatsRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { getUnlockedAchievements, unlockAchievement } from './rpgAchievements.js';
+import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import {
   CONTRACT_APPROACHES,
@@ -125,6 +126,7 @@ export interface ContractAttemptResult {
     challengeAchievementUnlocked: boolean;
     adviceKey: string | null;
     nextTargetId: string | null;
+    battleLog?: BattleChoreography;
   };
 }
 
@@ -351,6 +353,10 @@ export function getContractsState(
   };
 }
 
+function combatStatsForLog(player: ContractCombatInput): number {
+  return Math.max(0, Math.round(player.defenseBonus));
+}
+
 function getDefeatAdviceKey(target: ContractTargetConfig, approach: ContractApproach): string {
   if (target.modifierKey === 'no_crit' && approach !== 'stealth') {
     return 'challenge_no_crit_flank';
@@ -572,6 +578,33 @@ export function executeContractAttempt(params: {
       };
     });
 
+    const walletNow = getWallet(guildId, userId);
+    const equipped = getEquippedItems(guildId, userId);
+    const enemyClass = target.isChallenge
+      ? 'boss'
+      : target.traitKey === 'armored' || target.traitKey === 'shield_wall' || target.traitKey === 'runic_plate'
+        ? 'guardian'
+        : target.traitKey === 'ambush_hunter'
+          ? 'rogue'
+          : 'enemy';
+    const battleLog = generateBattleLog({
+      playerWon: won,
+      winnerCrit: target.modifierKey === 'no_crit' ? false : crit,
+      playerClass: walletNow.rpgClass,
+      enemyClass,
+      playerPet: walletNow.petKey,
+      playerWeaponRarity: resolveWeaponRarity(equipped),
+      enemyWeaponRarity: target.tier >= 3 ? 'legendary' : target.tier === 2 ? 'epic' : 'rare',
+      playerPower,
+      enemyPower,
+      playerDefense: combatStatsForLog(playerInput),
+      enemyDefense: Math.round(target.enemyPower * 0.18),
+      playerCritChance: evaluation.critChancePct,
+      playerHealthBonus: playerInput.healthBonus,
+      enemyHealthBonus: Math.round(target.enemyPower * 0.42),
+      disablePlayerCrit: target.modifierKey === 'no_crit',
+    });
+
     const attemptPayload: NonNullable<ContractAttemptResult['attempt']> = {
       idempotencyKey,
       targetId: target.id,
@@ -597,6 +630,7 @@ export function executeContractAttempt(params: {
       challengeAchievementUnlocked,
       adviceKey: won ? null : getDefeatAdviceKey(target, approach),
       nextTargetId: resolveNextTargetId(updatedViews, target.id),
+      battleLog,
     };
 
     db.prepare(
