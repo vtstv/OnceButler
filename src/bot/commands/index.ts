@@ -103,10 +103,14 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
           emoji,
           target: `<@${target.id}>`,
         };
+        const isInHub = Boolean(
+          settings.economyHubChannelId && interaction.channelId === settings.economyHubChannelId
+        );
         await interaction.reply({
           content: res.succeeded
             ? tRpg(locale, `rpg.rob.success.${robVariant}`, robVars)
             : tRpg(locale, `rpg.rob.fail.${robVariant}`, robVars),
+          ...(isInHub ? { flags: MessageFlags.Ephemeral } : {}),
         });
         break;
       }

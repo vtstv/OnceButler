@@ -330,7 +330,10 @@ async function handleWithdraw(interaction: ChatInputCommandInteraction, locale: 
 async function handleLeaderboard(interaction: ChatInputCommandInteraction, _locale: Locale): Promise<void> {
   const settings = getGuildSettings(interaction.guild!.id);
   const view = await buildLeaderboardView(interaction.guild!, settings);
-  await interaction.reply(view);
+  const isInHub = Boolean(
+    settings.economyHubChannelId && interaction.channelId === settings.economyHubChannelId
+  );
+  await interaction.reply(isInHub ? { ...view, flags: MessageFlags.Ephemeral } : view);
 }
 
 async function handleShop(interaction: ChatInputCommandInteraction, _locale: Locale): Promise<void> {

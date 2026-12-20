@@ -75,6 +75,14 @@ export function executeRobbery(
         logTransaction(guildId, targetId, 'rob', fine, `Received robbery fine from ${robberId}`);
       }
       updateWallet(guildId, robberId, { lastRob: now, robLosses: robber.robLosses + 1 });
+      recordRpgEvent({
+        guildId,
+        eventType: 'rob',
+        actorId: robberId,
+        targetId,
+        summary: String(fine),
+        meta: { amount: fine, failed: true },
+      });
       return { ok: true as const, succeeded: false, amount: fine };
     }
   });

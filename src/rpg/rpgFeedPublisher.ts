@@ -89,9 +89,13 @@ export async function publishRpgEventToDiscordAsync(data: {
   const name = typeof meta.clanName === 'string' ? meta.clanName : typeof meta.bossName === 'string' ? meta.bossName : data.summary;
 
   const feedKey =
-    data.eventType === 'rob' || data.eventType === 'duel_win'
-      ? `rpg.feed.${data.eventType}.${Math.floor(Math.random() * 3)}`
-      : `rpg.feed.${data.eventType}`;
+    data.eventType === 'rob'
+      ? meta.failed === true
+        ? `rpg.feed.rob.fail.${Math.floor(Math.random() * 3)}`
+        : `rpg.feed.rob.${Math.floor(Math.random() * 3)}`
+      : data.eventType === 'duel_win'
+        ? `rpg.feed.duel_win.${Math.floor(Math.random() * 3)}`
+        : `rpg.feed.${data.eventType}`;
   const line = tRpg(locale, feedKey, {
     actor,
     target,
