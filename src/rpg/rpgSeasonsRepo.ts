@@ -2,7 +2,9 @@
 // OnceButler Discord Bot - RPG Seasons Archive & Reset Service
 // Licensed under MIT License
 
+import crypto from 'node:crypto';
 import type { Client } from 'discord.js';
+import { env } from '../config/env.js';
 import { getDb } from '../database/db.js';
 import { getTopBalances } from '../database/repositories/economyRepo.js';
 import { addToInventory, getInventoryItem, setInventoryUpgradeLevel } from '../database/repositories/inventoryRepo.js';
@@ -26,6 +28,7 @@ export interface SeasonResetOptions {
   closeActiveBoss: boolean;
   settleMarketListings: boolean;
   expectedSeasonNumber?: number;
+  previewToken?: string;
   actorId?: string | null;
 }
 
@@ -70,9 +73,17 @@ export interface SeasonCategoryCounts {
   pendingDuels: number;
   activeBoss: number;
   activeMarketListings: number;
+  openMpMatchesTotal: number;
+  openMpMatchesFree: number;
+  openMpMatchesWagered: number;
+  openMpPendingWagered: number;
+  openMpSetupWagered: number;
+  openMpActiveWagered: number;
+  openMpEscrowedCoins: number;
 }
 
 export interface SeasonPreview {
+  guildId: string;
   seasonNumber: number;
   nextSeasonNumber: number;
   startedAt: number | null;
@@ -81,6 +92,9 @@ export interface SeasonPreview {
   prizeRoleIds: Array<string | null>;
   options: SeasonResetOptions;
   affectedCounts: SeasonCategoryCounts;
+  blockedByOpenWagers: boolean;
+  previewToken: string;
+  previewExpiresAt: number;
   willReset: {
     wallets: boolean;
     transactions: boolean;
@@ -95,7 +109,13 @@ export interface SeasonPreview {
 
 export interface StartSeasonResult {
   ok: boolean;
-  code?: 'SEASON_MISMATCH' | 'SEASON_ALREADY_ARCHIVED';
+  code?:
+    | 'SEASON_MISMATCH'
+    | 'SEASON_ALREADY_ARCHIVED'
+    | 'SEASON_PREVIEW_REQUIRED'
+    | 'SEASON_PREVIEW_INVALID'
+    | 'SEASON_PREVIEW_EXPIRED'
+    | 'OPEN_MP_WAGERS';
   error?: string;
   archivedSeasonNumber?: number;
   seasonNumber?: number;
@@ -105,29 +125,106 @@ export interface StartSeasonResult {
   prizeResults?: SeasonPrizeResult[];
 }
 
+const SEASON_PREVIEW_TTL_MS = 15 * 60 * 1000;
+const EPHEMERAL_SEASON_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSeasonTokenSecret(): string {
+  return process.env.API_HMAC_SECRET || env.apiHmacSecret || EPHEMERAL_SEASON_SECRET;
+}
+
+function hashSeasonOptions(options: SeasonResetOptions): string {
+  const canonical = JSON.stringify({
+    keepItems: Boolean(options.keepItems),
+    resetWallets: Boolean(options.resetWallets),
+    resetTransactions: Boolean(options.resetTransactions),
+    resetQuests: Boolean(options.resetQuests),
+    resetDrops: Boolean(options.resetDrops),
+    cancelPendingDuels: Boolean(options.cancelPendingDuels),
+    closeActiveBoss: Boolean(options.closeActiveBoss),
+    settleMarketListings: Boolean(options.settleMarketListings),
+  });
+  return crypto.createHash('sha256').update(canonical).digest('hex');
+}
+
+function signSeasonPreviewToken(guildId: string, seasonNumber: number, options: SeasonResetOptions, issuedAt: number): string {
+  const payload = {
+    g: guildId,
+    s: seasonNumber,
+    h: hashSeasonOptions(options),
+    t: issuedAt,
+  };
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getSeasonTokenSecret()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifySeasonPreviewToken(
+  token: string | undefined,
+  guildId: string,
+  expectedSeasonNumber: number | undefined,
+  options: SeasonResetOptions,
+  nowMs: number
+): { ok: true } | { ok: false; code: 'SEASON_PREVIEW_REQUIRED' | 'SEASON_PREVIEW_INVALID' | 'SEASON_PREVIEW_EXPIRED'; error: string } {
+  if (!token) {
+    return { ok: false, code: 'SEASON_PREVIEW_REQUIRED', error: 'A fresh season reset preview token is required.' };
+  }
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { ok: false, code: 'SEASON_PREVIEW_INVALID', error: 'Invalid season preview token.' };
+  }
+  const [body, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', getSeasonTokenSecret()).update(body).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return { ok: false, code: 'SEASON_PREVIEW_INVALID', error: 'Season preview token signature mismatch.' };
+  }
+  let parsed: { g?: string; s?: number; h?: string; t?: number };
+  try {
+    parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  } catch {
+    return { ok: false, code: 'SEASON_PREVIEW_INVALID', error: 'Malformed season preview token.' };
+  }
+  if (parsed.g !== guildId) {
+    return { ok: false, code: 'SEASON_PREVIEW_INVALID', error: 'Season preview token belongs to a different server.' };
+  }
+  if (expectedSeasonNumber === undefined || parsed.s !== expectedSeasonNumber) {
+    return { ok: false, code: 'SEASON_PREVIEW_INVALID', error: 'Season preview token does not match the expected season number.' };
+  }
+  if (parsed.h !== hashSeasonOptions(options)) {
+    return { ok: false, code: 'SEASON_PREVIEW_INVALID', error: 'Selected reset categories do not match the previewed token.' };
+  }
+  if (!Number.isFinite(parsed.t) || nowMs < parsed.t! || nowMs - parsed.t! > SEASON_PREVIEW_TTL_MS) {
+    return { ok: false, code: 'SEASON_PREVIEW_EXPIRED', error: 'Season preview has expired. Please preview again.' };
+  }
+  return { ok: true };
+}
+
 function normalizeOptions(input: boolean | Partial<SeasonResetOptions> = true): SeasonResetOptions {
   if (typeof input === 'boolean') {
     return {
       keepItems: input,
-      resetWallets: true,
-      resetTransactions: true,
-      resetQuests: true,
-      resetDrops: true,
-      cancelPendingDuels: true,
-      closeActiveBoss: true,
-      settleMarketListings: true,
+      resetWallets: false,
+      resetTransactions: false,
+      resetQuests: false,
+      resetDrops: false,
+      cancelPendingDuels: false,
+      closeActiveBoss: false,
+      settleMarketListings: false,
     };
   }
+  // Omitted flags NEVER implicitly trigger destructive resets.
   return {
     keepItems: input.keepItems ?? true,
-    resetWallets: input.resetWallets ?? true,
-    resetTransactions: input.resetTransactions ?? true,
-    resetQuests: input.resetQuests ?? true,
-    resetDrops: input.resetDrops ?? true,
-    cancelPendingDuels: input.cancelPendingDuels ?? true,
-    closeActiveBoss: input.closeActiveBoss ?? true,
-    settleMarketListings: input.settleMarketListings ?? true,
+    resetWallets: input.resetWallets ?? false,
+    resetTransactions: input.resetTransactions ?? false,
+    resetQuests: input.resetQuests ?? false,
+    resetDrops: input.resetDrops ?? false,
+    cancelPendingDuels: input.cancelPendingDuels ?? false,
+    closeActiveBoss: input.closeActiveBoss ?? false,
+    settleMarketListings: input.settleMarketListings ?? false,
     expectedSeasonNumber: input.expectedSeasonNumber,
+    previewToken: input.previewToken,
     actorId: input.actorId ?? null,
   };
 }
@@ -136,6 +233,41 @@ function countTable(guildId: string, sql: string): number {
   const db = getDb();
   const row = db.prepare(sql).get(guildId) as { c: number } | undefined;
   return row?.c ?? 0;
+}
+
+function readOpenMpStats(guildId: string): {
+  openMpMatchesTotal: number;
+  openMpMatchesFree: number;
+  openMpMatchesWagered: number;
+  openMpPendingWagered: number;
+  openMpSetupWagered: number;
+  openMpActiveWagered: number;
+  openMpEscrowedCoins: number;
+} {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS total,
+         COALESCE(SUM(CASE WHEN bet_coins <= 0 THEN 1 ELSE 0 END), 0) AS free_cnt,
+         COALESCE(SUM(CASE WHEN bet_coins > 0 THEN 1 ELSE 0 END), 0) AS wager_cnt,
+         COALESCE(SUM(CASE WHEN bet_coins > 0 AND status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_wager,
+         COALESCE(SUM(CASE WHEN bet_coins > 0 AND status = 'setup' THEN 1 ELSE 0 END), 0) AS setup_wager,
+         COALESCE(SUM(CASE WHEN bet_coins > 0 AND status = 'active' THEN 1 ELSE 0 END), 0) AS active_wager,
+         COALESCE(SUM(CASE WHEN bet_coins > 0 THEN (CASE WHEN status = 'pending' THEN bet_coins ELSE bet_coins * 2 END) ELSE 0 END), 0) AS escrowed
+       FROM rpg_mp_games
+       WHERE guild_id = ? AND status IN ('pending', 'setup', 'active')`
+    )
+    .get(guildId) as any;
+  return {
+    openMpMatchesTotal: row?.total ?? 0,
+    openMpMatchesFree: row?.free_cnt ?? 0,
+    openMpMatchesWagered: row?.wager_cnt ?? 0,
+    openMpPendingWagered: row?.pending_wager ?? 0,
+    openMpSetupWagered: row?.setup_wager ?? 0,
+    openMpActiveWagered: row?.active_wager ?? 0,
+    openMpEscrowedCoins: row?.escrowed ?? 0,
+  };
 }
 
 function readCategoryCounts(guildId: string): SeasonCategoryCounts {
@@ -151,6 +283,7 @@ function readCategoryCounts(guildId: string): SeasonCategoryCounts {
       guildId,
       `SELECT COUNT(*) AS c FROM rpg_market_listings WHERE guild_id = ? AND status = 'active'`
     ),
+    ...readOpenMpStats(guildId),
   };
 }
 
@@ -203,7 +336,8 @@ export function getSeasonArchive(guildId: string): SeasonArchiveRow[] {
  */
 export function previewNewSeason(
   guildId: string,
-  keepItemsOrOptions: boolean | Partial<SeasonResetOptions> = true
+  keepItemsOrOptions: boolean | Partial<SeasonResetOptions> = true,
+  nowMs: number = Date.now()
 ): SeasonPreview {
   const options = normalizeOptions(keepItemsOrOptions);
   const settings = getGuildSettings(guildId);
@@ -219,8 +353,11 @@ export function previewNewSeason(
     total: e.balance + e.bank,
     rpgLevel: e.rpgLevel,
   }));
+  const affectedCounts = readCategoryCounts(guildId);
+  const previewToken = signSeasonPreviewToken(guildId, state.seasonNumber, options, nowMs);
 
   return {
+    guildId,
     seasonNumber: state.seasonNumber,
     nextSeasonNumber: state.seasonNumber + 1,
     startedAt: state.startedAt,
@@ -232,7 +369,10 @@ export function previewNewSeason(
       settings.economySeasonRole3Id ?? null,
     ],
     options,
-    affectedCounts: readCategoryCounts(guildId),
+    affectedCounts,
+    blockedByOpenWagers: Boolean(options.resetWallets && affectedCounts.openMpMatchesWagered > 0),
+    previewToken,
+    previewExpiresAt: nowMs + SEASON_PREVIEW_TTL_MS,
     willReset: {
       wallets: options.resetWallets,
       transactions: options.resetTransactions,
@@ -371,6 +511,17 @@ export async function startNewSeason(
   nowMs: number = Date.now()
 ): Promise<StartSeasonResult> {
   const options = normalizeOptions(keepItemsOrOptions);
+  const tokenCheck = verifySeasonPreviewToken(
+    options.previewToken,
+    guildId,
+    options.expectedSeasonNumber,
+    options,
+    nowMs
+  );
+  if (!tokenCheck.ok) {
+    return tokenCheck;
+  }
+
   const db = getDb();
   const settings = getGuildSettings(guildId);
   const hasAnyPrizeRole = Boolean(
@@ -403,6 +554,15 @@ export async function startNewSeason(
     }
 
     const counts = readCategoryCounts(guildId);
+    // Re-check inside transaction so concurrent wagered MP matches can never lose escrowed funds.
+    if (options.resetWallets && counts.openMpMatchesWagered > 0) {
+      return {
+        ok: false,
+        code: 'OPEN_MP_WAGERS',
+        error: `Cannot reset wallets while ${counts.openMpMatchesWagered} unfinished multiplayer match(es) hold ${counts.openMpEscrowedCoins} escrowed coins.`,
+        resetCounts: counts,
+      };
+    }
     const top = getTopBalances(guildId, 3);
     const winners: SeasonWinner[] = top.map((e, i) => ({
       rank: i + 1,

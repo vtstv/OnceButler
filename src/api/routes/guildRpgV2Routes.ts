@@ -23,14 +23,14 @@ import { nullableSnowflakeSchema } from '../utils/validators.js';
 const spawnBossSchema = z.object({ channelId: nullableSnowflakeSchema.optional() }).strict();
 
 const seasonOptionsSchema = {
-  keepItems: z.boolean().default(true),
-  resetWallets: z.boolean().optional(),
-  resetTransactions: z.boolean().optional(),
-  resetQuests: z.boolean().optional(),
-  resetDrops: z.boolean().optional(),
-  cancelPendingDuels: z.boolean().optional(),
-  closeActiveBoss: z.boolean().optional(),
-  settleMarketListings: z.boolean().optional(),
+  keepItems: z.boolean(),
+  resetWallets: z.boolean(),
+  resetTransactions: z.boolean(),
+  resetQuests: z.boolean(),
+  resetDrops: z.boolean(),
+  cancelPendingDuels: z.boolean(),
+  closeActiveBoss: z.boolean(),
+  settleMarketListings: z.boolean(),
 };
 
 const previewSeasonSchema = z.object(seasonOptionsSchema).strict();
@@ -38,7 +38,8 @@ const previewSeasonSchema = z.object(seasonOptionsSchema).strict();
 const startSeasonSchema = z
   .object({
     confirm: z.literal(true),
-    expectedSeasonNumber: z.number().int().positive().optional(),
+    expectedSeasonNumber: z.number().int().positive(),
+    previewToken: z.string().min(16).max(1024),
     ...seasonOptionsSchema,
   })
   .strict();
@@ -126,7 +127,13 @@ export function registerGuildRpgV2Routes(
     const { guildId } = req.params as { guildId: string };
     const parsed = startSeasonSchema.safeParse(req.body);
     if (!parsed.success) {
-      return sendError(reply, 400, 'VALIDATION_ERROR', 'Confirmation { confirm: true } required');
+      return sendError(
+        reply,
+        400,
+        'VALIDATION_ERROR',
+        'Explicit reset flags, expectedSeasonNumber, previewToken, and confirm: true are required',
+        parsed.error.flatten()
+      );
     }
     const res = await startNewSeason(client, guildId, {
       keepItems: parsed.data.keepItems,
@@ -138,6 +145,7 @@ export function registerGuildRpgV2Routes(
       closeActiveBoss: parsed.data.closeActiveBoss,
       settleMarketListings: parsed.data.settleMarketListings,
       expectedSeasonNumber: parsed.data.expectedSeasonNumber,
+      previewToken: parsed.data.previewToken,
       actorId: req.obUserId ?? null,
     });
     if (!res.ok) {
