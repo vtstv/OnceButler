@@ -6,6 +6,10 @@ import { Chess } from 'chess.js';
 
 export interface ChessState {
   fen: string;
+  /** Initial position FEN used to rebuild full move/repetition history across serializations. */
+  startFen?: string;
+  /** Set to false if an older persisted game could not be reliably replayed from startFen. */
+  historyComplete?: boolean;
   whiteId: string;
   blackId: string;
   lastMove: { from: string; to: string } | null;
@@ -13,10 +17,37 @@ export interface ChessState {
   drawOfferBy: string | null;
 }
 
+const STANDARD_START_FEN = new Chess().fen();
+
+function loadChessWithHistory(state: ChessState): { chess: Chess; historyComplete: boolean } {
+  const startFen = state.startFen ?? STANDARD_START_FEN;
+  const shouldReplay = state.historyComplete !== false && Array.isArray(state.moves);
+
+  if (shouldReplay) {
+    try {
+      const replay = new Chess(startFen);
+      for (const san of state.moves) {
+        const res = replay.move(san);
+        if (!res) throw new Error('Invalid move in history');
+      }
+      if (replay.fen() === state.fen) {
+        return { chess: replay, historyComplete: true };
+      }
+    } catch {
+      // Fall through to legacy fen-only state without guessing repetition history.
+    }
+  }
+
+  return { chess: new Chess(state.fen), historyComplete: false };
+}
+
 export function initChessState(whiteId: string, blackId: string): ChessState {
   const c = new Chess();
+  const fen = c.fen();
   return {
-    fen: c.fen(),
+    fen,
+    startFen: fen,
+    historyComplete: true,
     whiteId,
     blackId,
     lastMove: null,
@@ -32,7 +63,7 @@ export function applyChessMove(
   to: string,
   promotion?: 'q' | 'r' | 'b' | 'n'
 ): { ok: true; state: ChessState; turnUserId: string; done: boolean; winnerId?: string } | { ok: false; error: string } {
-  const chess = new Chess(state.fen);
+  const { chess, historyComplete } = loadChessWithHistory(state);
   const turn = chess.turn();
   const expectedUserId = turn === 'w' ? state.whiteId : state.blackId;
   if (userId !== expectedUserId) return { ok: false, error: 'It is not your turn' };
@@ -48,6 +79,8 @@ export function applyChessMove(
   const next: ChessState = {
     ...state,
     fen: chess.fen(),
+    startFen: historyComplete ? (state.startFen ?? STANDARD_START_FEN) : state.startFen,
+    historyComplete,
     lastMove: { from: played.from, to: played.to },
     moves: [...state.moves, played.san],
     drawOfferBy: null,
@@ -57,7 +90,13 @@ export function applyChessMove(
   if (chess.isCheckmate()) {
     return { ok: true, state: next, turnUserId: nextTurnUserId, done: true, winnerId: expectedUserId };
   }
-  if (chess.isDraw() || chess.isStalemate() || chess.isThreefoldRepetition() || chess.isInsufficientMaterial()) {
+  const isRepetitionDraw = historyComplete && chess.isThreefoldRepetition();
+  const isStandardDraw =
+    chess.isStalemate() ||
+    chess.isInsufficientMaterial() ||
+    chess.isDrawByFiftyMoves() ||
+    isRepetitionDraw;
+  if (isStandardDraw) {
     return { ok: true, state: next, turnUserId: nextTurnUserId, done: true, winnerId: 'draw' };
   }
   return { ok: true, state: next, turnUserId: nextTurnUserId, done: false };
@@ -88,7 +127,7 @@ export function applyChessDrawAction(
 }
 
 export function sanitizeChessView(state: ChessState, viewerId: string) {
-  const chess = new Chess(state.fen);
+  const { chess, historyComplete } = loadChessWithHistory(state);
   const myColor: 'w' | 'b' = viewerId === state.whiteId ? 'w' : 'b';
   const turn = chess.turn();
   const isMyTurn = turn === myColor;
@@ -112,7 +151,11 @@ export function sanitizeChessView(state: ChessState, viewerId: string) {
     inCheck: chess.inCheck(),
     isCheckmate: chess.isCheckmate(),
     isStalemate: chess.isStalemate(),
-    isDraw: chess.isDraw(),
+    isDraw:
+      chess.isStalemate() ||
+      chess.isInsufficientMaterial() ||
+      chess.isDrawByFiftyMoves() ||
+      (historyComplete && chess.isThreefoldRepetition()),
     lastMove: state.lastMove,
     recentMoves: state.moves.slice(-16),
     moveCount: state.moves.length,
