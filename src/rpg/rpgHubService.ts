@@ -27,6 +27,9 @@ import { RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../bot/commands/invent
 import { getCurrencyEmoji, getCurrencyName, localizeRpgItemName, parseEmbedColor, resolveEconomyLocale, resolveRpgAvatarUrl, tRpg } from './rpgFormat.js';
 import { getRpgItemEmojiString, getRpgItemSelectEmoji, stripLeadingEmoji } from './rpgItemEmojis.js';
 import { HUNT_TIERS } from './rpgCombat.js';
+import { getTopPower } from './rpgPowerService.js';
+
+export type LeaderboardMode = 'power' | 'wealth';
 
 export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
   embeds: EmbedBuilder[];
@@ -526,19 +529,78 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
   return { embeds: [embed], components };
 }
 
-export async function buildLeaderboardView(guild: Guild, settings: GuildSettings) {
+function buildLeaderboardToggleRow(mode: LeaderboardMode, locale: ReturnType<typeof resolveEconomyLocale>) {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId('rpg_hub:leaderboard:power')
+      .setLabel(tRpg(locale, 'rpg.top.modePower'))
+      .setEmoji('⚡')
+      .setStyle(mode === 'power' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(mode === 'power'),
+    new ButtonBuilder()
+      .setCustomId('rpg_hub:leaderboard:wealth')
+      .setLabel(tRpg(locale, 'rpg.top.modeWealth'))
+      .setEmoji('💰')
+      .setStyle(mode === 'wealth' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(mode === 'wealth')
+  );
+}
+
+export async function buildLeaderboardView(
+  guild: Guild,
+  settings: GuildSettings,
+  mode: LeaderboardMode = 'power'
+) {
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
-  const top = getTopBalances(guild.id, 10);
+  const components = [buildLeaderboardToggleRow(mode, locale)];
 
+  if (mode === 'wealth') {
+    const top = getTopBalances(guild.id, 10);
+    if (top.length === 0) {
+      return {
+        embeds: [
+          new EmbedBuilder()
+            .setColor(0xF1C40F)
+            .setTitle(tRpg(locale, 'rpg.top.wealthTitle'))
+            .setDescription(tRpg(locale, 'rpg.top.empty')),
+        ],
+        components,
+      };
+    }
+
+    const lines = await Promise.all(
+      top.map(async (entry, idx) => {
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `**${idx + 1}.**`;
+        const member = guild.members.cache.get(entry.userId)
+          ?? (await guild.members.fetch(entry.userId).catch(() => null));
+        const label = member?.displayName ?? `<@${entry.userId}>`;
+        const total = entry.balance + entry.bank;
+        return `${medal} ${label} — **${total.toLocaleString()}** ${emoji} • Lv.${entry.rpgLevel}`;
+      })
+    );
+
+    return {
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0xF1C40F)
+          .setTitle(tRpg(locale, 'rpg.top.wealthTitle'))
+          .setDescription(lines.join('\n')),
+      ],
+      components,
+    };
+  }
+
+  const top = getTopPower(guild.id, 10);
   if (top.length === 0) {
     return {
       embeds: [
         new EmbedBuilder()
           .setColor(0xF1C40F)
-          .setTitle(tRpg(locale, 'rpg.top.title'))
+          .setTitle(tRpg(locale, 'rpg.top.powerTitle'))
           .setDescription(tRpg(locale, 'rpg.top.empty')),
       ],
+      components,
     };
   }
 
@@ -548,8 +610,7 @@ export async function buildLeaderboardView(guild: Guild, settings: GuildSettings
       const member = guild.members.cache.get(entry.userId)
         ?? (await guild.members.fetch(entry.userId).catch(() => null));
       const label = member?.displayName ?? `<@${entry.userId}>`;
-      const total = entry.balance + entry.bank;
-      return `${medal} ${label} — **${total.toLocaleString()}** ${emoji} • Lv.${entry.rpgLevel}`;
+      return `${medal} ${label} — ⚡ **${entry.power.toLocaleString()}** • Lv.${entry.rpgLevel}`;
     })
   );
 
@@ -557,8 +618,9 @@ export async function buildLeaderboardView(guild: Guild, settings: GuildSettings
     embeds: [
       new EmbedBuilder()
         .setColor(0xF1C40F)
-        .setTitle(tRpg(locale, 'rpg.top.fullTitle'))
+        .setTitle(tRpg(locale, 'rpg.top.powerTitle'))
         .setDescription(lines.join('\n')),
     ],
+    components,
   };
 }

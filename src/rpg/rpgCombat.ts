@@ -28,6 +28,7 @@ import { buildLocaleRecord, localizeRpgItemName, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 import { markContractsEliteUnlocked } from './rpgContractsService.js';
+import { POWER_WEIGHTS } from './rpgPowerService.js';
 
 export type HuntDifficulty = 'easy' | 'normal' | 'hard' | 'boss';
 export type HuntEncounterMode = 'attack' | 'stealth' | 'scout';
@@ -160,14 +161,14 @@ export function executeHunt(
   const combat = getCombatStats(guildId, userId);
   const mods = getActiveModifiers(guildId, userId);
   const clanBonusPct = settings.economyEnableClans ? getUserClanHuntBonusPct(guildId, userId) : 0;
-  const levelBonus = (wallet.rpgLevel - 1) * 6;
-  const atk = combat.attackBonus * 1.4 * mods.atkMult;
-  const def = combat.defenseBonus * 0.9 * mods.defMult;
-  const hp = combat.healthBonus * 0.5 * mods.hpMult;
-  const basePower = 30 + levelBonus + atk + def + hp;
+  const levelBonus = (wallet.rpgLevel - 1) * POWER_WEIGHTS.levelBonus;
+  const atk = combat.attackBonus * POWER_WEIGHTS.atkWeight * mods.atkMult;
+  const def = combat.defenseBonus * POWER_WEIGHTS.defWeight * mods.defMult;
+  const hp = combat.healthBonus * POWER_WEIGHTS.hpWeight * mods.hpMult;
+  const basePower = POWER_WEIGHTS.baseHeroPower + levelBonus + atk + def + hp;
   const critBonus = (encounter === 'stealth' ? 15 : 0) + mods.critBonus;
-  const crit = randomInt(1, 100) <= Math.min(85, 5 + combat.critChanceBonus + critBonus);
-  const playerPower = Math.round((basePower + randomInt(0, 28)) * (crit ? 1.45 : 1));
+  const crit = randomInt(1, 100) <= Math.min(POWER_WEIGHTS.maxCritPct, POWER_WEIGHTS.baseCritPct + combat.critChanceBonus + critBonus);
+  const playerPower = Math.round((basePower + randomInt(0, 28)) * (crit ? 1 + POWER_WEIGHTS.critDamageBonusMult : 1));
   const enemyPowerMult = encounter === 'stealth' ? 0.88 : encounter === 'scout' ? 0.78 : 1;
   const enemyPower = Math.round((tier.enemyPower + randomInt(-10, 18)) * enemyPowerMult);
 

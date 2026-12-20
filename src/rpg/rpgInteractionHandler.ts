@@ -238,8 +238,17 @@ export async function handleRpgInteraction(
     }
 
     if (id === 'rpg_hub:leaderboard') {
-      const view = await buildLeaderboardView(guild, settings);
+      const view = await buildLeaderboardView(guild, settings, 'power');
       await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
+      return;
+    }
+
+    if (id === 'rpg_hub:leaderboard:power' || id === 'rpg_hub:leaderboard:wealth') {
+      const mode = id.endsWith(':wealth') ? 'wealth' : 'power';
+      const view = await buildLeaderboardView(guild, settings, mode);
+      await interaction.update(view).catch(async () => {
+        await interaction.reply({ ...view, flags: MessageFlags.Ephemeral }).catch(() => {});
+      });
       return;
     }
 

@@ -37,6 +37,7 @@ import {
   sanitizeMpGameForViewer,
   syncMpChallengeDiscordMessage,
 } from '../../rpg/rpgMpRepo.js';
+import { getPlayerPowerScore, getTopPower } from '../../rpg/rpgPowerService.js';
 import { QUEST_TIMEZONE, ensureDailyQuests, getNextQuestResetAt } from '../../rpg/rpgQuestsService.js';
 import { getRolePurchasesForUser } from '../../rpg/rpgRolePurchaseService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
@@ -221,15 +222,27 @@ export function registerGuildRpgGameRoutes(
       };
     });
 
-    const leaderboard = getTopBalances(guildId, 15).map((w, idx) => ({
+    const leaderboard = getTopPower(guildId, 15).map((w, idx) => ({
       rank: idx + 1,
       userId: w.userId,
+      power: w.power,
       balance: w.balance,
       bank: w.bank,
       total: w.balance + w.bank,
       rpgLevel: w.rpgLevel,
       ...resolveMemberInfo(guild, w.userId),
     }));
+    const wealthLeaderboard = getTopBalances(guildId, 15).map((w, idx) => ({
+      rank: idx + 1,
+      userId: w.userId,
+      power: getPlayerPowerScore(guildId, w.userId),
+      balance: w.balance,
+      bank: w.bank,
+      total: w.balance + w.bank,
+      rpgLevel: w.rpgLevel,
+      ...resolveMemberInfo(guild, w.userId),
+    }));
+    const playerPower = getPlayerPowerScore(guildId, userId);
 
     const seasons = getSeasonArchive(guildId).slice(0, 5);
     const recentTxAll = getRecentTransactions(guildId, 50, userId).map((tx) => ({
@@ -374,6 +387,7 @@ export function registerGuildRpgGameRoutes(
       },
       wallet: {
         ...wallet,
+        power: playerPower,
         xpForNext: xpForNextRpgLevel(wallet.rpgLevel),
       },
       cooldowns: {
@@ -406,6 +420,7 @@ export function registerGuildRpgGameRoutes(
       achievements,
       drops,
       leaderboard,
+      wealthLeaderboard,
       seasons,
       recentTx,
       casinoLog,
@@ -538,6 +553,7 @@ export function registerGuildRpgGameRoutes(
         robWins: w.robWins,
         robLosses: w.robLosses,
         clan: clan ? { id: clan.id, name: clan.name, level: clan.level, huntBonusPct: clan.huntBonusPct } : null,
+        power: getPlayerPowerScore(guildId, targetUserId),
         combatStats,
         equippedItems,
         achievementsCount: unlockedAch.length,

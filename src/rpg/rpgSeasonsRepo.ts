@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import type { Client } from 'discord.js';
 import { env } from '../config/env.js';
 import { getDb } from '../database/db.js';
-import { getTopBalances } from '../database/repositories/economyRepo.js';
+import { getTopPower } from './rpgPowerService.js';
 import { addToInventory, getInventoryItem, setInventoryUpgradeLevel } from '../database/repositories/inventoryRepo.js';
 import { getGuildSettings, invalidateGuildSettingsCache } from '../database/repositories/settingsRepo.js';
 import { syncBossDiscordMessage } from './rpgBossService.js';
@@ -15,6 +15,8 @@ export interface SeasonWinner {
   rank: number;
   userId: string;
   total: number;
+  power?: number;
+  metric?: 'power' | 'wealth';
   rpgLevel: number;
 }
 
@@ -371,11 +373,13 @@ export function previewNewSeason(
   const alreadyArchived = Boolean(
     db.prepare(`SELECT 1 FROM rpg_seasons WHERE guild_id = ? AND season_number = ? LIMIT 1`).get(guildId, state.seasonNumber)
   );
-  const top = getTopBalances(guildId, 3);
+  const top = getTopPower(guildId, 3);
   const winners: SeasonWinner[] = top.map((e, i) => ({
     rank: i + 1,
     userId: e.userId,
     total: e.balance + e.bank,
+    power: e.power,
+    metric: 'power',
     rpgLevel: e.rpgLevel,
   }));
   const affectedCounts = readCategoryCounts(guildId);
@@ -598,11 +602,13 @@ export async function startNewSeason(
         resetCounts: counts,
       };
     }
-    const top = getTopBalances(guildId, 3);
+    const top = getTopPower(guildId, 3);
     const winners: SeasonWinner[] = top.map((e, i) => ({
       rank: i + 1,
       userId: e.userId,
       total: e.balance + e.bank,
+      power: e.power,
+      metric: 'power',
       rpgLevel: e.rpgLevel,
     }));
 
