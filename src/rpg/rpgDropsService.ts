@@ -29,7 +29,7 @@ import {
   markDropExpired,
 } from './rpgDropsRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, resolveNonHubChannelId, tRpg } from './rpgFormat.js';
-import { recordRpgEvent } from './rpgFeedRepo.js';
+import { flushPendingRpgEvents, flushRpgEventById } from './rpgFeedPublisher.js';
 import { expireDueBosses, getActiveBoss, getPendingBossCloseSyncs, spawnRaidBoss, syncBossDiscordMessage } from './rpgBossService.js';
 import { processPassiveEnergyRegenForGuild } from './rpgEnergyService.js';
 import { expireOldMarketListings } from './rpgMarketRepo.js';
@@ -119,7 +119,7 @@ export async function handleDropClaimButton(interaction: ButtonInteraction): Pro
   const locale = resolveEconomyLocale(settings, interaction.guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
 
-  const result = claimRpgDropAtomic(dropId, interaction.guild.id, interaction.user.id);
+  const result = claimRpgDropAtomic(dropId, interaction.guild.id, interaction.user.id, { source: 'discord' });
   if (!result.success || !result.drop) {
     const msg =
       result.reason === 'expired'
@@ -129,14 +129,12 @@ export async function handleDropClaimButton(interaction: ButtonInteraction): Pro
     return;
   }
 
+  // Best-effort async Discord log channel publish OUTSIDE the transaction
+  if (result.eventId !== undefined) {
+    void flushRpgEventById(result.eventId).catch(() => {});
+  }
+
   const item = result.drop.rewardItemId ? getItemDefinition(result.drop.rewardItemId) : null;
-  recordRpgEvent({
-    guildId: interaction.guild.id,
-    eventType: 'chest',
-    actorId: interaction.user.id,
-    summary: item ? `${result.drop.rewardCoins} + ${item.name}` : String(result.drop.rewardCoins),
-    meta: { coins: result.drop.rewardCoins, itemName: item?.name ?? null, rarity: item?.rarity ?? null, source: 'discord' },
-  });
   const itemPart = item ? ` + **${localizeRpgItemName(item.name, locale)}**` : '';
   const claimedEmbed = EmbedBuilder.from(interaction.message.embeds[0] ?? new EmbedBuilder())
     .setColor(0x10B981)
@@ -256,4 +254,7 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
       // Ignore deleted channel/message errors
     }
   }
+
+  // 7. Flush any transactional RPG events waiting to be published to Discord log channels
+  await flushPendingRpgEvents(20).catch(() => {});
 }

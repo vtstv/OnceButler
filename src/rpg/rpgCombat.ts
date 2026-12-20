@@ -26,7 +26,6 @@ import { getUserClanHuntBonusPct } from './rpgClansRepo.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { buildLocaleRecord, localizeRpgItemName, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
-import { recordRpgEvent } from './rpgFeedRepo.js';
 import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 
 export type HuntDifficulty = 'easy' | 'normal' | 'hard' | 'boss';
@@ -211,15 +210,6 @@ export function executeHunt(
       lootItem = pickRandomLootItem(guildId, difficulty);
       if (lootItem) {
         addToInventory(guildId, userId, lootItem.id, 1);
-        if (lootItem.rarity === 'epic' || lootItem.rarity === 'legendary') {
-          recordRpgEvent({
-            guildId,
-            eventType: 'loot',
-            actorId: userId,
-            summary: lootItem.name,
-            meta: { itemName: lootItem.name, rarity: lootItem.rarity, tier: tier.key },
-          });
-        }
       }
     }
   }

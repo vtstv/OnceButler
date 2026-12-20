@@ -12,7 +12,9 @@ import { randomInt } from '../utils/random.js';
 import { checkWalletAchievements } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
-import { recordRpgEvent } from './rpgFeedRepo.js';
+import { insertRpgEventStrict } from './rpgFeedRepo.js';
+import { flushRpgEventById } from './rpgFeedPublisher.js';
+import { t, type Locale } from '../utils/i18n.js';
 import {
   generateBattleLog,
   parseBattleLog,
@@ -85,12 +87,239 @@ export function getPlayerDuels(guildId: string, userId: string, limit = 15): Rpg
   return rows.map(mapDuel);
 }
 
+export interface ResolveDiscordDuelParams {
+  guildId: string;
+  externalId: string;
+  challengerId: string;
+  opponentId: string;
+  betCoins: number;
+  betEnergy: number;
+  taxRate?: number;
+  settings: GuildSettings;
+  locale: Locale;
+  nowMs?: number;
+}
+
+export interface ResolveDiscordDuelResult {
+  ok: boolean;
+  alreadyProcessed: boolean;
+  code?: 'CHALLENGER_NO_ENERGY' | 'OPPONENT_NO_ENERGY' | 'INSUFFICIENT_FUNDS';
+  duel?: RpgDuelRecord;
+  eventId?: number;
+  coinOutcome?: { winnerGain: number; loserLoss: number; tax: number };
+  winnerCrit?: boolean;
+  narrative?: string;
+  winnerItems?: ReturnType<typeof getEquippedItems>;
+  loserItems?: ReturnType<typeof getEquippedItems>;
+}
+
+/**
+ * Atomically resolves a Discord `/duel`: validates resources, computes outcome,
+ * updates energy/mood, coins, XP, quests, achievements, `rpg_duels`, and `rpg_events`
+ * (with durable `needs_discord_publish = 1` flag) inside a SINGLE SQLite transaction.
+ * Zero Discord API calls happen inside the transaction.
+ * Idempotent by `(guild_id, external_id)`.
+ */
+export function resolveDiscordDuelAtomic(params: ResolveDiscordDuelParams): ResolveDiscordDuelResult {
+  const { guildId, externalId, challengerId, opponentId, betCoins, betEnergy, settings, locale } = params;
+  const taxRate = params.taxRate ?? 0.05;
+  const nowMs = params.nowMs ?? Date.now();
+  const db = getDb();
+
+  const tx = db.transaction((): ResolveDiscordDuelResult => {
+    // 1. Idempotency check by stable external duel ID
+    const existingRow = db
+      .prepare(`SELECT * FROM rpg_duels WHERE guild_id = ? AND external_id = ?`)
+      .get(guildId, externalId) as any;
+    if (existingRow) {
+      const existingDuel = mapDuel(existingRow);
+      const existingEv = db
+        .prepare(`SELECT id FROM rpg_events WHERE guild_id = ? AND external_id = ?`)
+        .get(guildId, externalId) as { id: number } | undefined;
+      const safeBet = Math.max(0, existingDuel.betCoins);
+      const tax = safeBet > 0 ? Math.floor(safeBet * Math.min(0.5, Math.max(0, taxRate))) : 0;
+      const winnerGain = Math.max(0, safeBet - tax);
+      return {
+        ok: true,
+        alreadyProcessed: true,
+        duel: existingDuel,
+        eventId: existingEv?.id,
+        coinOutcome: { winnerGain, loserLoss: safeBet, tax },
+        winnerCrit: existingDuel.crit,
+      };
+    }
+
+    // 2. Validate energies and wager balances inside the transaction
+    const challengerStats = getMemberStats(guildId, challengerId);
+    const opponentStats = getMemberStats(guildId, opponentId);
+    if (challengerStats.energy < MIN_ENERGY_TO_DUEL) {
+      return { ok: false, alreadyProcessed: false, code: 'CHALLENGER_NO_ENERGY' };
+    }
+    if (opponentStats.energy < MIN_ENERGY_TO_DUEL) {
+      return { ok: false, alreadyProcessed: false, code: 'OPPONENT_NO_ENERGY' };
+    }
+    const cleanBet = Math.max(0, Math.round(betCoins));
+    if (cleanBet > 0) {
+      if (getWallet(guildId, challengerId).balance < cleanBet || getWallet(guildId, opponentId).balance < cleanBet) {
+        return { ok: false, alreadyProcessed: false, code: 'INSUFFICIENT_FUNDS' };
+      }
+    }
+
+    // 3. Compute battle outcome
+    const challengerCombat = getCombatStats(guildId, challengerId);
+    const opponentCombat = getCombatStats(guildId, opponentId);
+    const challengerAttack = challengerStats.energy + challengerStats.mood / 5 + challengerCombat.attackBonus;
+    const opponentAttack = opponentStats.energy + opponentStats.mood / 5 + opponentCombat.attackBonus;
+    const challengerEff = Math.max(1, challengerAttack - opponentCombat.defenseBonus * 0.5);
+    const opponentEff = Math.max(1, opponentAttack - challengerCombat.defenseBonus * 0.5);
+
+    const challengerCrit = randomInt(1, 100) <= challengerCombat.critChanceBonus;
+    const opponentCrit = randomInt(1, 100) <= opponentCombat.critChanceBonus;
+    const challengerPower = (challengerEff + randomInt(0, 30)) * (challengerCrit ? 1.5 : 1);
+    const opponentPower = (opponentEff + randomInt(0, 30)) * (opponentCrit ? 1.5 : 1);
+
+    const challengerWins = challengerPower > opponentPower;
+    const winnerId = challengerWins ? challengerId : opponentId;
+    const loserId = challengerWins ? opponentId : challengerId;
+    const winnerStats = challengerWins ? challengerStats : opponentStats;
+    const loserStats = challengerWins ? opponentStats : challengerStats;
+    const winnerCrit = challengerWins ? challengerCrit : opponentCrit;
+    const winnerCombat = challengerWins ? challengerCombat : opponentCombat;
+
+    const actualLoss = Math.min(loserStats.energy, betEnergy);
+    const prize = Math.floor(actualLoss * 0.8);
+    const adjustedPrize = Math.floor(prize * (1 + winnerCombat.healthBonus / 100));
+
+    // 4. Persist energy/mood changes
+    winnerStats.energy = Math.min(100, winnerStats.energy + adjustedPrize);
+    winnerStats.mood = Math.min(100, winnerStats.mood + randomInt(3, 8));
+    loserStats.energy = Math.max(0, loserStats.energy - actualLoss);
+    loserStats.mood = Math.max(0, loserStats.mood - randomInt(2, 5));
+    upsertMemberStats(winnerStats);
+    upsertMemberStats(loserStats);
+
+    // 5. Persist coins & duel win/loss counters
+    const coinOutcome = cleanBet > 0 || settings.enableEconomy
+      ? recordDuelOutcome(guildId, winnerId, loserId, cleanBet, taxRate)
+      : { winnerGain: 0, loserLoss: 0, tax: 0 };
+
+    // 6. Persist XP & quests
+    if (settings.enableEconomy && settings.economyEnableRpg) {
+      addRpgXp(guildId, winnerId, 30);
+      addRpgXp(guildId, loserId, 10);
+      if (settings.economyEnableQuests) {
+        incrementQuestProgress(guildId, challengerId, 'duel', 1, settings, nowMs);
+        incrementQuestProgress(guildId, opponentId, 'duel', 1, settings, nowMs);
+      }
+    }
+
+    // 7. Build choreography & narrative
+    const winnerItems = getEquippedItems(guildId, winnerId);
+    const loserItems = getEquippedItems(guildId, loserId);
+    const challengerItems = challengerWins ? winnerItems : loserItems;
+    const opponentItems = challengerWins ? loserItems : winnerItems;
+    const challengerWallet = getWallet(guildId, challengerId);
+    const opponentWallet = getWallet(guildId, opponentId);
+    const battleLog = generateBattleLog({
+      playerWon: challengerWins,
+      winnerCrit,
+      playerClass: challengerWallet.rpgClass,
+      enemyClass: opponentWallet.rpgClass,
+      playerPet: challengerWallet.petKey,
+      enemyPet: opponentWallet.petKey,
+      playerWeaponRarity: resolveWeaponRarity(challengerItems),
+      enemyWeaponRarity: resolveWeaponRarity(opponentItems),
+      playerPower: challengerPower,
+      enemyPower: opponentPower,
+      playerDefense: challengerCombat.defenseBonus,
+      enemyDefense: opponentCombat.defenseBonus,
+      playerCritChance: challengerCombat.critChanceBonus,
+      enemyCritChance: opponentCombat.critChanceBonus,
+      playerHealthBonus: challengerCombat.healthBonus,
+      enemyHealthBonus: opponentCombat.healthBonus,
+    });
+
+    const phraseIndex = randomInt(1, 8);
+    let narrative = t(locale, `duel.battle${phraseIndex}`);
+    if (winnerCrit) {
+      narrative += '\n\n💥 **CRITICAL HIT!**';
+    }
+    if (winnerItems.length > 0 || loserItems.length > 0) {
+      narrative += '\n\n⚔️ **Equipment:**';
+      if (winnerItems.length > 0) {
+        narrative += `\n🏆 ${winnerItems.map((i) => i.definition.name).join(', ')}`;
+      }
+      if (loserItems.length > 0) {
+        narrative += `\n💀 ${loserItems.map((i) => i.definition.name).join(', ')}`;
+      }
+    }
+
+    // 8. Persist completed duel row with stable external_id
+    const info = db.prepare(`
+      INSERT INTO rpg_duels (
+        guild_id, external_id, challenger_id, opponent_id, bet_coins, bet_energy,
+        status, winner_id, loser_id, energy_won, energy_lost, crit,
+        created_at, expires_at, resolved_at, battle_log_json
+      ) VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      guildId,
+      externalId,
+      challengerId,
+      opponentId,
+      cleanBet,
+      betEnergy,
+      winnerId,
+      loserId,
+      adjustedPrize,
+      actualLoss,
+      winnerCrit ? 1 : 0,
+      nowMs,
+      nowMs,
+      nowMs,
+      JSON.stringify(battleLog)
+    );
+
+    if (settings.economyEnableRpg) {
+      checkWalletAchievements(guildId, winnerId);
+    }
+
+    // 9. Strictly persist feed event inside the SAME transaction (outbox pattern, NO Discord call here)
+    const eventId = insertRpgEventStrict({
+      guildId,
+      externalId,
+      eventType: 'duel_win',
+      actorId: winnerId,
+      targetId: loserId,
+      summary: cleanBet > 0 ? `+${cleanBet}` : 'energy',
+      meta: { betCoins: cleanBet, crit: winnerCrit, source: 'discord' },
+      needsDiscordPublish: true,
+      createdAt: nowMs,
+    });
+
+    const row = db.prepare(`SELECT * FROM rpg_duels WHERE id = ?`).get(Number(info.lastInsertRowid)) as any;
+    return {
+      ok: true,
+      alreadyProcessed: false,
+      duel: mapDuel(row),
+      eventId,
+      coinOutcome,
+      winnerCrit,
+      narrative,
+      winnerItems,
+      loserItems,
+    };
+  });
+
+  return tx.immediate();
+}
+
 /**
  * Persists a completed Discord `/duel` match into `rpg_duels` and records the
- * corresponding server feed event so Discord and Web stay completely synchronized.
+ * corresponding server feed event atomically in one transaction.
  */
 export function recordCompletedDiscordDuel(params: {
   guildId: string;
+  externalId?: string;
   challengerId: string;
   opponentId: string;
   winnerId: string;
@@ -106,44 +335,63 @@ export function recordCompletedDiscordDuel(params: {
 }): RpgDuelRecord {
   const nowMs = params.nowMs ?? Date.now();
   const db = getDb();
-  const info = db.prepare(`
-    INSERT INTO rpg_duels (
-      guild_id, challenger_id, opponent_id, bet_coins, bet_energy,
-      status, winner_id, loser_id, energy_won, energy_lost, crit,
-      created_at, expires_at, resolved_at, battle_log_json
-    ) VALUES (?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    params.guildId,
-    params.challengerId,
-    params.opponentId,
-    params.betCoins,
-    params.betEnergy,
-    params.winnerId,
-    params.loserId,
-    params.energyWon,
-    params.energyLost,
-    params.crit ? 1 : 0,
-    nowMs,
-    nowMs,
-    nowMs,
-    params.battleLog ? JSON.stringify(params.battleLog) : null
-  );
+  let eventId: number | null = null;
+  const duel = db.transaction(() => {
+    if (params.externalId) {
+      const existing = db
+        .prepare(`SELECT * FROM rpg_duels WHERE guild_id = ? AND external_id = ?`)
+        .get(params.guildId, params.externalId) as any;
+      if (existing) return mapDuel(existing);
+    }
 
-  if (params.settings.economyEnableRpg) {
-    checkWalletAchievements(params.guildId, params.winnerId);
+    const info = db.prepare(`
+      INSERT INTO rpg_duels (
+        guild_id, external_id, challenger_id, opponent_id, bet_coins, bet_energy,
+        status, winner_id, loser_id, energy_won, energy_lost, crit,
+        created_at, expires_at, resolved_at, battle_log_json
+      ) VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      params.guildId,
+      params.externalId ?? null,
+      params.challengerId,
+      params.opponentId,
+      params.betCoins,
+      params.betEnergy,
+      params.winnerId,
+      params.loserId,
+      params.energyWon,
+      params.energyLost,
+      params.crit ? 1 : 0,
+      nowMs,
+      nowMs,
+      nowMs,
+      params.battleLog ? JSON.stringify(params.battleLog) : null
+    );
+
+    if (params.settings.economyEnableRpg) {
+      checkWalletAchievements(params.guildId, params.winnerId);
+    }
+
+    eventId = insertRpgEventStrict({
+      guildId: params.guildId,
+      externalId: params.externalId ?? null,
+      eventType: 'duel_win',
+      actorId: params.winnerId,
+      targetId: params.loserId,
+      summary: params.betCoins > 0 ? `+${params.betCoins}` : 'energy',
+      meta: { betCoins: params.betCoins, crit: params.crit, source: 'discord' },
+      needsDiscordPublish: true,
+      createdAt: nowMs,
+    });
+
+    const row = db.prepare(`SELECT * FROM rpg_duels WHERE id = ?`).get(Number(info.lastInsertRowid)) as any;
+    return mapDuel(row);
+  }).immediate();
+
+  if (eventId !== null) {
+    void flushRpgEventById(eventId).catch(() => {});
   }
-
-  recordRpgEvent({
-    guildId: params.guildId,
-    eventType: 'duel_win',
-    actorId: params.winnerId,
-    targetId: params.loserId,
-    summary: params.betCoins > 0 ? `+${params.betCoins}` : 'energy',
-    meta: { betCoins: params.betCoins, crit: params.crit, source: 'discord' },
-  });
-
-  const row = db.prepare(`SELECT * FROM rpg_duels WHERE id = ?`).get(Number(info.lastInsertRowid)) as any;
-  return mapDuel(row);
+  return duel;
 }
 
 export function createWebDuelChallenge(
@@ -333,19 +581,27 @@ export function acceptWebDuel(
       checkWalletAchievements(guildId, winnerId);
     }
 
-    recordRpgEvent({
+    const eventId = insertRpgEventStrict({
       guildId,
+      externalId: `web_duel:${duelId}`,
       eventType: 'duel_win',
       actorId: winnerId,
       targetId: loserId,
       summary: betCoins > 0 ? `+${betCoins}` : 'energy',
       meta: { betCoins, crit: winnerCrit },
+      needsDiscordPublish: true,
+      createdAt: nowMs,
     });
 
     const updated = db.prepare(`SELECT * FROM rpg_duels WHERE id = ?`).get(duelId) as any;
-    return { ok: true, duel: mapDuel(updated) };
+    return { ok: true, duel: mapDuel(updated), _eventId: eventId };
   });
-  return tx.immediate();
+  const res = tx.immediate();
+  if ('_eventId' in res && typeof res._eventId === 'number') {
+    void flushRpgEventById(res._eventId).catch(() => {});
+  }
+  if (!res.ok) return { ok: res.ok, error: res.error, code: res.code };
+  return { ok: res.ok, duel: res.duel };
 }
 
 export function cancelOrDeclineWebDuel(

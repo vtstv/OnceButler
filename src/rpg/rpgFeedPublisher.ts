@@ -4,12 +4,17 @@
 
 import { EmbedBuilder, TextChannel, type Client } from 'discord.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
-import type { RpgEventType } from './rpgFeedRepo.js';
+import {
+  getPendingPublishRpgEvents,
+  getRpgEventById,
+  markRpgEventPublished,
+  type RpgEventType,
+} from './rpgFeedRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 
 let clientRef: Client | null = null;
 
-export function setRpgFeedClient(client: Client): void {
+export function setRpgFeedClient(client: Client | null): void {
   clientRef = client;
 }
 
@@ -23,23 +28,40 @@ const EVENT_COLORS: Record<RpgEventType, number> = {
   chest: 0xf59e0b,
 };
 
-export function publishRpgEventToDiscord(data: {
+export interface PublishRpgEventResult {
+  delivered: boolean;
+  permanent: boolean;
+}
+
+export async function publishRpgEventToDiscordAsync(data: {
   guildId: string;
   eventType: RpgEventType;
   actorId?: string | null;
   targetId?: string | null;
   summary: string;
   meta?: Record<string, unknown>;
-}): void {
-  if (!clientRef) return;
+}): Promise<PublishRpgEventResult> {
+  // Rare item drop notifications are intentionally suppressed from Discord & web feed
+  if (data.eventType === 'loot') {
+    return { delivered: false, permanent: true };
+  }
+  if (!clientRef) {
+    return { delivered: false, permanent: false };
+  }
   const settings = getGuildSettings(data.guildId);
   const logChannelId = settings.economyLogChannelId;
-  if (!logChannelId) return;
+  if (!logChannelId) {
+    return { delivered: false, permanent: true };
+  }
 
   const guild = clientRef.guilds.cache.get(data.guildId);
-  if (!guild) return;
+  if (!guild) {
+    return { delivered: false, permanent: false };
+  }
   const channel = guild.channels.cache.get(logChannelId);
-  if (!(channel instanceof TextChannel)) return;
+  if (!(channel instanceof TextChannel)) {
+    return { delivered: false, permanent: false };
+  }
 
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
@@ -76,8 +98,68 @@ export function publishRpgEventToDiscord(data: {
     .setDescription(line)
     .setTimestamp();
 
-  void channel.send({
-    embeds: [embed],
-    allowedMentions: { parse: [] },
-  }).catch(() => {});
+  try {
+    await channel.send({
+      embeds: [embed],
+      allowedMentions: { parse: [] },
+    });
+    return { delivered: true, permanent: true };
+  } catch {
+    return { delivered: false, permanent: false };
+  }
+}
+
+export function publishRpgEventToDiscord(data: {
+  guildId: string;
+  eventType: RpgEventType;
+  actorId?: string | null;
+  targetId?: string | null;
+  summary: string;
+  meta?: Record<string, unknown>;
+}): void {
+  void publishRpgEventToDiscordAsync(data).catch(() => {});
+}
+
+export async function flushRpgEventById(eventId: number): Promise<boolean> {
+  const ev = getRpgEventById(eventId);
+  if (!ev || !ev.needsDiscordPublish || ev.discordPublishedAt) return false;
+  const res = await publishRpgEventToDiscordAsync({
+    guildId: ev.guildId,
+    eventType: ev.eventType,
+    actorId: ev.actorId,
+    targetId: ev.targetId,
+    summary: ev.summary,
+    meta: ev.meta,
+  });
+  if (res.delivered || res.permanent) {
+    markRpgEventPublished(ev.id, res.delivered);
+  }
+  return res.delivered;
+}
+
+export async function flushPendingRpgEvents(limit = 20): Promise<{ delivered: number; skipped: number; failed: number }> {
+  const pending = getPendingPublishRpgEvents(limit);
+  let delivered = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const ev of pending) {
+    const res = await publishRpgEventToDiscordAsync({
+      guildId: ev.guildId,
+      eventType: ev.eventType,
+      actorId: ev.actorId,
+      targetId: ev.targetId,
+      summary: ev.summary,
+      meta: ev.meta,
+    });
+    if (res.delivered) {
+      markRpgEventPublished(ev.id, true);
+      delivered += 1;
+    } else if (res.permanent) {
+      markRpgEventPublished(ev.id, false);
+      skipped += 1;
+    } else {
+      failed += 1;
+    }
+  }
+  return { delivered, skipped, failed };
 }

@@ -1438,6 +1438,10 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     'ALTER TABLE rpg_mp_games ADD COLUMN discord_sync_attempts INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE rpg_mp_games ADD COLUMN discord_sync_next_retry_at INTEGER DEFAULT NULL',
     'ALTER TABLE rpg_mp_games ADD COLUMN discord_sync_last_error TEXT DEFAULT NULL',
+    'ALTER TABLE rpg_duels ADD COLUMN external_id TEXT DEFAULT NULL',
+    'ALTER TABLE rpg_events ADD COLUMN external_id TEXT DEFAULT NULL',
+    'ALTER TABLE rpg_events ADD COLUMN needs_discord_publish INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE rpg_events ADD COLUMN discord_published_at INTEGER DEFAULT NULL',
   ];
   for (const sql of mpSyncCols) {
     try {
@@ -1446,6 +1450,18 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       if (!e.message.includes('duplicate column')) throw e;
     }
   }
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_duels_external_id
+      ON rpg_duels(guild_id, external_id)
+      WHERE external_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_events_external_id
+      ON rpg_events(guild_id, external_id)
+      WHERE external_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_rpg_events_pending_publish
+      ON rpg_events(needs_discord_publish, id)
+      WHERE needs_discord_publish = 1 AND discord_published_at IS NULL;
+  `);
 
   try {
     db.exec(`

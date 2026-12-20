@@ -27,11 +27,11 @@ import { executeDailyClaim, executePlayerTransfer, executeWorkClaim } from '../.
 import { executeBankDeposit, executeBankWithdraw } from '../../rpg/rpgBankService.js';
 import { executeBossHit, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from '../../rpg/rpgClansRepo.js';
-import { adoptOrUpgradePet, selectRpgClass } from '../../rpg/rpgClassesPets.js';
+import { performPetAction, selectRpgClass } from '../../rpg/rpgClassesPets.js';
 import { executeHunt } from '../../rpg/rpgCombat.js';
 import { craftMinorEnergyPotion, salvageBulkItems, salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
 import { executeCampfireRest } from '../../rpg/rpgEnergyService.js';
-import { recordRpgEvent } from '../../rpg/rpgFeedRepo.js';
+import { flushRpgEventById } from '../../rpg/rpgFeedPublisher.js';
 import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
 import { buildDuelChallengeButtons } from '../../rpg/rpgDuelButtonHandler.js';
 import { registerWebRpgCasinoRoutes } from './guildRpgCasinoRoutes.js';
@@ -81,7 +81,23 @@ const clanCreateSchema = z.object({ name: z.string().trim().min(2).max(28) });
 const classSchema = z.object({ classKey: z.enum(['warrior', 'rogue', 'mage', 'guardian']) });
 const genderSchema = z.object({ gender: z.enum(['male', 'female']) });
 const avatarModeSchema = z.object({ avatarMode: z.enum(['discord', 'class']) });
-const petSchema = z.object({ petKey: z.enum(['fox', 'wolf', 'owl', 'cat']) });
+const petSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('buy'),
+    petKey: z.enum(['fox', 'wolf', 'owl', 'cat']),
+  }),
+  z.object({
+    action: z.literal('select'),
+    petKey: z.enum(['fox', 'wolf', 'owl', 'cat']),
+  }),
+  z.object({
+    action: z.literal('upgrade'),
+    petKey: z.enum(['fox', 'wolf', 'owl', 'cat']),
+    expectedLevel: z.number().int().min(1).max(5),
+    expectedCostCoins: z.number().int().min(0),
+    expectedCostShards: z.number().int().min(0),
+  }),
+]);
 const robSchema = z.object({ targetUserId: z.string().regex(SNOWFLAKE_REGEX) });
 const duelChallengeSchema = z.object({
   opponentId: z.string().regex(SNOWFLAKE_REGEX),
@@ -257,8 +273,12 @@ export function registerGuildRpgGameActionsRoutes(
     const { guildId, userId, settings } = getContext(request);
     const dropId = Number.parseInt((request.params as { dropId: string }).dropId, 10);
     if (!Number.isInteger(dropId) || dropId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid drop ID');
-    const res = claimRpgDropAtomic(dropId, guildId, userId);
+    const res = claimRpgDropAtomic(dropId, guildId, userId, { source: 'web' });
     if (!res.success || !res.drop) return sendError(reply, 409, 'DROP_UNAVAILABLE', res.reason ?? 'already_claimed');
+
+    if (res.eventId !== undefined) {
+      void flushRpgEventById(res.eventId).catch(() => {});
+    }
 
     // Best-effort sync to Discord drop message
     const guild = client.guilds.cache.get(guildId);
@@ -285,13 +305,6 @@ export function registerGuildRpgGameActionsRoutes(
       }
     }
     const item = res.drop.rewardItemId ? getItemDefinition(res.drop.rewardItemId) : null;
-    recordRpgEvent({
-      guildId,
-      eventType: 'chest',
-      actorId: userId,
-      summary: item ? `${res.drop.rewardCoins} + ${item.name}` : String(res.drop.rewardCoins),
-      meta: { coins: res.drop.rewardCoins, itemName: item?.name ?? null, rarity: item?.rarity ?? null },
-    });
     return sendOk(reply, { dropId, rewardCoins: res.drop.rewardCoins, rewardItemName: item?.name ?? null });
   });
 
@@ -628,9 +641,18 @@ export function registerGuildRpgGameActionsRoutes(
     const { guildId, userId, settings } = getContext(request);
     if (!settings.economyEnablePets) return sendError(reply, 403, 'MODULE_DISABLED', 'Pets disabled');
     const parsed = petSchema.safeParse(request.body);
-    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid pet');
-    const res = adoptOrUpgradePet(guildId, userId, parsed.data.petKey, settings);
-    if (!res.ok) return sendError(reply, 409, 'PET_FAILED', res.error ?? 'Could not adopt/upgrade pet');
+    if (!parsed.success) {
+      return sendError(reply, 400, 'PET_ACTION_REQUIRED', 'Explicit pet action (buy, select, or upgrade with expectedLevel and cost) is required');
+    }
+    const res = performPetAction(guildId, userId, parsed.data.petKey, parsed.data, settings);
+    if (!res.ok) {
+      const httpStatus = res.code === 'DISABLED' ? 403 : res.code === 'ACTION_REQUIRED' ? 400 : 409;
+      return sendError(reply, httpStatus, res.code ?? 'PET_FAILED', res.error ?? 'Could not perform pet action', {
+        currentLevel: res.currentLevel,
+        actualCostCoins: res.actualCostCoins,
+        actualCostShards: res.actualCostShards,
+      });
+    }
     return sendOk(reply, res);
   });
 

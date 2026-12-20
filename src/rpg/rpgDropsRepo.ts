@@ -3,7 +3,8 @@
 // Licensed under MIT License
 
 import { getDb } from '../database/db.js';
-import { addToInventory } from '../database/repositories/inventoryRepo.js';
+import { addToInventory, getItemDefinition } from '../database/repositories/inventoryRepo.js';
+import { insertRpgEventStrict } from './rpgFeedRepo.js';
 
 export interface RpgDropRecord {
   id: number;
@@ -68,10 +69,12 @@ export function getRpgDropById(id: number): RpgDropRecord | null {
 export function claimRpgDropAtomic(
   dropId: number,
   guildId: string,
-  userId: string
-): { success: boolean; reason?: 'not_found' | 'already_claimed' | 'expired'; drop?: RpgDropRecord } {
+  userId: string,
+  options?: { source?: 'discord' | 'web' }
+): { success: boolean; reason?: 'not_found' | 'already_claimed' | 'expired'; drop?: RpgDropRecord; eventId?: number } {
   const db = getDb();
   const now = Date.now();
+  const source = options?.source ?? 'discord';
 
   const tx = db.transaction(() => {
     const existing = getRpgDropById(dropId);
@@ -112,13 +115,27 @@ export function claimRpgDropAtomic(
       addToInventory(guildId, userId, existing.rewardItemId, 1);
     }
 
+    // Write chest event atomically in the SAME transaction (no Discord call inside tx!)
+    const item = existing.rewardItemId ? getItemDefinition(existing.rewardItemId) : null;
+    const eventId = insertRpgEventStrict({
+      guildId,
+      externalId: `drop:${dropId}`,
+      eventType: 'chest',
+      actorId: userId,
+      summary: item ? `${existing.rewardCoins} + ${item.name}` : String(existing.rewardCoins),
+      meta: { coins: existing.rewardCoins, itemName: item?.name ?? null, rarity: item?.rarity ?? null, source },
+      needsDiscordPublish: true,
+      createdAt: now,
+    });
+
     return {
       success: true as const,
       drop: { ...existing, claimedBy: userId, claimedAt: now },
+      eventId,
     };
   });
 
-  return tx();
+  return tx.immediate();
 }
 
 export function getActiveUnclaimedDrops(guildId: string, limit = 10): RpgDropRecord[] {
