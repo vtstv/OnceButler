@@ -16,7 +16,6 @@ import {
 import {
   depositToBank,
   getWallet,
-  purchaseItem,
   withdrawFromBank,
 } from '../database/repositories/economyRepo.js';
 import {
@@ -33,6 +32,7 @@ import { buildHuntDescription, executeHunt, type HuntDifficulty, type HuntEncoun
 import { handleDropClaimButton } from './rpgDropsService.js';
 import { handleDuelChallengeButton } from './rpgDuelButtonHandler.js';
 import { handleRpgV2Interaction } from './rpgInteractionsV2.js';
+import { purchaseShopRoleSafe } from './rpgRolePurchaseService.js';
 import { formatRelativeTimestamp, getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import {
   buildHuntMenuView,
@@ -291,22 +291,23 @@ export async function handleRpgInteraction(
       const parts = interaction.customId.split(':');
       const page = Number.parseInt(parts[2] ?? '0', 10) || 0;
       const itemId = Number.parseInt(interaction.values[0] ?? '', 10);
-      const res = purchaseItem(guild.id, interaction.user.id, itemId);
-      if (!res.success || !res.item) {
+      const res = await purchaseShopRoleSafe(interaction.client, guild.id, interaction.user.id, itemId);
+      if (!res.ok) {
         await interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
         return;
       }
-      if (res.item.roleId) {
-        const member = await guild.members.fetch(interaction.user.id).catch(() => null);
-        const role = guild.roles.cache.get(res.item.roleId);
-        if (member && role) await member.roles.add(role, `Shop: ${res.item.name}`).catch(() => {});
-      }
       const next = buildShopMenuView(guild, interaction.user.id, settings, 'roles', page);
       await interaction.update(next).catch(() => {});
+      const messageKey =
+        res.status === 'granted'
+          ? 'rpg.int.bought'
+          : res.status === 'pending_role'
+            ? 'rpg.int.rolePending'
+            : 'rpg.int.roleRefunded';
       await interaction.followUp({
-        content: tRpg(locale, 'rpg.int.bought', {
-          item: res.item.name,
-          price: res.item.price.toLocaleString(),
+        content: tRpg(locale, messageKey, {
+          item: res.purchase.itemName,
+          price: res.purchase.price.toLocaleString(),
           emoji,
         }),
         flags: MessageFlags.Ephemeral,

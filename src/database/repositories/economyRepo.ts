@@ -319,6 +319,42 @@ export function removeBalancePreferCashThenBank(
   return tx();
 }
 
+/**
+ * Refunds exact amounts back to cash (`balance`) and `bank` without inflating `total_earned`.
+ */
+export function refundBalanceToSources(
+  guildId: string,
+  userId: string,
+  fromCash: number,
+  fromBank: number
+): void {
+  const cash = Math.max(0, Math.round(fromCash));
+  const bank = Math.max(0, Math.round(fromBank));
+  if (cash === 0 && bank === 0) return;
+  const db = getDb();
+  const tx = db.transaction(() => {
+    ensureWalletRow(guildId, userId);
+    db.prepare(
+      `UPDATE economy_wallets
+       SET balance = balance + ?, bank = bank + ?
+       WHERE guild_id = ? AND user_id = ?`
+    ).run(cash, bank, guildId, userId);
+  });
+  tx();
+}
+
+/**
+ * Restores 1 unit of stock for a limited-stock shop item (stock >= 0).
+ * Does not modify unlimited items (stock = -1).
+ */
+export function restoreShopItemStock(itemId: number): boolean {
+  const db = getDb();
+  const res = db
+    .prepare(`UPDATE economy_shop SET stock = stock + 1 WHERE id = ? AND stock >= 0`)
+    .run(itemId);
+  return res.changes > 0;
+}
+
 export function addShards(guildId: string, userId: string, amount: number): number {
   const delta = Math.round(amount);
   const db = getDb();

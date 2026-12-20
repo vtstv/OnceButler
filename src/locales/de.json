@@ -802,6 +802,8 @@
   "rpg.int.bankModeLabel": "Modus (deposit / withdraw)",
   "rpg.int.bankAmountLabel": "Betrag",
   "rpg.int.bought": "✅ Gekauft: **{item}** für **{price}** {emoji}!",
+  "rpg.int.rolePending": "⏳ Zahlung für **{item}** (**{price}** {emoji}) reserviert, Rollenvergabe in Discord steht noch aus. Erneut versuchen ohne erneute Abbuchung.",
+  "rpg.int.roleRefunded": "↩️ Discord-Rolle **{item}** konnte nicht vergeben werden. **{price}** {emoji} wurden zurückerstattet.",
   "rpg.int.actionFailed": "❌ Aktion fehlgeschlagen.",
   "rpg.int.invalidAmount": "❌ Ungültiger Betrag.",
   "rpg.int.insufficientFunds": "❌ Nicht genug Guthaben.",

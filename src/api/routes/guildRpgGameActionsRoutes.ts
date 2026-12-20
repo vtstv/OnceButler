@@ -11,7 +11,6 @@ import {
   depositToBank,
   getShopItem,
   logTransaction,
-  purchaseItem,
   removeBalance,
   updateWallet,
   withdrawFromBank,
@@ -42,6 +41,11 @@ import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } fro
 import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
 import { claimDailyQuest, incrementQuestProgress, type QuestKey } from '../../rpg/rpgQuestsService.js';
 import { executeRobbery } from '../../rpg/rpgRobService.js';
+import {
+  fulfillRolePurchase,
+  getRolePurchaseById,
+  purchaseShopRoleSafe,
+} from '../../rpg/rpgRolePurchaseService.js';
 import { randomInt } from '../../utils/random.js';
 import { requireGuildMember } from '../auth/rbac.js';
 import { sendError, sendOk } from '../utils/httpHelpers.js';
@@ -83,6 +87,7 @@ const duelChallengeSchema = z.object({
   betCoins: z.number().int().min(0).max(1_000_000).optional().default(0),
 });
 const shopBuySchema = z.object({ quantity: z.number().int().min(1).max(99).default(1) });
+const roleBuySchema = z.object({ idempotencyKey: z.string().trim().min(1).max(128).optional() });
 const flipSchema = z.object({
   bet: z.number().int().positive().max(1_000_000),
   choice: z.enum(['heads', 'tails']),
@@ -294,20 +299,115 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.enableEconomy || !settings.economyEnableShop) return sendError(reply, 403, 'MODULE_DISABLED', 'Shop disabled');
     const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
     if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
-    const shopItem = getShopItem(itemId);
-    if (!shopItem || shopItem.guildId !== guildId || !shopItem.enabled) return sendError(reply, 404, 'NOT_FOUND', 'Shop item not found');
-    const result = purchaseItem(guildId, userId, itemId);
-    if (!result.success) return sendError(reply, 409, 'PURCHASE_FAILED', result.error ?? 'Purchase failed');
+    const parsedBody = roleBuySchema.safeParse(request.body ?? {});
+    const headerKey = typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined;
+    const idempotencyKey = (parsedBody.success ? parsedBody.data.idempotencyKey : undefined) ?? headerKey ?? null;
 
-    let roleAssigned = false;
-    if (shopItem.roleId) {
-      const guild = client.guilds.cache.get(guildId);
-      const member = guild?.members.cache.get(userId) ?? await guild?.members.fetch(userId).catch(() => null);
-      if (member) {
-        await member.roles.add(shopItem.roleId).then(() => { roleAssigned = true; }).catch(() => {});
-      }
+    const shopItem = getShopItem(itemId);
+    if (!shopItem && !idempotencyKey) return sendError(reply, 404, 'NOT_FOUND', 'Shop item not found');
+    if (shopItem && shopItem.guildId !== guildId) return sendError(reply, 404, 'NOT_FOUND', 'Shop item not found');
+
+    const res = await purchaseShopRoleSafe(client, guildId, userId, itemId, idempotencyKey);
+    if (!res.ok) {
+      const httpStatus = res.code === 'NOT_FOUND' ? 404 : 409;
+      return sendError(reply, httpStatus, res.code, res.error);
     }
-    return sendOk(reply, { purchased: shopItem.name, price: shopItem.price, roleAssigned });
+
+    if (res.status === 'granted') {
+      return sendOk(reply, {
+        purchaseId: res.purchase.id,
+        status: 'granted',
+        purchased: res.purchase.itemName,
+        price: res.purchase.price,
+        roleAssigned: true,
+        refunded: false,
+        fromCash: res.purchase.fromCash,
+        fromBank: res.purchase.fromBank,
+        reused: res.kind === 'existing',
+      });
+    }
+
+    if (res.status === 'pending_role') {
+      return sendOk(
+        reply,
+        {
+          purchaseId: res.purchase.id,
+          status: 'pending_role',
+          purchased: res.purchase.itemName,
+          price: res.purchase.price,
+          roleAssigned: false,
+          refunded: false,
+          error: res.error ?? 'Discord role assignment pending retry',
+          reused: res.kind === 'existing',
+        },
+        202
+      );
+    }
+
+    return sendError(
+      reply,
+      409,
+      'ROLE_ASSIGN_FAILED_REFUNDED',
+      res.error ?? 'Discord role could not be assigned; payment refunded',
+      {
+        purchaseId: res.purchase.id,
+        status: 'refunded',
+        refunded: true,
+        fromCash: res.purchase.fromCash,
+        fromBank: res.purchase.fromBank,
+        stockRestored: res.stockRestored,
+      }
+    );
+  });
+
+  app.post(`${base}/shop/role/purchases/:purchaseId/retry`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    const purchaseId = Number.parseInt((request.params as { purchaseId: string }).purchaseId, 10);
+    if (!Number.isInteger(purchaseId) || purchaseId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid purchase ID');
+    const existing = getRolePurchaseById(purchaseId);
+    if (!existing || existing.guildId !== guildId || existing.userId !== userId) {
+      return sendError(reply, 404, 'NOT_FOUND', 'Purchase not found');
+    }
+    const res = await fulfillRolePurchase(client, purchaseId);
+    if (res.status === 'granted') {
+      return sendOk(reply, {
+        purchaseId: res.purchase.id,
+        status: 'granted',
+        purchased: res.purchase.itemName,
+        price: res.purchase.price,
+        roleAssigned: true,
+        refunded: false,
+      });
+    }
+    if (res.status === 'pending_role') {
+      return sendOk(
+        reply,
+        {
+          purchaseId: res.purchase.id,
+          status: 'pending_role',
+          purchased: res.purchase.itemName,
+          price: res.purchase.price,
+          roleAssigned: false,
+          refunded: false,
+          error: res.error ?? 'Discord role assignment pending retry',
+        },
+        202
+      );
+    }
+    return sendError(
+      reply,
+      409,
+      'ROLE_ASSIGN_FAILED_REFUNDED',
+      res.error ?? 'Discord role could not be assigned; payment refunded',
+      {
+        purchaseId: res.purchase.id,
+        status: 'refunded',
+        refunded: true,
+        fromCash: res.purchase.fromCash,
+        fromBank: res.purchase.fromBank,
+        stockRestored: res.stockRestored,
+      }
+    );
   });
 
   app.post(`${base}/shop/item/:itemId/buy`, { preHandler: guard }, async (request, reply) => {
