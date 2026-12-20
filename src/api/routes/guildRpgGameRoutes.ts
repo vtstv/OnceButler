@@ -38,6 +38,7 @@ import {
   syncMpChallengeDiscordMessage,
 } from '../../rpg/rpgMpRepo.js';
 import { QUEST_TIMEZONE, ensureDailyQuests, getNextQuestResetAt } from '../../rpg/rpgQuestsService.js';
+import { getRolePurchasesForUser } from '../../rpg/rpgRolePurchaseService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
 import { requireGuildMember } from '../auth/rbac.js';
 import { resolveRpgAvatarUrl } from '../../rpg/rpgFormat.js';
@@ -394,7 +395,7 @@ export function registerGuildRpgGameRoutes(
       combatStats,
       modifiers: { ...modifiers, clanHuntBonusPct },
       inventory,
-      shop: { roles: roleShop, gear: gearShop },
+      shop: { roles: roleShop, gear: gearShop, purchases: getRolePurchasesForUser(guildId, userId, 20) },
       quests,
       activeBoss,
       userClan,

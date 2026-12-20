@@ -44,6 +44,7 @@ import { executeRobbery } from '../../rpg/rpgRobService.js';
 import {
   fulfillRolePurchase,
   getRolePurchaseById,
+  getRolePurchasesForUser,
   purchaseShopRoleSafe,
 } from '../../rpg/rpgRolePurchaseService.js';
 import { randomInt } from '../../utils/random.js';
@@ -309,8 +310,14 @@ export function registerGuildRpgGameActionsRoutes(
 
     const res = await purchaseShopRoleSafe(client, guildId, userId, itemId, idempotencyKey);
     if (!res.ok) {
-      const httpStatus = res.code === 'NOT_FOUND' ? 404 : 409;
-      return sendError(reply, httpStatus, res.code, res.error);
+      const httpStatus =
+        res.code === 'NOT_FOUND'
+          ? 404
+          : res.code === 'DISCORD_UNAVAILABLE'
+            ? 503
+            : 409;
+      const errCode = res.code === 'ALREADY_OWNED' ? 'ROLE_ALREADY_OWNED' : res.code;
+      return sendError(reply, httpStatus, errCode, res.error);
     }
 
     if (res.status === 'granted') {
@@ -358,6 +365,11 @@ export function registerGuildRpgGameActionsRoutes(
         stockRestored: res.stockRestored,
       }
     );
+  });
+
+  app.get(`${base}/shop/role/purchases`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId } = getContext(request);
+    return sendOk(reply, { purchases: getRolePurchasesForUser(guildId, userId, 20) });
   });
 
   app.post(`${base}/shop/role/purchases/:purchaseId/retry`, { preHandler: guard }, async (request, reply) => {
