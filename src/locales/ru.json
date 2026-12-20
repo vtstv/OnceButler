@@ -1069,5 +1069,20 @@
   "rpg.contracts.advice.upgrade_atk_crit": "Тактика верная — усильте атаку, шанс крита или заточку экипировки.",
   "rpg.contracts.advice.upgrade_def_hp": "Тактика верная — усильте защиту, здоровье или заточку брони и щита.",
   "rpg.contracts.advice.challenge_no_crit_flank": "Крит отключён — используйте «Засаду», чтобы обойти лобовую броню.",
-  "rpg.contracts.advice.challenge_no_crit_gear": "Крит отключён — здесь решает чистая сила атаки и заточка экипировки."
+  "rpg.contracts.advice.challenge_no_crit_gear": "Крит отключён — здесь решает чистая сила атаки и заточка экипировки.",
+  "rpg.deviceLogin.modalTitle": "Вход в rpg.murr.li",
+  "rpg.deviceLogin.codeLabel": "Одноразовый код с экрана входа",
+  "rpg.deviceLogin.codePlaceholder": "Например: ABCD-EFGH",
+  "rpg.deviceLogin.confirmTitle": "Подтверждение входа на rpg.murr.li",
+  "rpg.deviceLogin.confirmWarning": "Подтверждай только вход, который ты сам начал на rpg.murr.li. Не вводи коды, присланные другими людьми.",
+  "rpg.deviceLogin.confirmAccount": "Аккаунт: **{user}**",
+  "rpg.deviceLogin.btnConfirm": "Подтвердить",
+  "rpg.deviceLogin.btnCancel": "Отмена",
+  "rpg.deviceLogin.invalidCode": "❌ Неверный или просроченный код. Запросите новый код на сайте rpg.murr.li.",
+  "rpg.deviceLogin.rateLimited": "⏳ Слишком много попыток. Подождите несколько минут и попробуйте снова.",
+  "rpg.deviceLogin.approved": "✅ Вход подтверждён! Вернитесь на телефон и нажмите «Продолжить».",
+  "rpg.deviceLogin.cancelled": "❌ Вход отменён. Этот код больше не действует.",
+  "rpg.deviceLogin.noAccess": "🚫 У вашего аккаунта нет доступа ни к одному серверу с включённой RPG-игрой.",
+  "rpg.deviceLogin.wrongUser": "❌ Это подтверждение относится к другому пользователю.",
+  "rpg.deviceLogin.expiredOrHandled": "⏰ Запрос на вход уже истёк или был обработан."
 }

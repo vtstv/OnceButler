@@ -714,4 +714,12 @@ export const commands = [
         .setDescription('View your or another member profile card')
         .addUserOption(opt => opt.setName('user').setDescription('Target member')))
     .addSubcommand(sub => sub.setName('edit').setDescription('Edit your in-game name, favorite game, timezone, and bio')),
+
+  // RPG commands (desktop Discord login for rpg.murr.li)
+  new SlashCommandBuilder()
+    .setName('rpg')
+    .setDescription('OnceButler RPG commands')
+    .addSubcommand(sub =>
+      sub.setName('login')
+        .setDescription('Sign in to rpg.murr.li using a one-time code from your phone')),
 ];

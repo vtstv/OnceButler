@@ -1069,5 +1069,20 @@
   "rpg.contracts.advice.upgrade_atk_crit": "Richtige Taktik — stärke Angriff, Krit oder Ausrüstungs-Upgrades.",
   "rpg.contracts.advice.upgrade_def_hp": "Richtige Taktik — stärke Abwehr, LP oder Rüstungs-Upgrades.",
   "rpg.contracts.advice.challenge_no_crit_flank": "Krit ist aus — nutze Hinterhalt, um die Frontrüstung zu umgehen.",
-  "rpg.contracts.advice.challenge_no_crit_gear": "Krit ist aus — reine Angriffskraft und Upgrades entscheiden."
+  "rpg.contracts.advice.challenge_no_crit_gear": "Krit ist aus — reine Angriffskraft und Upgrades entscheiden.",
+  "rpg.deviceLogin.modalTitle": "Bei rpg.murr.li anmelden",
+  "rpg.deviceLogin.codeLabel": "Einmalcode vom Anmeldebildschirm",
+  "rpg.deviceLogin.codePlaceholder": "Beispiel: ABCD-EFGH",
+  "rpg.deviceLogin.confirmTitle": "Anmeldung bei rpg.murr.li bestätigen",
+  "rpg.deviceLogin.confirmWarning": "Bestätige nur eine Anmeldung, die du selbst auf rpg.murr.li gestartet hast. Gib keine Codes ein, die dir andere Personen geschickt haben.",
+  "rpg.deviceLogin.confirmAccount": "Konto: **{user}**",
+  "rpg.deviceLogin.btnConfirm": "Bestätigen",
+  "rpg.deviceLogin.btnCancel": "Abbrechen",
+  "rpg.deviceLogin.invalidCode": "❌ Ungültiger oder abgelaufener Code. Fordere auf rpg.murr.li einen neuen Code an.",
+  "rpg.deviceLogin.rateLimited": "⏳ Zu viele Versuche. Bitte warte einige Minuten und versuche es erneut.",
+  "rpg.deviceLogin.approved": "✅ Anmeldung bestätigt! Kehre zu deinem Smartphone zurück und tippe auf Weiter.",
+  "rpg.deviceLogin.cancelled": "❌ Anmeldung abgebrochen. Dieser Code ist nicht mehr gültig.",
+  "rpg.deviceLogin.noAccess": "🚫 Dein Konto hat keinen Zugriff auf einen Server mit aktiviertem RPG.",
+  "rpg.deviceLogin.wrongUser": "❌ Diese Bestätigung gehört einem anderen Benutzer.",
+  "rpg.deviceLogin.expiredOrHandled": "⏰ Diese Anmeldeanfrage ist bereits abgelaufen oder bearbeitet."
 }

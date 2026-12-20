@@ -109,6 +109,13 @@ export function createHmacAuthHook(secret: string, nonceCache = new NonceReplayC
       return reply;
     }
 
+    // Reserve all-zero snowflake strictly for pre-auth device login endpoints
+    const pathname = request.url.split('?')[0];
+    if (userIdHeader === '000000000000000000' && !pathname.startsWith('/api/v1/auth/device/')) {
+      sendUnauthorized(reply, 'INVALID_USER_ID', 'Invalid Discord user ID header');
+      return reply;
+    }
+
     if (!SIGNATURE_REGEX.test(sigHeader)) {
       sendUnauthorized(reply, 'INVALID_SIGNATURE', 'Malformed signature format');
       return reply;

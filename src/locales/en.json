@@ -1069,5 +1069,20 @@
   "rpg.contracts.advice.upgrade_atk_crit": "Right tactic — boost Attack, Crit, or gear upgrades.",
   "rpg.contracts.advice.upgrade_def_hp": "Right tactic — boost Defense, HP, or armor upgrades.",
   "rpg.contracts.advice.challenge_no_crit_flank": "Crits are disabled — use Ambush to bypass frontal armor.",
-  "rpg.contracts.advice.challenge_no_crit_gear": "Crits are disabled — raw Attack and upgraded gear decide this fight."
+  "rpg.contracts.advice.challenge_no_crit_gear": "Crits are disabled — raw Attack and upgraded gear decide this fight.",
+  "rpg.deviceLogin.modalTitle": "Sign in to rpg.murr.li",
+  "rpg.deviceLogin.codeLabel": "One-time code from the login screen",
+  "rpg.deviceLogin.codePlaceholder": "Example: ABCD-EFGH",
+  "rpg.deviceLogin.confirmTitle": "Confirm login to rpg.murr.li",
+  "rpg.deviceLogin.confirmWarning": "Only confirm a login that you started yourself on rpg.murr.li. Do not enter codes sent by other people.",
+  "rpg.deviceLogin.confirmAccount": "Account: **{user}**",
+  "rpg.deviceLogin.btnConfirm": "Confirm",
+  "rpg.deviceLogin.btnCancel": "Cancel",
+  "rpg.deviceLogin.invalidCode": "❌ Invalid or expired code. Request a new code on rpg.murr.li.",
+  "rpg.deviceLogin.rateLimited": "⏳ Too many attempts. Please wait a few minutes and try again.",
+  "rpg.deviceLogin.approved": "✅ Login confirmed! Return to your phone and tap Continue.",
+  "rpg.deviceLogin.cancelled": "❌ Login cancelled. This code is no longer valid.",
+  "rpg.deviceLogin.noAccess": "🚫 Your account does not have access to any server with RPG enabled.",
+  "rpg.deviceLogin.wrongUser": "❌ This confirmation belongs to another user.",
+  "rpg.deviceLogin.expiredOrHandled": "⏰ This login request has already expired or been handled."
 }

@@ -48,6 +48,10 @@ export async function createControlApiServer(
       redact: [
         'req.headers["x-ob-signature"]',
         'req.headers.authorization',
+        'req.headers.cookie',
+        'req.body.requestSecret',
+        'req.body.previousRequestSecret',
+        'req.body.code',
         'req.body.steamNewsGeminiKey',
         'req.body.steamNewsTokenHarborKey',
         'req.body.aiApiKey',

@@ -28,6 +28,7 @@ import { handleLfgCommand } from './lfg.js';
 import { handleStreamsCommand } from './streams.js';
 import { handleBirthdayCommand } from './birthdays.js';
 import { handleProfileCommand } from './profile.js';
+import { handleRpgCommand } from './rpgLogin.js';
 
 export { commands };
 export { handleGiveawayButton, handleBlackjackButton, handleCasinoInteraction, handleCasinoModal, handleBlackjackCasinoButton };
@@ -172,6 +173,9 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
         break;
       case 'profile':
         await handleProfileCommand(interaction);
+        break;
+      case 'rpg':
+        await handleRpgCommand(interaction);
         break;
     }
     console.log(`[CMD] /${interaction.commandName} completed successfully`);

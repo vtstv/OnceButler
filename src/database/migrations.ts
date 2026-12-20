@@ -1549,4 +1549,39 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       ON rpg_seasons(guild_id, season_number)
     `);
   }
+
+  // Desktop Discord device-code login for rpg.murr.li (stores only SHA-256 hashes of codes/secrets)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rpg_device_auth_requests (
+      id TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL,
+      request_secret_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      pending_user_id TEXT DEFAULT NULL,
+      pending_username TEXT DEFAULT NULL,
+      pending_global_name TEXT DEFAULT NULL,
+      pending_avatar TEXT DEFAULT NULL,
+      confirm_nonce TEXT DEFAULT NULL,
+      approved_user_id TEXT DEFAULT NULL,
+      approved_username TEXT DEFAULT NULL,
+      approved_global_name TEXT DEFAULT NULL,
+      approved_avatar TEXT DEFAULT NULL,
+      deny_reason TEXT DEFAULT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      approved_at INTEGER DEFAULT NULL,
+      consumed_at INTEGER DEFAULT NULL,
+      cancelled_at INTEGER DEFAULT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rpg_device_auth_code_hash
+      ON rpg_device_auth_requests(code_hash, status);
+    CREATE INDEX IF NOT EXISTS idx_rpg_device_auth_expires
+      ON rpg_device_auth_requests(expires_at);
+
+    CREATE TABLE IF NOT EXISTS rpg_device_auth_rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      hits INTEGER NOT NULL,
+      reset_at INTEGER NOT NULL
+    );
+  `);
 }
