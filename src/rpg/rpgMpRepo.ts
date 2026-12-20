@@ -21,11 +21,35 @@ import {
   type DurakAction,
   type DurakState,
 } from './rpgDurakEngine.js';
+import {
+  applyDicePokerAction,
+  initDicePokerState,
+  sanitizeDicePokerView,
+  type DicePokerState,
+} from './rpgDicePokerEngine.js';
+import {
+  applyCheckersMove,
+  initCheckersState,
+  sanitizeCheckersView,
+  type CheckerPos,
+  type CheckersState,
+} from './rpgCheckersEngine.js';
+import {
+  applyChessDrawAction,
+  applyChessMove,
+  initChessState,
+  sanitizeChessView,
+  type ChessState,
+} from './rpgChessEngine.js';
 import { getCurrencyEmoji, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 
-export type MpGameType = 'durak' | 'battleship';
+export type MpGameType = 'durak' | 'battleship' | 'dice_poker' | 'checkers' | 'chess';
 export type MpGameStatus = 'pending' | 'setup' | 'active' | 'completed' | 'declined' | 'cancelled' | 'expired';
+
+function getMpGameLabelKey(gameType: MpGameType): string {
+  return `rpg.mp.${gameType}`;
+}
 
 export interface MpGameRow {
   id: number;
@@ -135,6 +159,12 @@ export function sanitizeMpGameForViewer(game: MpGameRow, viewerId: string) {
         stateView = sanitizeDurakView(parsed as DurakState, viewerId, opponentId);
       } else if (game.gameType === 'battleship' && parsed.fleets) {
         stateView = sanitizeBattleshipView(parsed as BattleshipState, viewerId, opponentId, game.status === 'completed');
+      } else if (game.gameType === 'dice_poker' && parsed.current) {
+        stateView = sanitizeDicePokerView(parsed as DicePokerState, viewerId, opponentId, game.status === 'completed');
+      } else if (game.gameType === 'checkers' && parsed.board) {
+        stateView = sanitizeCheckersView(parsed as CheckersState, viewerId);
+      } else if (game.gameType === 'chess' && parsed.fen) {
+        stateView = sanitizeChessView(parsed as ChessState, viewerId);
       }
     } catch {
       stateView = null;
@@ -151,7 +181,10 @@ export function sanitizeMpGameForViewer(game: MpGameRow, viewerId: string) {
     turnUserId: game.turnUserId,
     winnerId: game.winnerId,
     isIncoming: game.opponentId === viewerId,
-    isMyTurn: game.turnUserId === viewerId,
+    isMyTurn:
+      game.gameType === 'dice_poker' && game.status === 'active'
+        ? !Boolean((stateView as { myLocked?: boolean } | null)?.myLocked)
+        : game.turnUserId === viewerId,
     createdAt: game.createdAt,
     updatedAt: game.updatedAt,
     expiresAt: game.expiresAt,
@@ -238,10 +271,22 @@ export function acceptMpChallenge(
       status = 'active';
       turnUserId = init.turnUserId;
       stateJson = JSON.stringify(init.state);
-    } else {
+    } else if (g.gameType === 'battleship') {
       status = 'setup';
       turnUserId = null;
       stateJson = JSON.stringify(initBattleshipState(g.challengerId, g.opponentId));
+    } else if (g.gameType === 'dice_poker') {
+      status = 'active';
+      turnUserId = null;
+      stateJson = JSON.stringify(initDicePokerState(g.challengerId, g.opponentId));
+    } else if (g.gameType === 'checkers') {
+      status = 'active';
+      turnUserId = g.challengerId;
+      stateJson = JSON.stringify(initCheckersState(g.challengerId, g.opponentId));
+    } else {
+      status = 'active';
+      turnUserId = g.challengerId;
+      stateJson = JSON.stringify(initChessState(g.challengerId, g.opponentId));
     }
 
     db.prepare(`
@@ -421,6 +466,134 @@ export function performBattleshipAction(
   return tx();
 }
 
+export function performDicePokerAction(
+  guildId: string,
+  gameId: number,
+  userId: string,
+  action: { type: 'reroll'; hold: number[] } | { type: 'lock' },
+  settings: GuildSettings
+): { ok: true; game: MpGameRow; roundResolved?: boolean } | { ok: false; code: string; error: string } {
+  const db = getDb();
+  const tx = db.transaction(() => {
+    const g = getMpGameById(gameId);
+    if (!g || g.guildId !== guildId || g.gameType !== 'dice_poker' || g.status !== 'active') {
+      return { ok: false as const, code: 'INVALID_STATE', error: 'Dice poker game is not active' };
+    }
+    if (userId !== g.challengerId && userId !== g.opponentId) {
+      return { ok: false as const, code: 'FORBIDDEN', error: 'Not a participant' };
+    }
+    const opponentId = userId === g.challengerId ? g.opponentId : g.challengerId;
+    const state = JSON.parse(g.stateJson) as DicePokerState;
+    const res = applyDicePokerAction(state, userId, opponentId, action);
+    if (!res.ok) return { ok: false as const, code: 'INVALID_MOVE', error: res.error };
+
+    const now = Date.now();
+    const nextJson = JSON.stringify(res.state);
+    if (res.done && res.winnerId) {
+      finishMpGameTx(db, g, res.winnerId, nextJson, now);
+      incrementQuestProgress(guildId, g.challengerId, 'casino', 1, settings);
+      incrementQuestProgress(guildId, g.opponentId, 'casino', 1, settings);
+    } else {
+      db.prepare(`
+        UPDATE rpg_mp_games SET turn_user_id = NULL, state_json = ?, updated_at = ?, expires_at = ? WHERE id = ?
+      `).run(nextJson, now, now + ACTIVE_TTL_MS, gameId);
+    }
+    return { ok: true as const, game: getMpGameById(gameId)!, roundResolved: res.roundResolved };
+  });
+  return tx();
+}
+
+export function performCheckersAction(
+  guildId: string,
+  gameId: number,
+  userId: string,
+  from: CheckerPos,
+  to: CheckerPos,
+  settings: GuildSettings
+): { ok: true; game: MpGameRow } | { ok: false; code: string; error: string } {
+  const db = getDb();
+  const tx = db.transaction(() => {
+    const g = getMpGameById(gameId);
+    if (!g || g.guildId !== guildId || g.gameType !== 'checkers' || g.status !== 'active') {
+      return { ok: false as const, code: 'INVALID_STATE', error: 'Checkers game is not active' };
+    }
+    if (userId !== g.challengerId && userId !== g.opponentId) {
+      return { ok: false as const, code: 'FORBIDDEN', error: 'Not a participant' };
+    }
+    const state = JSON.parse(g.stateJson) as CheckersState;
+    const res = applyCheckersMove(state, userId, from, to);
+    if (!res.ok) return { ok: false as const, code: 'INVALID_MOVE', error: res.error };
+
+    const now = Date.now();
+    const nextJson = JSON.stringify(res.state);
+    if (res.done && res.winnerId) {
+      finishMpGameTx(db, g, res.winnerId, nextJson, now);
+      incrementQuestProgress(guildId, g.challengerId, 'casino', 1, settings);
+      incrementQuestProgress(guildId, g.opponentId, 'casino', 1, settings);
+    } else {
+      db.prepare(`
+        UPDATE rpg_mp_games SET turn_user_id = ?, state_json = ?, updated_at = ?, expires_at = ? WHERE id = ?
+      `).run(res.turnUserId, nextJson, now, now + ACTIVE_TTL_MS, gameId);
+    }
+    return { ok: true as const, game: getMpGameById(gameId)! };
+  });
+  return tx();
+}
+
+export function performChessAction(
+  guildId: string,
+  gameId: number,
+  userId: string,
+  action:
+    | { type: 'chess_move'; from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }
+    | { type: 'offer_draw' | 'accept_draw' | 'decline_draw' },
+  settings: GuildSettings
+): { ok: true; game: MpGameRow } | { ok: false; code: string; error: string } {
+  const db = getDb();
+  const tx = db.transaction(() => {
+    const g = getMpGameById(gameId);
+    if (!g || g.guildId !== guildId || g.gameType !== 'chess' || g.status !== 'active') {
+      return { ok: false as const, code: 'INVALID_STATE', error: 'Chess game is not active' };
+    }
+    if (userId !== g.challengerId && userId !== g.opponentId) {
+      return { ok: false as const, code: 'FORBIDDEN', error: 'Not a participant' };
+    }
+    const state = JSON.parse(g.stateJson) as ChessState;
+    const now = Date.now();
+
+    if (action.type === 'chess_move') {
+      const res = applyChessMove(state, userId, action.from, action.to, action.promotion);
+      if (!res.ok) return { ok: false as const, code: 'INVALID_MOVE', error: res.error };
+      const nextJson = JSON.stringify(res.state);
+      if (res.done && res.winnerId) {
+        finishMpGameTx(db, g, res.winnerId, nextJson, now);
+        incrementQuestProgress(guildId, g.challengerId, 'casino', 1, settings);
+        incrementQuestProgress(guildId, g.opponentId, 'casino', 1, settings);
+      } else {
+        db.prepare(`
+          UPDATE rpg_mp_games SET turn_user_id = ?, state_json = ?, updated_at = ?, expires_at = ? WHERE id = ?
+        `).run(res.turnUserId, nextJson, now, now + ACTIVE_TTL_MS, gameId);
+      }
+      return { ok: true as const, game: getMpGameById(gameId)! };
+    }
+
+    const res = applyChessDrawAction(state, userId, action.type);
+    if (!res.ok) return { ok: false as const, code: 'INVALID_MOVE', error: res.error };
+    const nextJson = JSON.stringify(res.state);
+    if (res.done && res.winnerId) {
+      finishMpGameTx(db, g, res.winnerId, nextJson, now);
+      incrementQuestProgress(guildId, g.challengerId, 'casino', 1, settings);
+      incrementQuestProgress(guildId, g.opponentId, 'casino', 1, settings);
+    } else {
+      db.prepare(`
+        UPDATE rpg_mp_games SET state_json = ?, updated_at = ?, expires_at = ? WHERE id = ?
+      `).run(nextJson, now, now + ACTIVE_TTL_MS, gameId);
+    }
+    return { ok: true as const, game: getMpGameById(gameId)! };
+  });
+  return tx();
+}
+
 export async function announceMpChallengeInDiscord(
   client: Client,
   game: MpGameRow,
@@ -430,7 +603,7 @@ export async function announceMpChallengeInDiscord(
   if (!guild) return;
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
-  const gameName = tRpg(locale, game.gameType === 'durak' ? 'rpg.mp.durak' : 'rpg.mp.battleship');
+  const gameName = tRpg(locale, getMpGameLabelKey(game.gameType));
   const betLine = game.betCoins > 0
     ? tRpg(locale, 'rpg.mp.betLine', { bet: game.betCoins.toLocaleString(), emoji })
     : tRpg(locale, 'rpg.mp.freeLine');
@@ -534,7 +707,7 @@ export async function handleMpDeclineButton(interaction: ButtonInteraction): Pro
     return;
   }
 
-  const gameName = tRpg(locale, game.gameType === 'durak' ? 'rpg.mp.durak' : 'rpg.mp.battleship');
+  const gameName = tRpg(locale, getMpGameLabelKey(game.gameType));
   const embed = new EmbedBuilder()
     .setColor(0x6b7280)
     .setTitle(tRpg(locale, mode === 'cancel' ? 'rpg.mp.cancelledTitle' : 'rpg.mp.declinedTitle'))
@@ -579,7 +752,7 @@ export async function syncMpChallengeDiscordMessage(
     }
 
     const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
-    const gameName = tRpg(locale, game.gameType === 'durak' ? 'rpg.mp.durak' : 'rpg.mp.battleship');
+    const gameName = tRpg(locale, getMpGameLabelKey(game.gameType));
     let title = '';
     let desc = '';
     let color = 0x6b7280;

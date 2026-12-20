@@ -17,6 +17,9 @@ import {
   getMpGameById,
   listPlayerMpGames,
   performBattleshipAction,
+  performCheckersAction,
+  performChessAction,
+  performDicePokerAction,
   performDurakAction,
   sanitizeMpGameForViewer,
   syncMpChallengeDiscordMessage,
@@ -25,7 +28,7 @@ import { sendError, sendOk } from '../utils/httpHelpers.js';
 import { SNOWFLAKE_REGEX } from '../utils/validators.js';
 
 const challengeSchema = z.object({
-  gameType: z.enum(['durak', 'battleship']),
+  gameType: z.enum(['durak', 'battleship', 'dice_poker', 'checkers', 'chess']),
   opponentId: z.string().regex(SNOWFLAKE_REGEX),
   betCoins: z.number().int().min(0).max(1_000_000).optional().default(0),
 });
@@ -56,6 +59,25 @@ const actionSchema = z.discriminatedUnion('type', [
     x: z.number().int().min(0).max(9),
     y: z.number().int().min(0).max(9),
   }),
+  z.object({
+    type: z.literal('reroll'),
+    hold: z.array(z.number().int().min(0).max(4)).max(5),
+  }),
+  z.object({ type: z.literal('lock') }),
+  z.object({
+    type: z.literal('checkers_move'),
+    from: z.object({ r: z.number().int().min(0).max(7), c: z.number().int().min(0).max(7) }),
+    to: z.object({ r: z.number().int().min(0).max(7), c: z.number().int().min(0).max(7) }),
+  }),
+  z.object({
+    type: z.literal('chess_move'),
+    from: z.string().regex(/^[a-h][1-8]$/),
+    to: z.string().regex(/^[a-h][1-8]$/),
+    promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
+  }),
+  z.object({ type: z.literal('offer_draw') }),
+  z.object({ type: z.literal('accept_draw') }),
+  z.object({ type: z.literal('decline_draw') }),
 ]);
 
 export function registerWebRpgMpRoutes(
@@ -165,6 +187,24 @@ export function registerWebRpgMpRoutes(
       const res = performBattleshipAction(guildId, gameId, userId, a, settings);
       if (!res.ok) return sendError(reply, 409, res.code, res.error);
       return sendOk(reply, { game: enrich(guildId, userId, res.game), shotResult: res.shotResult });
+    }
+
+    if (a.type === 'reroll' || a.type === 'lock') {
+      const res = performDicePokerAction(guildId, gameId, userId, a, settings);
+      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      return sendOk(reply, { game: enrich(guildId, userId, res.game), roundResolved: res.roundResolved });
+    }
+
+    if (a.type === 'checkers_move') {
+      const res = performCheckersAction(guildId, gameId, userId, a.from, a.to, settings);
+      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      return sendOk(reply, { game: enrich(guildId, userId, res.game) });
+    }
+
+    if (a.type === 'chess_move' || a.type === 'offer_draw' || a.type === 'accept_draw' || a.type === 'decline_draw') {
+      const res = performChessAction(guildId, gameId, userId, a, settings);
+      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      return sendOk(reply, { game: enrich(guildId, userId, res.game) });
     }
 
     const res = performDurakAction(guildId, gameId, userId, a, settings);
