@@ -1415,7 +1415,24 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     );
     CREATE INDEX IF NOT EXISTS idx_rpg_mp_games_guild_status ON rpg_mp_games(guild_id, status);
     CREATE INDEX IF NOT EXISTS idx_rpg_mp_games_players ON rpg_mp_games(guild_id, challenger_id, opponent_id);
+    CREATE TABLE IF NOT EXISTS rpg_user_pets (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      pet_key TEXT NOT NULL,
+      level INTEGER NOT NULL DEFAULT 1,
+      xp INTEGER NOT NULL DEFAULT 0,
+      acquired_at INTEGER NOT NULL,
+      PRIMARY KEY (guild_id, user_id, pet_key)
+    );
   `);
+
+  // Backfill each player's current active pet into the persistent collection (idempotent)
+  db.prepare(`
+    INSERT OR IGNORE INTO rpg_user_pets (guild_id, user_id, pet_key, level, xp, acquired_at)
+    SELECT guild_id, user_id, pet_key, MAX(1, COALESCE(pet_level, 1)), COALESCE(pet_xp, 0), ?
+    FROM economy_wallets
+    WHERE pet_key IS NOT NULL AND pet_key != ''
+  `).run(Date.now());
 
   const mpSyncCols = [
     'ALTER TABLE rpg_mp_games ADD COLUMN discord_sync_attempts INTEGER NOT NULL DEFAULT 0',

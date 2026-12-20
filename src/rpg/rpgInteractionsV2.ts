@@ -188,7 +188,9 @@ export async function handleRpgV2Interaction(
       const res = adoptOrUpgradePet(guild.id, interaction.user.id, interaction.values[0] as RpgPetKey, settings);
       await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
       await interaction.followUp({
-        content: res.ok ? tRpg(locale, 'rpg.v2.petReady', { level: res.level ?? 1 }) : `❌ ${res.error}`,
+        content: res.ok
+          ? tRpg(locale, res.action === 'equipped' ? 'rpg.v2.petSwitched' : 'rpg.v2.petReady', { level: res.level ?? 1 })
+          : `❌ ${res.error}`,
         flags: MessageFlags.Ephemeral,
       }).catch(() => {});
       return true;

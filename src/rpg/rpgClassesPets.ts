@@ -138,38 +138,102 @@ export function selectRpgClass(
   return tx();
 }
 
+export interface OwnedPetRecord {
+  petKey: RpgPetKey;
+  level: number;
+  xp: number;
+  acquiredAt: number;
+}
+
+function ensureActivePetInCollection(guildId: string, userId: string): void {
+  const w = getWallet(guildId, userId);
+  if (!w.petKey) return;
+  getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO rpg_user_pets (guild_id, user_id, pet_key, level, xp, acquired_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(guildId, userId, w.petKey, Math.max(1, w.petLevel || 1), Math.max(0, w.petXp || 0), Date.now());
+}
+
+export function getUserPetCollection(guildId: string, userId: string): OwnedPetRecord[] {
+  ensureActivePetInCollection(guildId, userId);
+  const rows = getDb()
+    .prepare(
+      `SELECT pet_key, level, xp, acquired_at
+       FROM rpg_user_pets
+       WHERE guild_id = ? AND user_id = ?
+       ORDER BY acquired_at ASC, pet_key ASC`
+    )
+    .all(guildId, userId) as Array<{ pet_key: string; level: number; xp: number; acquired_at: number }>;
+  return rows
+    .filter((r): r is { pet_key: RpgPetKey; level: number; xp: number; acquired_at: number } => r.pet_key in RPG_PETS)
+    .map((r) => ({
+      petKey: r.pet_key,
+      level: Math.max(1, Math.min(5, r.level ?? 1)),
+      xp: Math.max(0, r.xp ?? 0),
+      acquiredAt: r.acquired_at,
+    }));
+}
+
 export function adoptOrUpgradePet(
   guildId: string,
   userId: string,
   petKey: RpgPetKey,
   settings: GuildSettings
-): { ok: boolean; error?: string; level?: number; costCoins?: number; costShards?: number } {
+): { ok: boolean; action?: 'adopted' | 'upgraded' | 'equipped'; error?: string; level?: number; costCoins?: number; costShards?: number } {
   if (!settings.economyEnableRpg || !settings.economyEnablePets) {
     return { ok: false, error: 'Pets are disabled on this server.' };
   }
   const db = getDb();
   const tx = db.transaction(() => {
     const w = getWallet(guildId, userId);
+    // Preserve active wallet pet in collection before any switch or upgrade
+    ensureActivePetInCollection(guildId, userId);
+
+    const existing = db
+      .prepare(`SELECT level, xp FROM rpg_user_pets WHERE guild_id = ? AND user_id = ? AND pet_key = ?`)
+      .get(guildId, userId, petKey) as { level: number; xp: number } | undefined;
+
     if (w.petKey === petKey) {
-      if (w.petLevel >= 5) return { ok: false, error: 'Pet is already max level (5).' };
-      const costCoins = Math.round((settings.economyPetUnlockCost ?? 500) * 0.6 * w.petLevel);
-      const costShards = w.petLevel * 3;
+      const curLv = Math.max(1, existing?.level ?? (w.petLevel || 1));
+      if (curLv >= 5) return { ok: false, error: 'Pet is already max level (5).' };
+      const costCoins = Math.round((settings.economyPetUnlockCost ?? 500) * 0.6 * curLv);
+      const costShards = curLv * 3;
       if (w.shards < costShards) return { ok: false, error: `Need ${costShards} shards.` };
       if (!removeBalancePreferCashThenBank(guildId, userId, costCoins).ok) return { ok: false, error: 'Insufficient balance.' };
       removeShards(guildId, userId, costShards);
-      const nextLv = w.petLevel + 1;
+      const nextLv = curLv + 1;
+      db.prepare(
+        `INSERT INTO rpg_user_pets (guild_id, user_id, pet_key, level, xp, acquired_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(guild_id, user_id, pet_key) DO UPDATE SET level = excluded.level`
+      ).run(guildId, userId, petKey, nextLv, existing?.xp ?? 0, Date.now());
       updateWallet(guildId, userId, { petLevel: nextLv });
       logTransaction(guildId, userId, 'pet', -costCoins, `Upgraded pet ${petKey} to Lv.${nextLv}`);
-      return { ok: true, level: nextLv, costCoins, costShards };
+      return { ok: true, action: 'upgraded' as const, level: nextLv, costCoins, costShards };
     }
 
+    // Already owned in collection -> switch for FREE, keeping saved level & xp
+    if (existing) {
+      const savedLv = Math.max(1, Math.min(5, existing.level ?? 1));
+      const savedXp = Math.max(0, existing.xp ?? 0);
+      updateWallet(guildId, userId, { petKey, petLevel: savedLv, petXp: savedXp });
+      return { ok: true, action: 'equipped' as const, level: savedLv, costCoins: 0, costShards: 0 };
+    }
+
+    // New pet -> buy once and store in persistent collection
     const costCoins = Math.max(0, settings.economyPetUnlockCost ?? 500);
     if (costCoins > 0 && !removeBalancePreferCashThenBank(guildId, userId, costCoins).ok) {
       return { ok: false, error: 'Insufficient balance.' };
     }
+    db.prepare(
+      `INSERT INTO rpg_user_pets (guild_id, user_id, pet_key, level, xp, acquired_at)
+       VALUES (?, ?, ?, 1, 0, ?)`
+    ).run(guildId, userId, petKey, Date.now());
     updateWallet(guildId, userId, { petKey, petLevel: 1, petXp: 0 });
     if (costCoins > 0) logTransaction(guildId, userId, 'pet', -costCoins, `Adopted pet ${petKey}`);
-    return { ok: true, level: 1, costCoins, costShards: 0 };
+    return { ok: true, action: 'adopted' as const, level: 1, costCoins, costShards: 0 };
   });
-  return tx();
+  return tx.immediate();
 }

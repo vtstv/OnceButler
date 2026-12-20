@@ -25,7 +25,7 @@ import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from '../../rpg/rpgAchievem
 import { expireDueBosses, getActiveBoss, getBossLeaderboard, getPlayerBossDamage, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { getClanMembers, getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/rpgClansRepo.js';
 import { getBankStatus } from '../../rpg/rpgBankService.js';
-import { RPG_CLASSES, RPG_PETS, getActiveModifiers } from '../../rpg/rpgClassesPets.js';
+import { RPG_CLASSES, RPG_PETS, getActiveModifiers, getUserPetCollection } from '../../rpg/rpgClassesPets.js';
 import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
 import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
 import { getPlayerDuels } from '../../rpg/rpgDuelService.js';
@@ -396,6 +396,7 @@ export function registerGuildRpgGameRoutes(
       modifiers: { ...modifiers, clanHuntBonusPct },
       inventory,
       shop: { roles: roleShop, gear: gearShop, purchases: getRolePurchasesForUser(guildId, userId, 20) },
+      ownedPets: getUserPetCollection(guildId, userId),
       quests,
       activeBoss,
       userClan,

@@ -17,7 +17,7 @@ import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI } from '../bot/commands/inventory/types.js';
 import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from './rpgAchievements.js';
 import { getGuildClans, getUserClan } from './rpgClansRepo.js';
-import { RPG_CLASSES, RPG_PETS } from './rpgClassesPets.js';
+import { RPG_CLASSES, RPG_PETS, getUserPetCollection } from './rpgClassesPets.js';
 import { getCurrencyEmoji, getPlainCurrencyLabel, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { formatMarketItemStats, getActiveMarketListings } from './rpgMarketRepo.js';
 import { ensureDailyQuests, getQuestLabel } from './rpgQuestsService.js';
@@ -317,6 +317,8 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
   const emoji = getCurrencyEmoji(settings);
   const plainCurrency = getPlainCurrencyLabel(settings);
   const w = getWallet(guild.id, userId);
+  const ownedPets = getUserPetCollection(guild.id, userId);
+  const ownedPetMap = new Map(ownedPets.map((op) => [op.petKey, op]));
   const unlocked = getUnlockedAchievements(guild.id, userId);
   const petBaseCost = Math.max(0, settings.economyPetUnlockCost ?? 500);
 
@@ -395,14 +397,15 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
           .setPlaceholder(tRpg(locale, 'rpg.panel.petPlaceholder'))
           .addOptions(
             Object.values(RPG_PETS).map(p => {
-              const owned = w.petKey === p.key;
-              if (owned && w.petLevel >= 5) {
+              const isActive = w.petKey === p.key;
+              const ownedEntry = ownedPetMap.get(p.key);
+              if (isActive && w.petLevel >= 5) {
                 return new StringSelectMenuOptionBuilder()
                   .setLabel(`${p.emoji} ${p.label[locale]}${tRpg(locale, 'rpg.panel.petMaxSuffix')}`.slice(0, 100))
                   .setValue(p.key)
                   .setDescription(tRpg(locale, 'rpg.panel.petMaxDesc', { bonus: formatPetBonusValue(p, 5) }).slice(0, 100));
               }
-              if (owned) {
+              if (isActive) {
                 const upCoins = Math.round(petBaseCost * 0.6 * w.petLevel);
                 const upShards = w.petLevel * 3;
                 const bonus = `${formatPetBonusValue(p, w.petLevel)}→${formatPetBonusValue(p, w.petLevel + 1)}`;
@@ -410,6 +413,12 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
                   .setLabel(`${p.emoji} ${p.label[locale]}${tRpg(locale, 'rpg.panel.petUpgradeSuffix', { level: w.petLevel, next: w.petLevel + 1 })}`.slice(0, 100))
                   .setValue(p.key)
                   .setDescription(tRpg(locale, 'rpg.panel.petUpgradeDesc', { coins: upCoins, emoji: plainCurrency, shards: upShards, bonus }).slice(0, 100));
+              }
+              if (ownedEntry) {
+                return new StringSelectMenuOptionBuilder()
+                  .setLabel(`${p.emoji} ${p.label[locale]} (Lv.${ownedEntry.level})`.slice(0, 100))
+                  .setValue(p.key)
+                  .setDescription(tRpg(locale, 'rpg.panel.petSwitchDesc', { level: ownedEntry.level, bonus: formatPetBonusValue(p, ownedEntry.level) }).slice(0, 100));
               }
               return new StringSelectMenuOptionBuilder()
                 .setLabel(`${p.emoji} ${p.label[locale]}`.slice(0, 100))
