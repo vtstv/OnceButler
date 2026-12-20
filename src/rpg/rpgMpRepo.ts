@@ -41,7 +41,7 @@ import {
   sanitizeChessView,
   type ChessState,
 } from './rpgChessEngine.js';
-import { getCurrencyEmoji, resolveEconomyLocale, tRpg } from './rpgFormat.js';
+import { getCurrencyEmoji, resolveChallengeChannelId, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 
 export type MpGameType = 'durak' | 'battleship' | 'dice_poker' | 'checkers' | 'chess';
@@ -757,7 +757,7 @@ export async function announceMpChallengeInDiscord(
       .setLabel(tRpg(locale, 'rpg.duel.btnDecline'))
   );
 
-  const gameChannelId = settings.economyHubChannelId || settings.economyBossChannelId || settings.economyDropChannelId;
+  const gameChannelId = resolveChallengeChannelId(settings);
   if (gameChannelId) {
     const ch = guild.channels.cache.get(gameChannelId);
     if (ch instanceof TextChannel) {

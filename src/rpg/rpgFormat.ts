@@ -17,6 +17,23 @@ export function resolveEconomyLocale(
   });
 }
 
+/** Ensures a target Discord channel is never the persistent RPG hub channel. */
+export function resolveNonHubChannelId(
+  candidateChannelId: string | null | undefined,
+  hubChannelId: string | null | undefined
+): string | null {
+  if (!candidateChannelId) return null;
+  if (hubChannelId && candidateChannelId === hubChannelId) return null;
+  return candidateChannelId;
+}
+
+/** Returns the dedicated challenge channel ID (duels & MP invites), or null if unset or equal to hub. */
+export function resolveChallengeChannelId(
+  settings: Pick<GuildSettings, 'economyChallengeChannelId' | 'economyHubChannelId'>
+): string | null {
+  return resolveNonHubChannelId(settings.economyChallengeChannelId, settings.economyHubChannelId);
+}
+
 const DISCORD_CUSTOM_EMOJI_RE = /^<a?:[a-zA-Z0-9_]+:\d{17,20}>$/;
 
 export function getCurrencyEmoji(settings: GuildSettings): string {

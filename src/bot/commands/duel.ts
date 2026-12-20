@@ -11,13 +11,15 @@ import {
   ButtonStyle,
   ComponentType,
   ButtonInteraction,
+  TextChannel,
+  type Message,
 } from 'discord.js';
 import { getMemberStats, upsertMemberStats } from '../../database/repositories/memberStatsRepo.js';
 import { getCombatStats, getEquippedItems } from '../../database/repositories/inventoryRepo.js';
 import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettingsRepo.js';
 import { addRpgXp, getWallet, recordDuelOutcome } from '../../database/repositories/economyRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { getCurrencyEmoji, pickText, resolveEconomyLocale } from '../../rpg/rpgFormat.js';
+import { getCurrencyEmoji, pickText, resolveChallengeChannelId, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { incrementQuestProgress } from '../../rpg/rpgQuestsService.js';
 import { t, type Locale } from '../../utils/i18n.js';
 import { randomInt } from '../../utils/random.js';
@@ -163,12 +165,69 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
       .setEmoji('🏃')
   );
 
-  const response = await interaction.reply({ 
-    content: `<@${opponent.id}>`,
-    embeds: [challengeEmbed], 
-    components: [buttons],
-    fetchReply: true
-  });
+  const isInHub = Boolean(settings.economyHubChannelId && interaction.channelId === settings.economyHubChannelId);
+  const challengeChannelId = resolveChallengeChannelId(settings);
+  if (isInHub && !challengeChannelId) {
+    await interaction.reply({
+      content: tRpg(locale, 'rpg.duel.hubNoChallengeChannel'),
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  let targetChallengeChannel: TextChannel | null = null;
+  if (challengeChannelId && interaction.channelId !== challengeChannelId) {
+    const cached = interaction.guild.channels.cache.get(challengeChannelId);
+    if (cached instanceof TextChannel) {
+      targetChallengeChannel = cached;
+    } else if (typeof interaction.guild.channels.fetch === 'function') {
+      const fetched = await interaction.guild.channels.fetch(challengeChannelId).catch(() => null);
+      if (fetched instanceof TextChannel) {
+        targetChallengeChannel = fetched;
+      }
+    }
+    if (!targetChallengeChannel && isInHub) {
+      await interaction.reply({
+        content: tRpg(locale, 'rpg.duel.challengeChannelUnavailable'),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+  }
+
+  let response: Message;
+  let postedSeparately = false;
+  if (targetChallengeChannel) {
+    response = await targetChallengeChannel.send({
+      content: `<@${opponent.id}>`,
+      embeds: [challengeEmbed],
+      components: [buttons],
+      allowedMentions: { users: [opponent.id] },
+    });
+    postedSeparately = true;
+    await interaction.reply({
+      content: tRpg(locale, 'rpg.duel.forwarded', {
+        channelId: targetChallengeChannel.id,
+        url: response.url,
+      }),
+      flags: MessageFlags.Ephemeral,
+    });
+  } else {
+    response = await interaction.reply({ 
+      content: `<@${opponent.id}>`,
+      embeds: [challengeEmbed], 
+      components: [buttons],
+      fetchReply: true
+    });
+  }
+
+  const updateChallengeMessage = async (payload: { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] }) => {
+    if (postedSeparately) {
+      await response.edit(payload).catch(() => {});
+    } else {
+      await interaction.editReply(payload).catch(() => {});
+    }
+  };
 
   try {
     const buttonInteraction = await response.awaitMessageComponent({
@@ -203,7 +262,7 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
             ru: '❌ Дуэли на монеты с такой ставкой больше недоступны.',
             de: '❌ Münz-Duelle mit diesem Einsatz sind nicht mehr erlaubt.',
           }));
-        await interaction.editReply({ embeds: [disabledEmbed], components: [] });
+        await updateChallengeMessage({ embeds: [disabledEmbed], components: [] });
         return;
       }
       if (getWallet(guildId, challenger.id).balance < requestedBet || getWallet(guildId, opponent.id).balance < requestedBet) {
@@ -214,7 +273,7 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
             ru: '❌ Недостаточно средств для согласованной ставки.',
             de: '❌ Nicht genug Guthaben für den vereinbarten Einsatz.',
           }));
-        await interaction.editReply({ embeds: [noFundsEmbed], components: [] });
+        await updateChallengeMessage({ embeds: [noFundsEmbed], components: [] });
         return;
       }
     }
@@ -225,7 +284,7 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
       const noEnergyEmbed = new EmbedBuilder()
         .setColor(0x808080)
         .setDescription(t(locale, 'duel.opponentNoEnergy', { opponent: challenger.displayName }));
-      await interaction.editReply({ embeds: [noEnergyEmbed], components: [] });
+      await updateChallengeMessage({ embeds: [noEnergyEmbed], components: [] });
       return;
     }
     const freshOpponentStats = getMemberStats(guildId, opponent.id);
@@ -234,7 +293,7 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
         .setColor(0x808080)
         .setDescription(t(locale, 'duel.opponentNoEnergy', { opponent: opponent.displayName }));
       
-      await interaction.editReply({ embeds: [noEnergyEmbed], components: [] });
+      await updateChallengeMessage({ embeds: [noEnergyEmbed], components: [] });
       return;
     }
 
@@ -274,7 +333,7 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
       )
       .setTimestamp();
 
-    await interaction.editReply({ embeds: [resultEmbed], components: [] });
+    await updateChallengeMessage({ embeds: [resultEmbed], components: [] });
 
   } catch (error) {
     // Timeout
@@ -283,7 +342,7 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
       .setTitle(t(locale, 'duel.timeoutTitle'))
       .setDescription(t(locale, 'duel.timeout', { opponent: opponent.displayName }));
     
-    await interaction.editReply({ embeds: [timeoutEmbed], components: [] });
+    await updateChallengeMessage({ embeds: [timeoutEmbed], components: [] });
   }
 }
 

@@ -28,7 +28,7 @@ import {
   getExpiredUnclaimedDrops,
   markDropExpired,
 } from './rpgDropsRepo.js';
-import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, resolveNonHubChannelId, tRpg } from './rpgFormat.js';
 import { expireDueBosses, getActiveBoss, getPendingBossCloseSyncs, spawnRaidBoss, syncBossDiscordMessage } from './rpgBossService.js';
 import { processPassiveEnergyRegenForGuild } from './rpgEnergyService.js';
 import { expireOldMarketListings } from './rpgMarketRepo.js';
@@ -47,7 +47,11 @@ export async function spawnChestDrop(
     return { ok: false, error: 'Economy module is disabled' };
   }
 
-  const channelId = overrideChannelId || settings.economyDropChannelId || settings.economyHubChannelId;
+  const rawChannelId = overrideChannelId || settings.economyDropChannelId;
+  if (rawChannelId && settings.economyHubChannelId && rawChannelId === settings.economyHubChannelId) {
+    return { ok: false, error: 'Drop channel cannot be the RPG hub channel' };
+  }
+  const channelId = resolveNonHubChannelId(rawChannelId, settings.economyHubChannelId);
   if (!channelId) return { ok: false, error: 'No drop channel configured' };
 
   const channel = guild.channels.cache.get(channelId);
@@ -189,16 +193,17 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
     for (const bossId of toSyncIds) {
       await syncBossDiscordMessage(client, bossId, settings).catch(() => {});
     }
+    const bossChannelId = resolveNonHubChannelId(settings.economyBossChannelId, settings.economyHubChannelId);
     if (
       globalCfg.allowPveGlobal &&
       settings.economyEnableBoss &&
-      (settings.economyBossChannelId || settings.economyHubChannelId) &&
+      bossChannelId &&
       !getActiveBoss(guild.id, now)
     ) {
       const bossIntervalMs = Math.max(1, settings.economyBossIntervalHours ?? 24) * 60 * 60 * 1000;
       const lastBossAt = settings.economyLastBossAt ?? 0;
       if (now - lastBossAt >= bossIntervalMs) {
-        await spawnRaidBoss(client, guild.id, settings.economyBossChannelId, now).catch(err => {
+        await spawnRaidBoss(client, guild.id, bossChannelId, now).catch(err => {
           console.error(`[RPG BOSS] Failed in ${guild.name}:`, err);
         });
       }

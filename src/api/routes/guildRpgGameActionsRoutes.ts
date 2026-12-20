@@ -37,7 +37,7 @@ import { buildDuelChallengeButtons } from '../../rpg/rpgDuelButtonHandler.js';
 import { registerWebRpgCasinoRoutes } from './guildRpgCasinoRoutes.js';
 import { registerWebRpgMpRoutes } from './guildRpgMpRoutes.js';
 import { acceptWebDuel, cancelOrDeclineWebDuel, createWebDuelChallenge } from '../../rpg/rpgDuelService.js';
-import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveChallengeChannelId, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
 import { claimDailyQuest, incrementQuestProgress, type QuestKey } from '../../rpg/rpgQuestsService.js';
 import { executeRobbery } from '../../rpg/rpgRobService.js';
@@ -712,8 +712,8 @@ export function registerGuildRpgGameActionsRoutes(
         : '';
       const duelButtonRow = buildDuelChallengeButtons(locale, guildId, duel.id);
 
-      // 1. Announce in the guild's game Discord channel
-      const gameChannelId = settings.economyHubChannelId || settings.economyBossChannelId || settings.economyDropChannelId;
+      // 1. Announce ONLY in the dedicated challenge Discord channel (never in the RPG hub channel)
+      const gameChannelId = resolveChallengeChannelId(settings);
       if (gameChannelId) {
         const gameCh = guild?.channels.cache.get(gameChannelId);
         if (gameCh instanceof TextChannel) {

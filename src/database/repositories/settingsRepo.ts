@@ -51,6 +51,7 @@ export interface GuildSettings {
   economyHubMessageId: string | null;
   economyDropChannelId: string | null;
   economyLogChannelId: string | null;
+  economyChallengeChannelId: string | null;
   economyEnableBank: boolean;
   economyEnableShop: boolean;
   economyEnableRpg: boolean;
@@ -307,6 +308,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyHubMessageId: null,
   economyDropChannelId: null,
   economyLogChannelId: null,
+  economyChallengeChannelId: null,
   economyEnableBank: true,
   economyEnableShop: true,
   economyEnableRpg: true,
@@ -578,7 +580,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableWelcome, enableLeaveMessages, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage, welcomeImageUrl, leaveImageUrl,
            enableEconomy, economyCurrencyName, economyCurrencyEmoji, economyDailyAmount, economyWorkMin, economyWorkMax,
            economyDailyReward, economyWorkCooldown, economyBankInterest, economyTransferFee,
-           economyLanguage, economyHubChannelId, economyHubMessageId, economyDropChannelId, economyLogChannelId,
+           economyLanguage, economyHubChannelId, economyHubMessageId, economyDropChannelId, economyLogChannelId, economyChallengeChannelId,
            economyEnableBank, economyEnableShop, economyEnableRpg, economyEnableCasino, economyEnableDuels, economyEnablePve, economyEnableDrops,
            economyDropIntervalMinutes, economyDropMinCoins, economyDropMaxCoins, economyDropItemChance,
            economyDailyStreakBonus, economyDailyMaxStreakBonus,
@@ -665,6 +667,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyHubMessageId: row.economyHubMessageId ?? null,
     economyDropChannelId: row.economyDropChannelId ?? null,
     economyLogChannelId: row.economyLogChannelId ?? null,
+    economyChallengeChannelId: row.economyChallengeChannelId ?? null,
     economyEnableBank: row.economyEnableBank !== 0,
     economyEnableShop: row.economyEnableShop !== 0,
     economyEnableRpg: row.economyEnableRpg !== 0,
@@ -909,7 +912,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableWelcome, enableLeaveMessages, welcomeChannelId, welcomeRoleId, welcomeMessage, leaveMessage, welcomeImageUrl, leaveImageUrl,
                                 enableEconomy, economyCurrencyName, economyCurrencyEmoji, economyDailyAmount, economyWorkMin, economyWorkMax,
                                 economyDailyReward, economyWorkCooldown, economyBankInterest, economyTransferFee,
-                                economyLanguage, economyHubChannelId, economyHubMessageId, economyDropChannelId, economyLogChannelId,
+                                economyLanguage, economyHubChannelId, economyHubMessageId, economyDropChannelId, economyLogChannelId, economyChallengeChannelId,
                                 economyEnableBank, economyEnableShop, economyEnableRpg, economyEnableCasino, economyEnableDuels, economyEnablePve, economyEnableDrops,
                                 economyDropIntervalMinutes, economyDropMinCoins, economyDropMaxCoins, economyDropItemChance,
                                 economyDailyStreakBonus, economyDailyMaxStreakBonus,
@@ -954,7 +957,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(237).fill('?').join(', ')})
+    VALUES (${Array(238).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -992,6 +995,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyHubMessageId = excluded.economyHubMessageId,
       economyDropChannelId = excluded.economyDropChannelId,
       economyLogChannelId = excluded.economyLogChannelId,
+      economyChallengeChannelId = excluded.economyChallengeChannelId,
       economyEnableBank = excluded.economyEnableBank,
       economyEnableShop = excluded.economyEnableShop,
       economyEnableRpg = excluded.economyEnableRpg,
@@ -1230,6 +1234,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyHubMessageId,
     merged.economyDropChannelId,
     merged.economyLogChannelId,
+    merged.economyChallengeChannelId,
     merged.economyEnableBank ? 1 : 0,
     merged.economyEnableShop ? 1 : 0,
     merged.economyEnableRpg ? 1 : 0,

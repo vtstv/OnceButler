@@ -53,6 +53,7 @@ export const guildSettingsPatchSchema = z
     economyHubChannelId: nullableSnowflakeSchema,
     economyDropChannelId: nullableSnowflakeSchema,
     economyLogChannelId: nullableSnowflakeSchema,
+    economyChallengeChannelId: nullableSnowflakeSchema,
     economyEnableBank: z.boolean().optional(),
     economyEnableShop: z.boolean().optional(),
     economyEnableRpg: z.boolean().optional(),

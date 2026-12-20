@@ -1355,6 +1355,7 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     'ALTER TABLE guild_settings ADD COLUMN economyBankWithdrawFeePct INTEGER DEFAULT 0',
     'ALTER TABLE guild_settings ADD COLUMN economyVoiceEnergyRegenEnabled INTEGER DEFAULT 1',
     'ALTER TABLE guild_settings ADD COLUMN economyVoiceEnergyPerMinute REAL DEFAULT 1.5',
+    'ALTER TABLE guild_settings ADD COLUMN economyChallengeChannelId TEXT DEFAULT NULL',
     'ALTER TABLE economy_wallets ADD COLUMN last_bank_op_at INTEGER DEFAULT 0',
     'ALTER TABLE economy_wallets ADD COLUMN bank_ops_today INTEGER DEFAULT 0',
     "ALTER TABLE economy_wallets ADD COLUMN bank_ops_day TEXT DEFAULT ''",

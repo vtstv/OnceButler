@@ -23,7 +23,7 @@ import { unlockAchievement } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { pickRandomLootItem } from './rpgCombat.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
-import { getCurrencyEmoji, resolveEconomyLocale, tRpg } from './rpgFormat.js';
+import { getCurrencyEmoji, resolveEconomyLocale, resolveNonHubChannelId, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 
 const BOSS_NAME_KEYS = [
@@ -312,7 +312,11 @@ export async function spawnRaidBoss(
       return { ok: false, error: 'An active raid boss already exists.' };
     }
 
-    const channelId = channelOverride || settings.economyBossChannelId || settings.economyHubChannelId;
+    const rawChannelId = channelOverride || settings.economyBossChannelId;
+    if (rawChannelId && settings.economyHubChannelId && rawChannelId === settings.economyHubChannelId) {
+      return { ok: false, error: 'Boss channel cannot be the RPG hub channel.' };
+    }
+    const channelId = resolveNonHubChannelId(rawChannelId, settings.economyHubChannelId);
     if (!channelId) return { ok: false, error: 'No boss channel configured.' };
     const channel = guild.channels.cache.get(channelId);
     if (!channel || !(channel instanceof TextChannel)) return { ok: false, error: 'Invalid text channel.' };
