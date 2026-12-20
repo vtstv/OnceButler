@@ -22,6 +22,8 @@ export interface CheckersState {
   whiteId: string;
   blackId: string;
   forcedPiece: CheckerPos | null;
+  /** Enemy pieces captured during the current multi-jump chain; stay blocking until chain ends. */
+  capturedInChain?: CheckerPos[];
   lastMove: { from: CheckerPos; to: CheckerPos } | null;
   quietMoves: number;
 }
@@ -61,12 +63,22 @@ export function initCheckersState(whiteId: string, blackId: string): CheckersSta
     whiteId,
     blackId,
     forcedPiece: null,
+    capturedInChain: [],
     lastMove: null,
     quietMoves: 0,
   };
 }
 
-function capturesForPiece(board: CheckerPiece[][], r: number, c: number): CheckerMove[] {
+function isCapturedInChain(captured: CheckerPos[], r: number, c: number): boolean {
+  return captured.some((p) => p.r === r && p.c === c);
+}
+
+function capturesForPiece(
+  board: CheckerPiece[][],
+  r: number,
+  c: number,
+  capturedInChain: CheckerPos[] = []
+): CheckerMove[] {
   const p = board[r][c];
   const color = pieceColor(p);
   if (!p || !color) return [];
@@ -74,18 +86,24 @@ function capturesForPiece(board: CheckerPiece[][], r: number, c: number): Checke
   const moves: CheckerMove[] = [];
 
   if (!isKing(p)) {
-    // Russian checkers: men capture forward AND backward
+    // Russian checkers: men capture forward AND backward, but cannot re-capture already captured pieces in the same chain
     for (const [dr, dc] of DIRS) {
       const mr = r + dr;
       const mc = c + dc;
       const lr = r + dr * 2;
       const lc = c + dc * 2;
-      if (inBounds(lr, lc) && pieceColor(board[mr][mc]) === enemy && board[lr][lc] === null) {
+      if (
+        inBounds(lr, lc) &&
+        !isCapturedInChain(capturedInChain, mr, mc) &&
+        pieceColor(board[mr][mc]) === enemy &&
+        board[lr][lc] === null
+      ) {
         moves.push({ from: { r, c }, to: { r: lr, c: lc }, capture: { r: mr, c: mc } });
       }
     }
   } else {
-    // Flying king captures any single enemy along diagonal and lands on any empty square after it
+    // Flying king captures any single enemy along diagonal and lands on any empty square after it.
+    // Pieces captured earlier in the chain stay on the board blocking the diagonal and cannot be captured again.
     for (const [dr, dc] of DIRS) {
       let nr = r + dr;
       let nc = c + dc;
@@ -98,7 +116,7 @@ function capturesForPiece(board: CheckerPiece[][], r: number, c: number): Checke
             nc += dc;
             continue;
           }
-          if (pieceColor(cell) === color) break;
+          if (pieceColor(cell) === color || isCapturedInChain(capturedInChain, nr, nc)) break;
           foundEnemy = { r: nr, c: nc };
         } else {
           if (cell !== null) break;
@@ -142,15 +160,16 @@ function quietMovesForPiece(board: CheckerPiece[][], r: number, c: number): Chec
 }
 
 export function getLegalCheckersMoves(state: CheckersState): CheckerMove[] {
+  const captured = state.capturedInChain ?? [];
   if (state.forcedPiece) {
-    return capturesForPiece(state.board, state.forcedPiece.r, state.forcedPiece.c);
+    return capturesForPiece(state.board, state.forcedPiece.r, state.forcedPiece.c, captured);
   }
   const captures: CheckerMove[] = [];
   const quiets: CheckerMove[] = [];
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       if (pieceColor(state.board[r][c]) !== state.turn) continue;
-      captures.push(...capturesForPiece(state.board, r, c));
+      captures.push(...capturesForPiece(state.board, r, c, captured));
       quiets.push(...quietMovesForPiece(state.board, r, c));
     }
   }
@@ -191,7 +210,11 @@ export function applyCheckersMove(
   const nextBoard = state.board.map((row) => [...row]);
   let piece = nextBoard[move.from.r][move.from.c]!;
   nextBoard[move.from.r][move.from.c] = null;
-  if (move.capture) nextBoard[move.capture.r][move.capture.c] = null;
+
+  // Keep captured piece on the board until the multi-jump chain finishes (Russian checkers rule).
+  const nextCaptured: CheckerPos[] = move.capture
+    ? [...(state.capturedInChain ?? []), move.capture]
+    : [...(state.capturedInChain ?? [])];
 
   // Immediate promotion in Russian checkers
   const promoted = (piece === 'w' && move.to.r === 0) || (piece === 'b' && move.to.r === 7);
@@ -202,17 +225,23 @@ export function applyCheckersMove(
 
   // Multi-jump continuation (even if just promoted!)
   if (move.capture) {
-    const more = capturesForPiece(nextBoard, move.to.r, move.to.c);
+    const more = capturesForPiece(nextBoard, move.to.r, move.to.c, nextCaptured);
     if (more.length > 0) {
       const next: CheckersState = {
         ...state,
         board: nextBoard,
         forcedPiece: { r: move.to.r, c: move.to.c },
+        capturedInChain: nextCaptured,
         lastMove: { from: move.from, to: move.to },
         quietMoves: 0,
       };
       return { ok: true, state: next, turnUserId: expectedUserId, done: false };
     }
+  }
+
+  // Chain finished: remove all captured pieces now.
+  for (const pos of nextCaptured) {
+    nextBoard[pos.r][pos.c] = null;
   }
 
   const nextTurn: CheckerColor = state.turn === 'w' ? 'b' : 'w';
@@ -222,6 +251,7 @@ export function applyCheckersMove(
     board: nextBoard,
     turn: nextTurn,
     forcedPiece: null,
+    capturedInChain: [],
     lastMove: { from: move.from, to: move.to },
     quietMoves: nextQuiet,
   };
@@ -253,6 +283,7 @@ export function sanitizeCheckersView(state: CheckersState, viewerId: string) {
     whiteCount: counts.w,
     blackCount: counts.b,
     forcedPiece: isMyTurn ? state.forcedPiece : null,
+    capturedInChain: state.capturedInChain ?? [],
     lastMove: state.lastMove,
     legalMoves: isMyTurn ? getLegalCheckersMoves(state) : [],
     mustCapture: isMyTurn ? getLegalCheckersMoves(state).some((m) => m.capture !== null) : false,
