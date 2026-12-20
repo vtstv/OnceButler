@@ -336,6 +336,7 @@ export function registerGuildRpgGameRoutes(
         enableMarket: settings.economyEnableMarket,
         marketMaxListings: settings.economyMarketMaxListings,
         enableBoss: settings.economyEnableBoss && globalCfg.allowPveGlobal,
+        enableContracts: settings.economyEnableContracts,
         bossEnergyCost: settings.economyBossEnergyCost,
         bossHitCooldownSec: settings.economyBossHitCooldownSec,
         enableClans: settings.economyEnableClans,

@@ -110,7 +110,17 @@ export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
     row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:hero').setLabel(tRpg(locale, 'rpg.hub.btnHero')).setEmoji('🎭').setStyle(ButtonStyle.Primary));
     components.push(row3);
 
-    const row4 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    const row4 = new ActionRowBuilder<ButtonBuilder>();
+    if (settings.economyEnableContracts) {
+      row4.addComponents(
+        new ButtonBuilder()
+          .setCustomId('rpg_contracts:open')
+          .setLabel(tRpg(locale, 'rpg.hub.btnContracts'))
+          .setEmoji('📜')
+          .setStyle(ButtonStyle.Primary)
+      );
+    }
+    row4.addComponents(
       new ButtonBuilder()
         .setLabel(tRpg(locale, 'rpg.hub.btnPlayWeb'))
         .setEmoji('🌐')

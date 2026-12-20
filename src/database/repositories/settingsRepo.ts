@@ -88,6 +88,7 @@ export interface GuildSettings {
   economyMarketMaxListings: number;
   economyMarketTtlHours: number;
   economyEnableBoss: boolean;
+  economyEnableContracts: boolean;
   economyBossChannelId: string | null;
   economyBossIntervalHours: number;
   economyBossBaseHp: number;
@@ -345,6 +346,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyMarketMaxListings: 5,
   economyMarketTtlHours: 72,
   economyEnableBoss: true,
+  economyEnableContracts: false,
   economyBossChannelId: null,
   economyBossIntervalHours: 24,
   economyBossBaseHp: 1200,
@@ -589,7 +591,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyHubTitle, economyHubDescription, economyHubColor,
            economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
            economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
-           economyEnableBoss, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+           economyEnableBoss, economyEnableContracts, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
            economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
            economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
            economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
@@ -704,6 +706,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyMarketMaxListings: row.economyMarketMaxListings ?? 5,
     economyMarketTtlHours: row.economyMarketTtlHours ?? 72,
     economyEnableBoss: row.economyEnableBoss !== 0,
+    economyEnableContracts: row.economyEnableContracts === 1,
     economyBossChannelId: row.economyBossChannelId ?? null,
     economyBossIntervalHours: row.economyBossIntervalHours ?? 24,
     economyBossBaseHp: row.economyBossBaseHp ?? 1200,
@@ -921,7 +924,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyHubTitle, economyHubDescription, economyHubColor,
                                 economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
                                 economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
-                                economyEnableBoss, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+                                economyEnableBoss, economyEnableContracts, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
                                 economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
                                 economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
                                 economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
@@ -957,7 +960,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(238).fill('?').join(', ')})
+    VALUES (${Array(239).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -1032,6 +1035,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyMarketMaxListings = excluded.economyMarketMaxListings,
       economyMarketTtlHours = excluded.economyMarketTtlHours,
       economyEnableBoss = excluded.economyEnableBoss,
+      economyEnableContracts = excluded.economyEnableContracts,
       economyBossChannelId = excluded.economyBossChannelId,
       economyBossIntervalHours = excluded.economyBossIntervalHours,
       economyBossBaseHp = excluded.economyBossBaseHp,
@@ -1271,6 +1275,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyMarketMaxListings,
     merged.economyMarketTtlHours,
     merged.economyEnableBoss ? 1 : 0,
+    merged.economyEnableContracts ? 1 : 0,
     merged.economyBossChannelId,
     merged.economyBossIntervalHours,
     merged.economyBossBaseHp,

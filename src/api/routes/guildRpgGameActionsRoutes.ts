@@ -36,6 +36,7 @@ import { claimRpgDropAtomic } from '../../rpg/rpgDropsRepo.js';
 import { buildDuelChallengeButtons } from '../../rpg/rpgDuelButtonHandler.js';
 import { registerWebRpgCasinoRoutes } from './guildRpgCasinoRoutes.js';
 import { registerWebRpgMpRoutes } from './guildRpgMpRoutes.js';
+import { registerGuildRpgContractsRoutes } from './guildRpgContractsRoutes.js';
 import { acceptWebDuel, cancelOrDeclineWebDuel, createWebDuelChallenge } from '../../rpg/rpgDuelService.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveChallengeChannelId, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from '../../rpg/rpgMarketRepo.js';
@@ -710,6 +711,7 @@ export function registerGuildRpgGameActionsRoutes(
 
   registerWebRpgCasinoRoutes(app, base, guard, getContext);
   registerWebRpgMpRoutes(app, base, client, guard, getContext);
+  registerGuildRpgContractsRoutes(app, client, botAdminIds);
 
   app.post(`${base}/duel/challenge`, { preHandler: guard }, async (request, reply) => {
     const { guildId, userId, settings } = getContext(request);

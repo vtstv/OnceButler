@@ -28,6 +28,7 @@ const ACHIEVEMENT_SPECS: Array<{ id: string; emoji: string; rewardCoins: number;
   { id: 'clan_founder', emoji: '🏰', rewardCoins: 200, rewardXp: 80 },
   { id: 'market_trader', emoji: '🛒', rewardCoins: 120, rewardXp: 60 },
   { id: 'robber_lucky', emoji: '🦹', rewardCoins: 100, rewardXp: 50 },
+  { id: 'contract_champion', emoji: '📜', rewardCoins: 0, rewardXp: 0 },
 ];
 
 export const RPG_ACHIEVEMENTS: RpgAchievementDef[] = ACHIEVEMENT_SPECS.map((s) => ({

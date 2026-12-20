@@ -27,6 +27,7 @@ import { getActiveModifiers } from './rpgClassesPets.js';
 import { buildLocaleRecord, localizeRpgItemName, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
+import { markContractsEliteUnlocked } from './rpgContractsService.js';
 
 export type HuntDifficulty = 'easy' | 'normal' | 'hard' | 'boss';
 export type HuntEncounterMode = 'attack' | 'stealth' | 'scout';
@@ -201,6 +202,9 @@ export function executeHunt(
 
     addBalance(guildId, userId, coinsEarned);
     logTransaction(guildId, userId, 'hunt', coinsEarned, `Defeated ${canonicalEnemyName} (${tier.key}/${encounter})`);
+    if (tier.key === 'boss' && encounter !== 'scout') {
+      markContractsEliteUnlocked(guildId, userId);
+    }
 
     const dropChance = Math.min(
       100,

@@ -1356,6 +1356,7 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     'ALTER TABLE guild_settings ADD COLUMN economyVoiceEnergyRegenEnabled INTEGER DEFAULT 1',
     'ALTER TABLE guild_settings ADD COLUMN economyVoiceEnergyPerMinute REAL DEFAULT 1.5',
     'ALTER TABLE guild_settings ADD COLUMN economyChallengeChannelId TEXT DEFAULT NULL',
+    'ALTER TABLE guild_settings ADD COLUMN economyEnableContracts INTEGER DEFAULT 0',
     'ALTER TABLE economy_wallets ADD COLUMN last_bank_op_at INTEGER DEFAULT 0',
     'ALTER TABLE economy_wallets ADD COLUMN bank_ops_today INTEGER DEFAULT 0',
     "ALTER TABLE economy_wallets ADD COLUMN bank_ops_day TEXT DEFAULT ''",
@@ -1424,6 +1425,47 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       acquired_at INTEGER NOT NULL,
       PRIMARY KEY (guild_id, user_id, pet_key)
     );
+    CREATE TABLE IF NOT EXISTS rpg_contract_progress (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      elite_unlocked_at INTEGER DEFAULT NULL,
+      tokens INTEGER NOT NULL DEFAULT 0,
+      tier1_reward_claimed TEXT DEFAULT NULL,
+      tier2_reward_claimed TEXT DEFAULT NULL,
+      tier3_reward_claimed TEXT DEFAULT NULL,
+      challenge_cleared_at INTEGER DEFAULT NULL,
+      updated_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (guild_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS rpg_contract_targets (
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      wins INTEGER NOT NULL DEFAULT 0,
+      losses INTEGER NOT NULL DEFAULT 0,
+      scout_treasures INTEGER NOT NULL DEFAULT 0,
+      first_cleared_at INTEGER DEFAULT NULL,
+      last_attempt_at INTEGER DEFAULT NULL,
+      PRIMARY KEY (guild_id, user_id, target_id)
+    );
+    CREATE TABLE IF NOT EXISTS rpg_contract_attempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      approach TEXT NOT NULL,
+      energy_spent INTEGER NOT NULL,
+      won INTEGER NOT NULL,
+      scout_treasure_found INTEGER NOT NULL DEFAULT 0,
+      coins_earned INTEGER NOT NULL DEFAULT 0,
+      tokens_earned INTEGER NOT NULL DEFAULT 0,
+      xp_earned INTEGER NOT NULL DEFAULT 0,
+      result_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_rpg_contract_attempts_idem
+      ON rpg_contract_attempts(guild_id, user_id, idempotency_key);
   `);
 
   // Backfill each player's current active pet into the persistent collection (idempotent)

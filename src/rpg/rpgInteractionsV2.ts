@@ -14,6 +14,7 @@ import {
 } from 'discord.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { handleBossInteraction } from './rpgBossService.js';
+import { handleContractsButton } from './rpgContractsDiscord.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from './rpgClansRepo.js';
 import { performPetAction, selectRpgClass, type RpgClassKey, type RpgPetKey } from './rpgClassesPets.js';
 import { salvageItem, upgradeItem } from './rpgCraftService.js';
@@ -36,6 +37,9 @@ export async function handleRpgV2Interaction(
     if (id.startsWith('rpg_boss:')) {
       await handleBossInteraction(interaction);
       return true;
+    }
+    if (id.startsWith('rpg_contracts:')) {
+      return handleContractsButton(interaction);
     }
     if (id === 'rpg_v2:quests') {
       await interaction.reply({ ...buildQuestsView(guild, interaction.user.id, settings), flags: MessageFlags.Ephemeral });

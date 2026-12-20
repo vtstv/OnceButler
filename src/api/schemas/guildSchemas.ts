@@ -104,6 +104,7 @@ export const guildSettingsPatchSchema = z
     economyMarketMaxListings: z.number().int().min(1).max(20).optional(),
     economyMarketTtlHours: z.number().int().min(1).max(720).optional(),
     economyEnableBoss: z.boolean().optional(),
+    economyEnableContracts: z.boolean().optional(),
     economyBossChannelId: nullableSnowflakeSchema,
     economyBossIntervalHours: z.number().int().min(1).max(168).optional(),
     economyBossBaseHp: z.number().int().min(200).max(1_000_000).optional(),
