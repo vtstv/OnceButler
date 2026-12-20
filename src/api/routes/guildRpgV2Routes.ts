@@ -16,6 +16,11 @@ import {
   previewNewSeason,
   startNewSeason,
 } from '../../rpg/rpgSeasonsRepo.js';
+import {
+  WIPE_CONFIRMATION_PHRASE,
+  previewServerWipe,
+  wipeGuildRpgServer,
+} from '../../rpg/rpgWipeRepo.js';
 import { requireGuildRole } from '../auth/rbac.js';
 import { parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
 import { nullableSnowflakeSchema } from '../utils/validators.js';
@@ -44,12 +49,29 @@ const startSeasonSchema = z
   })
   .strict();
 
+const wipeOptionsSchema = {
+  includeShop: z.boolean(),
+  includeCustomItems: z.boolean(),
+};
+
+const previewWipeSchema = z.object(wipeOptionsSchema).strict();
+
+const executeWipeSchema = z
+  .object({
+    confirm: z.literal(true),
+    confirmText: z.literal(WIPE_CONFIRMATION_PHRASE),
+    previewToken: z.string().min(16).max(1024),
+    ...wipeOptionsSchema,
+  })
+  .strict();
+
 export function registerGuildRpgV2Routes(
   app: FastifyInstance,
   client: Client,
   botAdminIds: string[] = env.botAdminIds
 ): void {
   const accessGuard = requireGuildRole(client, 'guild_manager', botAdminIds);
+  const adminGuard = requireGuildRole(client, 'guild_admin', botAdminIds);
 
   // ==================== RAID BOSS ====================
   app.get('/api/v1/guilds/:guildId/economy/boss', { preHandler: accessGuard }, async (req, reply) => {
@@ -168,4 +190,39 @@ export function registerGuildRpgV2Routes(
       return sendOk(reply, { seasonNumber, ...res });
     }
   );
+
+  // ==================== FULL SERVER WIPE (guild_admin only) ====================
+  app.post('/api/v1/guilds/:guildId/economy/wipe/preview', { preHandler: adminGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const parsed = previewWipeSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid server wipe preview payload', parsed.error.flatten());
+    }
+    return sendOk(reply, previewServerWipe(guildId, parsed.data));
+  });
+
+  app.post('/api/v1/guilds/:guildId/economy/wipe', { preHandler: adminGuard }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const parsed = executeWipeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(
+        reply,
+        400,
+        'VALIDATION_ERROR',
+        `Explicit wipe flags, previewToken, confirm: true, and confirmText: "${WIPE_CONFIRMATION_PHRASE}" are required`,
+        parsed.error.flatten()
+      );
+    }
+    const res = await wipeGuildRpgServer(client, guildId, {
+      includeShop: parsed.data.includeShop,
+      includeCustomItems: parsed.data.includeCustomItems,
+      previewToken: parsed.data.previewToken,
+      confirmText: parsed.data.confirmText,
+      actorId: req.obUserId ?? null,
+    });
+    if (!res.ok) {
+      return sendError(reply, 409, res.code ?? 'WIPE_CONFLICT', res.error ?? 'Server wipe rejected');
+    }
+    return sendOk(reply, res);
+  });
 }
