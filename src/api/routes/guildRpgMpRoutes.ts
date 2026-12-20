@@ -14,6 +14,7 @@ import {
   cancelOrDeclineMpGame,
   createMpChallenge,
   expireDueMpGames,
+  expireMpGameIfDue,
   getMpGameById,
   listPlayerMpGames,
   performBattleshipAction,
@@ -108,6 +109,20 @@ export function registerWebRpgMpRoutes(
     };
   }
 
+  function handleMpFailure(
+    reply: any,
+    guildId: string,
+    userId: string,
+    settings: GuildSettings,
+    res: { code: string; error: string; expiredGame?: NonNullable<ReturnType<typeof getMpGameById>> }
+  ) {
+    if (res.code === 'GAME_EXPIRED' && res.expiredGame) {
+      void syncMpChallengeDiscordMessage(client, res.expiredGame, settings, 'expired').catch(() => {});
+      return sendError(reply, 409, res.code, res.error, { game: enrich(guildId, userId, res.expiredGame) });
+    }
+    return sendError(reply, res.code === 'MODULE_DISABLED' ? 403 : 409, res.code, res.error);
+  }
+
   app.get(`${base}/casino/mp`, { preHandler: guard }, async (req, reply) => {
     const { guildId, userId, settings } = getContext(req);
     const expired = expireDueMpGames(guildId);
@@ -119,10 +134,13 @@ export function registerWebRpgMpRoutes(
   });
 
   app.get(`${base}/casino/mp/:gameId`, { preHandler: guard }, async (req, reply) => {
-    const { guildId, userId } = getContext(req);
+    const { guildId, userId, settings } = getContext(req);
     const gameId = Number.parseInt((req.params as { gameId: string }).gameId, 10);
     if (!Number.isInteger(gameId) || gameId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid game ID');
-    const game = getMpGameById(gameId);
+    const { game, newlyExpired } = expireMpGameIfDue(guildId, gameId);
+    if (newlyExpired) {
+      void syncMpChallengeDiscordMessage(client, newlyExpired, settings, 'expired').catch(() => {});
+    }
     if (!game || game.guildId !== guildId || (game.challengerId !== userId && game.opponentId !== userId)) {
       return sendError(reply, 404, 'NOT_FOUND', 'Game not found');
     }
@@ -144,7 +162,7 @@ export function registerWebRpgMpRoutes(
     const gameId = Number.parseInt((req.params as { gameId: string }).gameId, 10);
     if (!Number.isInteger(gameId) || gameId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid game ID');
     const res = acceptMpChallenge(guildId, gameId, userId);
-    if (!res.ok) return sendError(reply, 409, res.code, res.error);
+    if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
     void syncMpChallengeDiscordMessage(client, res.game, settings, 'accepted').catch(() => {});
     return sendOk(reply, { game: enrich(guildId, userId, res.game) });
   });
@@ -154,7 +172,7 @@ export function registerWebRpgMpRoutes(
     const gameId = Number.parseInt((req.params as { gameId: string }).gameId, 10);
     if (!Number.isInteger(gameId) || gameId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid game ID');
     const res = cancelOrDeclineMpGame(guildId, gameId, userId, 'decline');
-    if (!res.ok) return sendError(reply, 409, res.code, res.error);
+    if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
     void syncMpChallengeDiscordMessage(client, res.game, settings, 'declined').catch(() => {});
     return sendOk(reply, { game: enrich(guildId, userId, res.game) });
   });
@@ -164,7 +182,7 @@ export function registerWebRpgMpRoutes(
     const gameId = Number.parseInt((req.params as { gameId: string }).gameId, 10);
     if (!Number.isInteger(gameId) || gameId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid game ID');
     const res = cancelOrDeclineMpGame(guildId, gameId, userId, 'cancel');
-    if (!res.ok) return sendError(reply, 409, res.code, res.error);
+    if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
     void syncMpChallengeDiscordMessage(client, res.game, settings, 'cancelled').catch(() => {});
     return sendOk(reply, { game: enrich(guildId, userId, res.game) });
   });
@@ -179,36 +197,36 @@ export function registerWebRpgMpRoutes(
     const a = parsed.data;
     if (a.type === 'surrender') {
       const res = cancelOrDeclineMpGame(guildId, gameId, userId, 'surrender');
-      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
       return sendOk(reply, { game: enrich(guildId, userId, res.game) });
     }
 
     if (a.type === 'place_fleet' || a.type === 'shoot') {
       const res = performBattleshipAction(guildId, gameId, userId, a, settings);
-      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
       return sendOk(reply, { game: enrich(guildId, userId, res.game), shotResult: res.shotResult });
     }
 
     if (a.type === 'reroll' || a.type === 'lock') {
       const res = performDicePokerAction(guildId, gameId, userId, a, settings);
-      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
       return sendOk(reply, { game: enrich(guildId, userId, res.game), roundResolved: res.roundResolved });
     }
 
     if (a.type === 'checkers_move') {
       const res = performCheckersAction(guildId, gameId, userId, a.from, a.to, settings);
-      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
       return sendOk(reply, { game: enrich(guildId, userId, res.game) });
     }
 
     if (a.type === 'chess_move' || a.type === 'offer_draw' || a.type === 'accept_draw' || a.type === 'decline_draw') {
       const res = performChessAction(guildId, gameId, userId, a, settings);
-      if (!res.ok) return sendError(reply, 409, res.code, res.error);
+      if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
       return sendOk(reply, { game: enrich(guildId, userId, res.game) });
     }
 
     const res = performDurakAction(guildId, gameId, userId, a, settings);
-    if (!res.ok) return sendError(reply, 409, res.code, res.error);
+    if (!res.ok) return handleMpFailure(reply, guildId, userId, settings, res);
     return sendOk(reply, { game: enrich(guildId, userId, res.game) });
   });
 }
