@@ -123,7 +123,13 @@ export function claimRpgDropAtomic(
       eventType: 'chest',
       actorId: userId,
       summary: item ? `${existing.rewardCoins} + ${item.name}` : String(existing.rewardCoins),
-      meta: { coins: existing.rewardCoins, itemName: item?.name ?? null, rarity: item?.rarity ?? null, source },
+      meta: {
+        coins: existing.rewardCoins,
+        itemName: item?.name ?? null,
+        rarity: item?.rarity ?? null,
+        source,
+        channelId: existing.channelId,
+      },
       needsDiscordPublish: true,
       createdAt: now,
     });

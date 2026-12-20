@@ -53,6 +53,16 @@ export async function publishRpgEventToDiscordAsync(data: {
   if (!logChannelId) {
     return { delivered: false, permanent: true };
   }
+  // Avoid duplicate message right below the edited chest drop card when both share a channel
+  if (data.eventType === 'chest') {
+    const dropChannelId =
+      typeof data.meta?.channelId === 'string'
+        ? data.meta.channelId
+        : settings.economyDropChannelId;
+    if (dropChannelId && dropChannelId === logChannelId) {
+      return { delivered: false, permanent: true };
+    }
+  }
 
   const guild = clientRef.guilds.cache.get(data.guildId);
   if (!guild) {
