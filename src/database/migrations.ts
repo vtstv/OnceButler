@@ -1405,6 +1405,9 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       state_json TEXT NOT NULL DEFAULT '{}',
       discord_channel_id TEXT DEFAULT NULL,
       discord_message_id TEXT DEFAULT NULL,
+      discord_sync_attempts INTEGER NOT NULL DEFAULT 0,
+      discord_sync_next_retry_at INTEGER DEFAULT NULL,
+      discord_sync_last_error TEXT DEFAULT NULL,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL
@@ -1412,6 +1415,29 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     CREATE INDEX IF NOT EXISTS idx_rpg_mp_games_guild_status ON rpg_mp_games(guild_id, status);
     CREATE INDEX IF NOT EXISTS idx_rpg_mp_games_players ON rpg_mp_games(guild_id, challenger_id, opponent_id);
   `);
+
+  const mpSyncCols = [
+    'ALTER TABLE rpg_mp_games ADD COLUMN discord_sync_attempts INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE rpg_mp_games ADD COLUMN discord_sync_next_retry_at INTEGER DEFAULT NULL',
+    'ALTER TABLE rpg_mp_games ADD COLUMN discord_sync_last_error TEXT DEFAULT NULL',
+  ];
+  for (const sql of mpSyncCols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e.message.includes('duplicate column')) throw e;
+    }
+  }
+
+  try {
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_role_purchases_one_pending_per_role
+        ON economy_role_purchases(guild_id, user_id, role_id)
+        WHERE status = 'pending_role' AND role_id IS NOT NULL;
+    `);
+  } catch {
+    // Never delete legacy pending purchases during startup migration
+  }
 
   // Deduplicate any legacy concurrent active bosses (keep newest active per guild, expire older ones)
   const now = Date.now();

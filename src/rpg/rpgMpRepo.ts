@@ -64,6 +64,9 @@ export interface MpGameRow {
   stateJson: string;
   discordChannelId: string | null;
   discordMessageId: string | null;
+  discordSyncAttempts: number;
+  discordSyncNextRetryAt: number | null;
+  discordSyncLastError: string | null;
   createdAt: number;
   updatedAt: number;
   expiresAt: number;
@@ -86,6 +89,9 @@ function mapRow(r: any): MpGameRow {
     stateJson: r.state_json || '{}',
     discordChannelId: r.discord_channel_id ?? null,
     discordMessageId: r.discord_message_id ?? null,
+    discordSyncAttempts: r.discord_sync_attempts ?? 0,
+    discordSyncNextRetryAt: r.discord_sync_next_retry_at ?? null,
+    discordSyncLastError: r.discord_sync_last_error ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     expiresAt: r.expires_at,
@@ -829,9 +835,39 @@ export async function handleMpDeclineButton(interaction: ButtonInteraction): Pro
     return;
   }
 
-  getDb().prepare(`UPDATE rpg_mp_games SET discord_message_id = NULL WHERE id = ?`).run(gameId);
+  const db = getDb();
+  const gameName = tRpg(locale, getMpGameLabelKey(game.gameType));
+  const nowMs = Date.now();
+  const clearSyncedMessage = () => {
+    db.prepare(
+      `UPDATE rpg_mp_games
+       SET discord_message_id = NULL, discord_sync_next_retry_at = NULL, discord_sync_last_error = NULL
+       WHERE id = ?`
+    ).run(gameId);
+  };
+  const scheduleRetry = (err: unknown) => {
+    const errMsg = String((err as any)?.message ?? err ?? 'Discord sync failed').slice(0, 300);
+    const current = getMpGameById(gameId);
+    const attempts = (current?.discordSyncAttempts ?? 0) + 1;
+    const delayMs = getMpSyncBackoffMs(attempts);
+    db.prepare(
+      `UPDATE rpg_mp_games
+       SET discord_sync_attempts = ?, discord_sync_next_retry_at = ?, discord_sync_last_error = ?
+       WHERE id = ?`
+    ).run(attempts, nowMs + delayMs, errMsg, gameId);
+  };
+
   if (settings.economyMpDeleteExpired) {
-    await interaction.message.delete().catch(() => {});
+    try {
+      await interaction.message.delete();
+      clearSyncedMessage();
+    } catch (err) {
+      if (isDiscordEntityDefinitelyMissing(err)) {
+        clearSyncedMessage();
+      } else {
+        scheduleRetry(err);
+      }
+    }
     await interaction.reply({
       content: mode === 'cancel'
         ? tRpg(locale, 'rpg.mp.cancelledTitle')
@@ -841,7 +877,6 @@ export async function handleMpDeclineButton(interaction: ButtonInteraction): Pro
     return;
   }
 
-  const gameName = tRpg(locale, getMpGameLabelKey(game.gameType));
   const embed = new EmbedBuilder()
     .setColor(0x6b7280)
     .setTitle(tRpg(locale, mode === 'cancel' ? 'rpg.mp.cancelledTitle' : 'rpg.mp.declinedTitle'))
@@ -851,42 +886,161 @@ export async function handleMpDeclineButton(interaction: ButtonInteraction): Pro
         : tRpg(locale, 'rpg.mp.declinedDesc', { userId: interaction.user.id })
     )
     .setFooter({ text: tRpg(locale, 'rpg.mp.statusFooter') });
-  await interaction.update({ embeds: [embed], components: [] }).catch(() => {});
+  try {
+    await interaction.update({ embeds: [embed], components: [] });
+    clearSyncedMessage();
+  } catch (err) {
+    if (isDiscordEntityDefinitelyMissing(err)) {
+      clearSyncedMessage();
+    } else {
+      scheduleRetry(err);
+    }
+  }
+}
+
+const MP_SYNC_BACKOFF_BASE_MS = 30_000;
+const MP_SYNC_BACKOFF_MAX_MS = 30 * 60_000;
+
+function getMpSyncBackoffMs(attempts: number): number {
+  const safeAttempts = Math.max(1, attempts);
+  return Math.min(MP_SYNC_BACKOFF_MAX_MS, MP_SYNC_BACKOFF_BASE_MS * Math.pow(2, safeAttempts - 1));
+}
+
+function isDiscordEntityDefinitelyMissing(err: unknown): boolean {
+  const e = err as { code?: number | string; rawError?: { code?: number | string }; status?: number; httpStatus?: number } | null;
+  const code = Number(e?.code ?? e?.rawError?.code);
+  if (code === 10008 || code === 10003) return true; // Unknown Message / Unknown Channel
+  const status = Number(e?.status ?? e?.httpStatus);
+  return status === 404;
+}
+
+function statusToSyncReason(status: MpGameStatus): 'expired' | 'declined' | 'cancelled' | 'accepted' | null {
+  if (status === 'expired') return 'expired';
+  if (status === 'declined') return 'declined';
+  if (status === 'cancelled') return 'cancelled';
+  if (status === 'setup' || status === 'active' || status === 'completed') return 'accepted';
+  return null;
+}
+
+export interface MpMessageSyncResult {
+  ok: boolean;
+  cleared: boolean;
+  alreadySynced?: boolean;
+  missing?: boolean;
+  nextRetryAt?: number;
+  error?: string;
 }
 
 export async function syncMpChallengeDiscordMessage(
   client: Client,
   game: MpGameRow,
   settings: GuildSettings,
-  reason: 'expired' | 'declined' | 'cancelled' | 'accepted'
-): Promise<void> {
-  if (!game.discordChannelId || !game.discordMessageId) return;
+  reason: 'expired' | 'declined' | 'cancelled' | 'accepted',
+  nowMs: number = Date.now()
+): Promise<MpMessageSyncResult> {
+  const db = getDb();
+  const current = getMpGameById(game.id) ?? game;
+  if (!current.discordChannelId || !current.discordMessageId) {
+    return { ok: true, cleared: true, alreadySynced: true };
+  }
 
   const clearRef = () => {
-    getDb().prepare(`UPDATE rpg_mp_games SET discord_message_id = NULL WHERE id = ?`).run(game.id);
+    db.prepare(
+      `UPDATE rpg_mp_games
+       SET discord_message_id = NULL, discord_sync_next_retry_at = NULL, discord_sync_last_error = NULL
+       WHERE id = ?`
+    ).run(current.id);
+  };
+
+  const scheduleRetry = (errMsg: string): MpMessageSyncResult => {
+    const attempts = (current.discordSyncAttempts ?? 0) + 1;
+    const nextRetryAt = nowMs + getMpSyncBackoffMs(attempts);
+    const cleanErr = errMsg.slice(0, 300);
+    db.prepare(
+      `UPDATE rpg_mp_games
+       SET discord_sync_attempts = ?, discord_sync_next_retry_at = ?, discord_sync_last_error = ?
+       WHERE id = ?`
+    ).run(attempts, nextRetryAt, cleanErr, current.id);
+    return { ok: false, cleared: false, nextRetryAt, error: cleanErr };
   };
 
   try {
-    const guild = client.guilds.cache.get(game.guildId);
-    const ch = guild?.channels.cache.get(game.discordChannelId);
-    if (!(ch instanceof TextChannel)) {
-      clearRef();
-      return;
+    let guild: any = client.guilds.cache.get(current.guildId) ?? null;
+    if (!guild && typeof (client.guilds as any)?.fetch === 'function') {
+      try {
+        guild = await (client.guilds as any).fetch(current.guildId);
+      } catch (err) {
+        if (isDiscordEntityDefinitelyMissing(err)) {
+          clearRef();
+          return { ok: true, cleared: true, missing: true };
+        }
+        return scheduleRetry(String((err as any)?.message ?? 'Failed to fetch guild'));
+      }
     }
-    const msg = await ch.messages.fetch(game.discordMessageId).catch(() => null);
-    if (!msg) {
+    if (!guild) {
+      // Guild missing from cache does NOT mean the message was deleted — retry later
+      return scheduleRetry('Guild temporarily unavailable in cache');
+    }
+
+    let ch: any = guild.channels?.cache?.get?.(current.discordChannelId) ?? null;
+    if (!ch && typeof guild.channels?.fetch === 'function') {
+      try {
+        ch = await guild.channels.fetch(current.discordChannelId);
+      } catch (err) {
+        if (isDiscordEntityDefinitelyMissing(err)) {
+          clearRef();
+          return { ok: true, cleared: true, missing: true };
+        }
+        return scheduleRetry(String((err as any)?.message ?? 'Failed to fetch channel'));
+      }
+      if (!ch) {
+        clearRef();
+        return { ok: true, cleared: true, missing: true };
+      }
+    }
+    if (!ch) {
+      // Absent from cache without an authoritative fetch response — keep message ID and retry
+      return scheduleRetry('Channel temporarily unavailable in cache');
+    }
+    const isTextLike =
+      ch instanceof TextChannel ||
+      (typeof ch.isTextBased === 'function' ? ch.isTextBased() : typeof ch.messages?.fetch === 'function');
+    if (!isTextLike) {
       clearRef();
-      return;
+      return { ok: true, cleared: true, missing: true };
+    }
+
+    let msg: any;
+    try {
+      msg = await ch.messages.fetch(current.discordMessageId);
+    } catch (err) {
+      if (isDiscordEntityDefinitelyMissing(err)) {
+        clearRef();
+        return { ok: true, cleared: true, missing: true };
+      }
+      return scheduleRetry(String((err as any)?.message ?? 'Failed to fetch challenge message'));
+    }
+    if (!msg) {
+      // Ambiguous empty response without a 10008/404 error — retry instead of dropping the ID
+      return scheduleRetry('Message fetch returned empty result');
     }
 
     if (settings.economyMpDeleteExpired) {
-      await msg.delete().catch(() => {});
-      clearRef();
-      return;
+      try {
+        await msg.delete();
+        clearRef();
+        return { ok: true, cleared: true };
+      } catch (err) {
+        if (isDiscordEntityDefinitelyMissing(err)) {
+          clearRef();
+          return { ok: true, cleared: true, missing: true };
+        }
+        return scheduleRetry(String((err as any)?.message ?? 'Failed to delete challenge message'));
+      }
     }
 
     const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
-    const gameName = tRpg(locale, getMpGameLabelKey(game.gameType));
+    const gameName = tRpg(locale, getMpGameLabelKey(current.gameType));
     let title = '';
     let desc = '';
     let color = 0x6b7280;
@@ -895,24 +1049,24 @@ export async function syncMpChallengeDiscordMessage(
       color = 0x10b981;
       title = tRpg(locale, 'rpg.mp.acceptedTitle');
       desc = tRpg(locale, 'rpg.mp.acceptedDesc', {
-        challengerId: game.challengerId,
-        opponentId: game.opponentId,
+        challengerId: current.challengerId,
+        opponentId: current.opponentId,
         game: gameName,
       });
     } else if (reason === 'cancelled') {
       title = tRpg(locale, 'rpg.mp.cancelledTitle');
       desc = tRpg(locale, 'rpg.mp.cancelledDesc', {
-        challengerId: game.challengerId,
+        challengerId: current.challengerId,
         game: gameName,
       });
     } else if (reason === 'declined') {
       title = tRpg(locale, 'rpg.mp.declinedTitle');
-      desc = tRpg(locale, 'rpg.mp.declinedDesc', { userId: game.opponentId });
+      desc = tRpg(locale, 'rpg.mp.declinedDesc', { userId: current.opponentId });
     } else {
       title = tRpg(locale, 'rpg.mp.expiredTitle');
       desc = tRpg(locale, 'rpg.mp.expiredDesc', {
-        challengerId: game.challengerId,
-        opponentId: game.opponentId,
+        challengerId: current.challengerId,
+        opponentId: current.opponentId,
         game: gameName,
       });
     }
@@ -922,10 +1076,20 @@ export async function syncMpChallengeDiscordMessage(
       .setTitle(title)
       .setDescription(desc)
       .setFooter({ text: tRpg(locale, 'rpg.mp.statusFooter') });
-    await msg.edit({ content: null, embeds: [embed], components: [] }).catch(() => {});
-    clearRef();
-  } catch {
-    // Ignore deleted channel/message errors
+
+    try {
+      await msg.edit({ content: null, embeds: [embed], components: [] });
+      clearRef();
+      return { ok: true, cleared: true };
+    } catch (err) {
+      if (isDiscordEntityDefinitelyMissing(err)) {
+        clearRef();
+        return { ok: true, cleared: true, missing: true };
+      }
+      return scheduleRetry(String((err as any)?.message ?? 'Failed to edit challenge message'));
+    }
+  } catch (err) {
+    return scheduleRetry(String((err as any)?.message ?? 'Unexpected Discord sync error'));
   }
 }
 
@@ -943,8 +1107,28 @@ export async function processExpiredMpChallengesTick(client: Client, now: number
     totalExpired += expired.length;
     const settings = getGuildSettings(guildId);
     for (const g of expired) {
-      await syncMpChallengeDiscordMessage(client, g, settings, 'expired').catch(() => {});
+      await syncMpChallengeDiscordMessage(client, g, settings, 'expired', now).catch(() => {});
     }
   }
+
+  // Retry previously closed/accepted matches whose Discord challenge message sync has not completed
+  const pendingSyncRows = db.prepare(`
+    SELECT * FROM rpg_mp_games
+    WHERE discord_channel_id IS NOT NULL
+      AND discord_message_id IS NOT NULL
+      AND status IN ('setup', 'active', 'completed', 'declined', 'cancelled', 'expired')
+      AND (discord_sync_next_retry_at IS NULL OR discord_sync_next_retry_at <= ?)
+    ORDER BY COALESCE(discord_sync_next_retry_at, 0) ASC, id ASC
+    LIMIT 25
+  `).all(now) as any[];
+
+  for (const raw of pendingSyncRows) {
+    const g = mapRow(raw);
+    const reason = statusToSyncReason(g.status);
+    if (!reason) continue;
+    const settings = getGuildSettings(g.guildId);
+    await syncMpChallengeDiscordMessage(client, g, settings, reason, now).catch(() => {});
+  }
+
   return totalExpired;
 }
