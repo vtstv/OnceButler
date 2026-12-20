@@ -85,6 +85,67 @@ export function getPlayerDuels(guildId: string, userId: string, limit = 15): Rpg
   return rows.map(mapDuel);
 }
 
+/**
+ * Persists a completed Discord `/duel` match into `rpg_duels` and records the
+ * corresponding server feed event so Discord and Web stay completely synchronized.
+ */
+export function recordCompletedDiscordDuel(params: {
+  guildId: string;
+  challengerId: string;
+  opponentId: string;
+  winnerId: string;
+  loserId: string;
+  betCoins: number;
+  betEnergy: number;
+  energyWon: number;
+  energyLost: number;
+  crit: boolean;
+  battleLog?: BattleChoreography | null;
+  settings: GuildSettings;
+  nowMs?: number;
+}): RpgDuelRecord {
+  const nowMs = params.nowMs ?? Date.now();
+  const db = getDb();
+  const info = db.prepare(`
+    INSERT INTO rpg_duels (
+      guild_id, challenger_id, opponent_id, bet_coins, bet_energy,
+      status, winner_id, loser_id, energy_won, energy_lost, crit,
+      created_at, expires_at, resolved_at, battle_log_json
+    ) VALUES (?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    params.guildId,
+    params.challengerId,
+    params.opponentId,
+    params.betCoins,
+    params.betEnergy,
+    params.winnerId,
+    params.loserId,
+    params.energyWon,
+    params.energyLost,
+    params.crit ? 1 : 0,
+    nowMs,
+    nowMs,
+    nowMs,
+    params.battleLog ? JSON.stringify(params.battleLog) : null
+  );
+
+  if (params.settings.economyEnableRpg) {
+    checkWalletAchievements(params.guildId, params.winnerId);
+  }
+
+  recordRpgEvent({
+    guildId: params.guildId,
+    eventType: 'duel_win',
+    actorId: params.winnerId,
+    targetId: params.loserId,
+    summary: params.betCoins > 0 ? `+${params.betCoins}` : 'energy',
+    meta: { betCoins: params.betCoins, crit: params.crit, source: 'discord' },
+  });
+
+  const row = db.prepare(`SELECT * FROM rpg_duels WHERE id = ?`).get(Number(info.lastInsertRowid)) as any;
+  return mapDuel(row);
+}
+
 export function createWebDuelChallenge(
   guildId: string,
   challengerId: string,

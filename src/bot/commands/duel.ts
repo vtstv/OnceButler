@@ -21,6 +21,8 @@ import { addRpgXp, getWallet, recordDuelOutcome } from '../../database/repositor
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { getCurrencyEmoji, pickText, resolveChallengeChannelId, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { incrementQuestProgress } from '../../rpg/rpgQuestsService.js';
+import { recordCompletedDiscordDuel } from '../../rpg/rpgDuelService.js';
+import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from '../../rpg/rpgBattleChoreography.js';
 import { t, type Locale } from '../../utils/i18n.js';
 import { randomInt } from '../../utils/random.js';
 
@@ -310,6 +312,23 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
         incrementQuestProgress(guildId, opponent.id, 'duel', 1, freshSettings);
       }
     }
+
+    // Mirror completed Discord `/duel` into `rpg_duels` and `rpg_events` so the web app stays in sync
+    recordCompletedDiscordDuel({
+      guildId,
+      challengerId: challenger.id,
+      opponentId: opponent.id,
+      winnerId: result.winnerId,
+      loserId: result.loserId,
+      betCoins: requestedBet,
+      betEnergy: betAmount,
+      energyWon: result.prize,
+      energyLost: result.loss,
+      crit: result.winnerCrit,
+      battleLog: result.battleLog,
+      settings: freshSettings,
+      nowMs: now,
+    });
     
     // Set cooldown for both
     duelCooldowns.set(cooldownKey, now);
@@ -352,6 +371,8 @@ interface DuelResult {
   prize: number;
   loss: number;
   narrative: string;
+  winnerCrit: boolean;
+  battleLog: BattleChoreography;
 }
 
 function executeDuel(
@@ -430,6 +451,28 @@ function executeDuel(
   // Add equipment summary
   const winnerItems = getEquippedItems(guildId, winnerId);
   const loserItems = getEquippedItems(guildId, loserId);
+  const challengerItems = challengerWins ? winnerItems : loserItems;
+  const opponentItems = challengerWins ? loserItems : winnerItems;
+  const challengerWallet = getWallet(guildId, challengerId);
+  const opponentWallet = getWallet(guildId, opponentId);
+  const battleLog = generateBattleLog({
+    playerWon: challengerWins,
+    winnerCrit,
+    playerClass: challengerWallet.rpgClass,
+    enemyClass: opponentWallet.rpgClass,
+    playerPet: challengerWallet.petKey,
+    enemyPet: opponentWallet.petKey,
+    playerWeaponRarity: resolveWeaponRarity(challengerItems),
+    enemyWeaponRarity: resolveWeaponRarity(opponentItems),
+    playerPower: challengerPower,
+    enemyPower: opponentPower,
+    playerDefense: challengerCombat.defenseBonus,
+    enemyDefense: opponentCombat.defenseBonus,
+    playerCritChance: challengerCombat.critChanceBonus,
+    enemyCritChance: opponentCombat.critChanceBonus,
+    playerHealthBonus: challengerCombat.healthBonus,
+    enemyHealthBonus: opponentCombat.healthBonus,
+  });
   if (winnerItems.length > 0 || loserItems.length > 0) {
     narrative += '\n\n⚔️ **Equipment:**';
     if (winnerItems.length > 0) {
@@ -446,5 +489,7 @@ function executeDuel(
     prize: adjustedPrize,
     loss: actualLoss,
     narrative,
+    winnerCrit,
+    battleLog,
   };
 }
