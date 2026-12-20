@@ -15,7 +15,7 @@ import {
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { handleBossInteraction } from './rpgBossService.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from './rpgClansRepo.js';
-import { adoptOrUpgradePet, selectRpgClass, type RpgClassKey, type RpgPetKey } from './rpgClassesPets.js';
+import { performPetAction, selectRpgClass, type RpgClassKey, type RpgPetKey } from './rpgClassesPets.js';
 import { salvageItem, upgradeItem } from './rpgCraftService.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from './rpgMarketRepo.js';
@@ -185,12 +185,60 @@ export async function handleRpgV2Interaction(
       return true;
     }
     if (id === 'rpg_pet:select') {
-      const res = adoptOrUpgradePet(guild.id, interaction.user.id, interaction.values[0] as RpgPetKey, settings);
+      const raw = interaction.values[0] ?? '';
+      const parts = raw.split(':');
+      const act = parts[0];
+      const petKey = parts[1] as RpgPetKey | undefined;
+      const validPets = new Set(['fox', 'wolf', 'owl', 'cat']);
+
+      if (!petKey || !validPets.has(petKey) || (act !== 'buy' && act !== 'select' && act !== 'upgrade')) {
+        // Reject legacy menu values that lack an explicit action — never silently upgrade!
+        await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+        await interaction.followUp({
+          content: tRpg(locale, 'rpg.v2.petActionRequired'),
+          flags: MessageFlags.Ephemeral,
+        }).catch(() => {});
+        return true;
+      }
+
+      let res;
+      if (act === 'upgrade') {
+        const expectedLevel = Number.parseInt(parts[2] ?? '', 10);
+        const expectedCostCoins = Number.parseInt(parts[3] ?? '', 10);
+        const expectedCostShards = Number.parseInt(parts[4] ?? '', 10);
+        if (!Number.isInteger(expectedLevel) || !Number.isInteger(expectedCostCoins) || !Number.isInteger(expectedCostShards)) {
+          await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+          await interaction.followUp({
+            content: tRpg(locale, 'rpg.v2.petActionRequired'),
+            flags: MessageFlags.Ephemeral,
+          }).catch(() => {});
+          return true;
+        }
+        res = performPetAction(
+          guild.id,
+          interaction.user.id,
+          petKey,
+          { action: 'upgrade', expectedLevel, expectedCostCoins, expectedCostShards },
+          settings
+        );
+      } else {
+        res = performPetAction(guild.id, interaction.user.id, petKey, { action: act }, settings);
+      }
+
       await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+      const message = res.ok
+        ? res.action === 'equipped'
+          ? tRpg(locale, 'rpg.v2.petSwitched', { level: res.level ?? 1 })
+          : res.action === 'noop'
+            ? tRpg(locale, 'rpg.v2.petAlreadyActive', { level: res.level ?? 1 })
+            : tRpg(locale, 'rpg.v2.petReady', { level: res.level ?? 1 })
+        : res.code === 'STALE_STATE' || res.code === 'COST_CHANGED'
+          ? tRpg(locale, 'rpg.v2.petStaleConfirm')
+          : res.code === 'ACTION_REQUIRED'
+            ? tRpg(locale, 'rpg.v2.petActionRequired')
+            : `❌ ${res.error}`;
       await interaction.followUp({
-        content: res.ok
-          ? tRpg(locale, res.action === 'equipped' ? 'rpg.v2.petSwitched' : 'rpg.v2.petReady', { level: res.level ?? 1 })
-          : `❌ ${res.error}`,
+        content: message,
         flags: MessageFlags.Ephemeral,
       }).catch(() => {});
       return true;
