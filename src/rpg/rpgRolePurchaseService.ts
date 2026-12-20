@@ -6,6 +6,7 @@ import type { Client } from 'discord.js';
 import { getDb } from '../database/db.js';
 import {
   getShopItem,
+  getWallet,
   logTransaction,
   refundBalanceToSources,
   removeBalancePreferCashThenBank,
@@ -33,10 +34,20 @@ export interface RolePurchaseRow {
   updatedAt: number;
 }
 
+export type RolePurchaseErrorCode =
+  | 'NOT_FOUND'
+  | 'UNAVAILABLE'
+  | 'OUT_OF_STOCK'
+  | 'INSUFFICIENT_FUNDS'
+  | 'ALREADY_OWNED'
+  | 'DISCORD_UNAVAILABLE'
+  | 'ROLE_NOT_FOUND'
+  | 'MEMBER_NOT_FOUND';
+
 export interface ReserveRolePurchaseResult {
   ok: boolean;
   kind?: 'created' | 'existing';
-  code?: 'NOT_FOUND' | 'UNAVAILABLE' | 'OUT_OF_STOCK' | 'INSUFFICIENT_FUNDS';
+  code?: RolePurchaseErrorCode;
   error?: string;
   purchase?: RolePurchaseRow;
 }
@@ -95,6 +106,79 @@ export function getPendingRolePurchasesForUser(guildId: string, userId: string):
   return rows.map(mapRow);
 }
 
+export function getRolePurchasesForUser(guildId: string, userId: string, limit = 20): RolePurchaseRow[] {
+  const safeLimit = Math.min(50, Math.max(1, Math.floor(limit)));
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM economy_role_purchases
+       WHERE guild_id = ? AND user_id = ?
+       ORDER BY CASE WHEN status = 'pending_role' THEN 0 ELSE 1 END, id DESC
+       LIMIT ?`
+    )
+    .all(guildId, userId, safeLimit) as any[];
+  return rows.map(mapRow);
+}
+
+function findExistingPurchaseForKeyOrPending(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  roleId: string | null,
+  safeKey: string | null
+): RolePurchaseRow | null {
+  const db = getDb();
+  if (safeKey) {
+    const byKey = db
+      .prepare(
+        `SELECT * FROM economy_role_purchases
+         WHERE guild_id = ? AND user_id = ? AND idempotency_key = ? LIMIT 1`
+      )
+      .get(guildId, userId, safeKey);
+    if (byKey) return mapRow(byKey);
+  }
+  const byItem = db
+    .prepare(
+      `SELECT * FROM economy_role_purchases
+       WHERE guild_id = ? AND user_id = ? AND shop_item_id = ? AND status = 'pending_role'
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(guildId, userId, itemId);
+  if (byItem) return mapRow(byItem);
+  if (roleId) {
+    const byRole = db
+      .prepare(
+        `SELECT * FROM economy_role_purchases
+         WHERE guild_id = ? AND user_id = ? AND role_id = ? AND status = 'pending_role'
+         ORDER BY id DESC LIMIT 1`
+      )
+      .get(guildId, userId, roleId);
+    if (byRole) return mapRow(byRole);
+  }
+  return null;
+}
+
+const inFlightPurchaseLocks = new Map<string, Promise<unknown>>();
+const inFlightFulfillLocks = new Map<number, Promise<FulfillRolePurchaseResult>>();
+
+async function withRolePurchaseLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = inFlightPurchaseLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chain = prev.then(() => gate, () => gate);
+  inFlightPurchaseLocks.set(key, chain);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (inFlightPurchaseLocks.get(key) === chain) {
+      inFlightPurchaseLocks.delete(key);
+    }
+  }
+}
+
 function normalizeIdempotencyKey(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -144,6 +228,18 @@ export function reserveRolePurchase(
     const item = getShopItem(itemId);
     if (!item || item.guildId !== guildId) {
       return { ok: false, code: 'NOT_FOUND', error: 'Item not found' };
+    }
+    if (item.roleId) {
+      const existingPendingRole = db
+        .prepare(
+          `SELECT * FROM economy_role_purchases
+           WHERE guild_id = ? AND user_id = ? AND role_id = ? AND status = 'pending_role'
+           ORDER BY id DESC LIMIT 1`
+        )
+        .get(guildId, userId, item.roleId);
+      if (existingPendingRole) {
+        return { ok: true, kind: 'existing', purchase: mapRow(existingPendingRole) };
+      }
     }
     if (!item.enabled) {
       return { ok: false, code: 'UNAVAILABLE', error: 'Item is not available' };
@@ -203,6 +299,13 @@ export function reserveRolePurchase(
   } catch (err: any) {
     if (err?.message === 'OUT_OF_STOCK') {
       return { ok: false, code: 'OUT_OF_STOCK', error: 'Item is out of stock' };
+    }
+    if (err?.code === 'SQLITE_CONSTRAINT_UNIQUE' || String(err?.message ?? '').includes('UNIQUE constraint failed')) {
+      const fallbackItem = getShopItem(itemId);
+      const existing = findExistingPurchaseForKeyOrPending(guildId, userId, itemId, fallbackItem?.roleId ?? null, safeKey);
+      if (existing) {
+        return { ok: true, kind: 'existing', purchase: existing };
+      }
     }
     throw err;
   }
@@ -312,12 +415,74 @@ function memberHasRole(member: any, roleId: string): boolean {
   return false;
 }
 
+async function precheckRoleForNewPurchase(
+  client: Client,
+  guildId: string,
+  userId: string,
+  roleId: string
+): Promise<{ ok: true } | { ok: false; code: 'ALREADY_OWNED' | 'DISCORD_UNAVAILABLE' | 'ROLE_NOT_FOUND' | 'MEMBER_NOT_FOUND'; error: string }> {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) {
+    return { ok: false, code: 'DISCORD_UNAVAILABLE', error: 'Discord server temporarily unavailable; no coins were charged' };
+  }
+
+  let role = guild.roles?.cache?.get?.(roleId) ?? null;
+  if (!role && typeof guild.roles?.fetch === 'function') {
+    try {
+      role = await guild.roles.fetch(roleId);
+    } catch (err: any) {
+      if (isPermanentDiscordRoleError(err)) {
+        return { ok: false, code: 'ROLE_NOT_FOUND', error: err?.message ?? 'Role not found on server' };
+      }
+      return { ok: false, code: 'DISCORD_UNAVAILABLE', error: err?.message ?? 'Could not verify Discord role; no coins were charged' };
+    }
+    if (!role) {
+      return { ok: false, code: 'ROLE_NOT_FOUND', error: 'Role no longer exists on server' };
+    }
+  }
+
+  // Always fetch fresh member state before charging for a NEW purchase
+  const fetched = await fetchMemberFresh(guild, userId);
+  if (fetched.error) {
+    if (isDefinitelyMissingMemberOrRoleError(fetched.error)) {
+      return { ok: false, code: 'MEMBER_NOT_FOUND', error: fetched.error?.message ?? 'Member not found on server' };
+    }
+    return { ok: false, code: 'DISCORD_UNAVAILABLE', error: fetched.error?.message ?? 'Could not verify Discord roles; no coins were charged' };
+  }
+  if (!fetched.member) {
+    return { ok: false, code: 'MEMBER_NOT_FOUND', error: 'Member not found on server' };
+  }
+  if (memberHasRole(fetched.member, roleId)) {
+    return { ok: false, code: 'ALREADY_OWNED', error: 'You already have this Discord role; no coins were charged' };
+  }
+  return { ok: true };
+}
+
 /**
  * Attempts to grant/verify a reserved Discord role purchase OUTSIDE any SQLite transaction.
+ * - Serialized per purchaseId so concurrent retries cannot race against Discord.
  * - Transient/uncertain errors check if role was actually granted before keeping 'pending_role'.
  * - Permanent Discord errors refund coins to original sources (cash/bank) & restore stock exactly once.
  */
 export async function fulfillRolePurchase(
+  client: Client,
+  purchaseId: number,
+  nowMs: number = Date.now()
+): Promise<FulfillRolePurchaseResult> {
+  const existingInFlight = inFlightFulfillLocks.get(purchaseId);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+  const promise = fulfillRolePurchaseInternal(client, purchaseId, nowMs).finally(() => {
+    if (inFlightFulfillLocks.get(purchaseId) === promise) {
+      inFlightFulfillLocks.delete(purchaseId);
+    }
+  });
+  inFlightFulfillLocks.set(purchaseId, promise);
+  return promise;
+}
+
+async function fulfillRolePurchaseInternal(
   client: Client,
   purchaseId: number,
   nowMs: number = Date.now()
@@ -483,17 +648,59 @@ export async function purchaseShopRoleSafe(
   idempotencyKey?: string | null,
   nowMs: number = Date.now()
 ): Promise<
-  | { ok: false; code: 'NOT_FOUND' | 'UNAVAILABLE' | 'OUT_OF_STOCK' | 'INSUFFICIENT_FUNDS'; error: string }
+  | { ok: false; code: RolePurchaseErrorCode; error: string }
   | ({ ok: true; kind: 'created' | 'existing' } & FulfillRolePurchaseResult)
 > {
-  const reserved = reserveRolePurchase(guildId, userId, itemId, idempotencyKey, nowMs);
-  if (!reserved.ok || !reserved.purchase) {
-    return {
-      ok: false,
-      code: reserved.code ?? 'UNAVAILABLE',
-      error: reserved.error ?? 'Purchase failed',
-    };
-  }
-  const fulfilled = await fulfillRolePurchase(client, reserved.purchase.id, nowMs);
-  return { ok: true, kind: reserved.kind ?? 'created', ...fulfilled };
+  const safeKey = normalizeIdempotencyKey(idempotencyKey);
+  const item = getShopItem(itemId);
+  const lockKey = `${guildId}:${userId}:${item?.roleId ? `role:${item.roleId}` : `item:${itemId}`}`;
+
+  return withRolePurchaseLock(lockKey, async () => {
+    // 1. Check if this is a retry/duplicate of an existing paid purchase (idempotency key or pending row).
+    // Existing paid purchases bypass the "already owned" rejection so a timeout where Discord
+    // actually assigned the role resolves cleanly to 'granted' without a second charge.
+    const existing = findExistingPurchaseForKeyOrPending(guildId, userId, itemId, item?.roleId ?? null, safeKey);
+    if (existing) {
+      const fulfilled = await fulfillRolePurchase(client, existing.id, nowMs);
+      return { ok: true, kind: 'existing', ...fulfilled };
+    }
+
+    // 2. Validate catalog item & balance before calling Discord for a NEW purchase
+    const freshItem = getShopItem(itemId);
+    if (!freshItem || freshItem.guildId !== guildId) {
+      return { ok: false, code: 'NOT_FOUND', error: 'Item not found' };
+    }
+    if (!freshItem.enabled) {
+      return { ok: false, code: 'UNAVAILABLE', error: 'Item is not available' };
+    }
+    if (freshItem.stock === 0) {
+      return { ok: false, code: 'OUT_OF_STOCK', error: 'Item is out of stock' };
+    }
+    const wallet = getWallet(guildId, userId);
+    if (wallet.balance + wallet.bank < freshItem.price) {
+      return { ok: false, code: 'INSUFFICIENT_FUNDS', error: 'Insufficient balance' };
+    }
+
+    // 3. Verify live Discord role ownership OUTSIDE any SQLite transaction before debiting coins/stock
+    if (freshItem.roleId) {
+      const precheck = await precheckRoleForNewPurchase(client, guildId, userId, freshItem.roleId);
+      if (!precheck.ok) {
+        return precheck;
+      }
+    }
+
+    // 4. Atomically reserve coins and stock inside short SQLite transaction
+    const reserved = reserveRolePurchase(guildId, userId, itemId, safeKey, nowMs);
+    if (!reserved.ok || !reserved.purchase) {
+      return {
+        ok: false,
+        code: reserved.code ?? 'UNAVAILABLE',
+        error: reserved.error ?? 'Purchase failed',
+      };
+    }
+
+    // 5. Assign/verify Discord role outside SQLite transaction
+    const fulfilled = await fulfillRolePurchase(client, reserved.purchase.id, nowMs);
+    return { ok: true, kind: reserved.kind ?? 'created', ...fulfilled };
+  });
 }

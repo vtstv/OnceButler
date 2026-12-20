@@ -804,6 +804,8 @@
   "rpg.int.bought": "✅ Куплено: **{item}** за **{price}** {emoji}!",
   "rpg.int.rolePending": "⏳ Оплата за **{item}** (**{price}** {emoji}) принята, но выдача роли в Discord временно задерживается. Попробуйте повторить — повторного списания не будет.",
   "rpg.int.roleRefunded": "↩️ Не удалось выдать роль **{item}** в Discord. **{price}** {emoji} возвращены на исходные счета.",
+  "rpg.int.roleAlreadyOwned": "ℹ️ У вас уже есть эта роль в Discord — монеты не списаны.",
+  "rpg.int.roleDiscordUnavailable": "⚠️ Discord временно недоступен для проверки роли — монеты не списаны. Попробуйте позже.",
   "rpg.int.actionFailed": "❌ Не удалось выполнить действие.",
   "rpg.int.invalidAmount": "❌ Некорректная сумма.",
   "rpg.int.insufficientFunds": "❌ Недостаточно средств.",

@@ -804,6 +804,8 @@
   "rpg.int.bought": "✅ Gekauft: **{item}** für **{price}** {emoji}!",
   "rpg.int.rolePending": "⏳ Zahlung für **{item}** (**{price}** {emoji}) reserviert, Rollenvergabe in Discord steht noch aus. Erneut versuchen ohne erneute Abbuchung.",
   "rpg.int.roleRefunded": "↩️ Discord-Rolle **{item}** konnte nicht vergeben werden. **{price}** {emoji} wurden zurückerstattet.",
+  "rpg.int.roleAlreadyOwned": "ℹ️ Du besitzt diese Discord-Rolle bereits — es wurden keine Münzen abgezogen.",
+  "rpg.int.roleDiscordUnavailable": "⚠️ Discord ist vorübergehend nicht erreichbar, um deine Rolle zu prüfen — keine Münzen abgezogen. Bitte später erneut versuchen.",
   "rpg.int.actionFailed": "❌ Aktion fehlgeschlagen.",
   "rpg.int.invalidAmount": "❌ Ungültiger Betrag.",
   "rpg.int.insufficientFunds": "❌ Nicht genug Guthaben.",

@@ -293,7 +293,13 @@ export async function handleRpgInteraction(
       const itemId = Number.parseInt(interaction.values[0] ?? '', 10);
       const res = await purchaseShopRoleSafe(interaction.client, guild.id, interaction.user.id, itemId);
       if (!res.ok) {
-        await interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+        const errText =
+          res.code === 'ALREADY_OWNED'
+            ? tRpg(locale, 'rpg.int.roleAlreadyOwned')
+            : res.code === 'DISCORD_UNAVAILABLE'
+              ? tRpg(locale, 'rpg.int.roleDiscordUnavailable')
+              : `❌ ${res.error}`;
+        await interaction.reply({ content: errText, flags: MessageFlags.Ephemeral });
         return;
       }
       const next = buildShopMenuView(guild, interaction.user.id, settings, 'roles', page);

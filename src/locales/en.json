@@ -804,6 +804,8 @@
   "rpg.int.bought": "✅ Bought **{item}** for **{price}** {emoji}!",
   "rpg.int.rolePending": "⏳ Payment for **{item}** (**{price}** {emoji}) is reserved, but Discord role assignment is pending. Retry without being charged again.",
   "rpg.int.roleRefunded": "↩️ Could not assign Discord role **{item}**. **{price}** {emoji} has been refunded to your original balance.",
+  "rpg.int.roleAlreadyOwned": "ℹ️ You already have this Discord role — no coins were charged.",
+  "rpg.int.roleDiscordUnavailable": "⚠️ Discord is temporarily unavailable to verify your role — no coins were charged. Please try again later.",
   "rpg.int.actionFailed": "❌ Action failed.",
   "rpg.int.invalidAmount": "❌ Invalid amount.",
   "rpg.int.insufficientFunds": "❌ Insufficient funds.",
