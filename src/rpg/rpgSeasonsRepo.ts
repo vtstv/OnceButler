@@ -80,6 +80,8 @@ export interface SeasonCategoryCounts {
   openMpSetupWagered: number;
   openMpActiveWagered: number;
   openMpEscrowedCoins: number;
+  pendingRolePurchases: number;
+  pendingRoleEscrowedCoins: number;
 }
 
 export interface SeasonPreview {
@@ -93,6 +95,7 @@ export interface SeasonPreview {
   options: SeasonResetOptions;
   affectedCounts: SeasonCategoryCounts;
   blockedByOpenWagers: boolean;
+  blockedByPendingRolePurchases: boolean;
   previewToken: string;
   previewExpiresAt: number;
   willReset: {
@@ -115,7 +118,8 @@ export interface StartSeasonResult {
     | 'SEASON_PREVIEW_REQUIRED'
     | 'SEASON_PREVIEW_INVALID'
     | 'SEASON_PREVIEW_EXPIRED'
-    | 'OPEN_MP_WAGERS';
+    | 'OPEN_MP_WAGERS'
+    | 'PENDING_ROLE_PURCHASES';
   error?: string;
   archivedSeasonNumber?: number;
   seasonNumber?: number;
@@ -270,6 +274,26 @@ function readOpenMpStats(guildId: string): {
   };
 }
 
+function readPendingRoleStats(guildId: string): {
+  pendingRolePurchases: number;
+  pendingRoleEscrowedCoins: number;
+} {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS cnt,
+         COALESCE(SUM(from_cash + from_bank), 0) AS escrowed
+       FROM economy_role_purchases
+       WHERE guild_id = ? AND status = 'pending_role'`
+    )
+    .get(guildId) as { cnt?: number; escrowed?: number } | undefined;
+  return {
+    pendingRolePurchases: row?.cnt ?? 0,
+    pendingRoleEscrowedCoins: row?.escrowed ?? 0,
+  };
+}
+
 function readCategoryCounts(guildId: string): SeasonCategoryCounts {
   return {
     wallets: countTable(guildId, `SELECT COUNT(*) AS c FROM economy_wallets WHERE guild_id = ?`),
@@ -284,6 +308,7 @@ function readCategoryCounts(guildId: string): SeasonCategoryCounts {
       `SELECT COUNT(*) AS c FROM rpg_market_listings WHERE guild_id = ? AND status = 'active'`
     ),
     ...readOpenMpStats(guildId),
+    ...readPendingRoleStats(guildId),
   };
 }
 
@@ -371,6 +396,7 @@ export function previewNewSeason(
     options,
     affectedCounts,
     blockedByOpenWagers: Boolean(options.resetWallets && affectedCounts.openMpMatchesWagered > 0),
+    blockedByPendingRolePurchases: Boolean(options.resetWallets && affectedCounts.pendingRolePurchases > 0),
     previewToken,
     previewExpiresAt: nowMs + SEASON_PREVIEW_TTL_MS,
     willReset: {
@@ -560,6 +586,15 @@ export async function startNewSeason(
         ok: false,
         code: 'OPEN_MP_WAGERS',
         error: `Cannot reset wallets while ${counts.openMpMatchesWagered} unfinished multiplayer match(es) hold ${counts.openMpEscrowedCoins} escrowed coins.`,
+        resetCounts: counts,
+      };
+    }
+    // Re-check inside transaction so pending Discord role purchases cannot refund into a new season.
+    if (options.resetWallets && counts.pendingRolePurchases > 0) {
+      return {
+        ok: false,
+        code: 'PENDING_ROLE_PURCHASES',
+        error: `Cannot reset wallets while ${counts.pendingRolePurchases} unfinished role purchase(s) hold ${counts.pendingRoleEscrowedCoins} escrowed coins.`,
         resetCounts: counts,
       };
     }
