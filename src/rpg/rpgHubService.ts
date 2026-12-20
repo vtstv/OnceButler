@@ -287,11 +287,14 @@ export function buildHuntMenuView(guild: Guild, userId: string, settings: GuildS
     new ButtonBuilder().setCustomId('rpg_hub:hunt_go:boss').setLabel(HUNT_TIERS.boss.label[locale]).setEmoji('👑').setStyle(ButtonStyle.Danger)
   );
   const rows: ActionRowBuilder<ButtonBuilder>[] = [row];
-  if (settings.economyEnableEncounters) {
+  if (settings.economyEnableContracts) {
     rows.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:stealth').setLabel(tRpg(locale, 'rpg.hunt.stealthBtn')).setEmoji('🥷').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('rpg_hub:hunt_go:normal:scout').setLabel(tRpg(locale, 'rpg.hunt.scoutBtn')).setEmoji('🧭').setStyle(ButtonStyle.Success)
+        new ButtonBuilder()
+          .setCustomId('rpg_contracts:open')
+          .setLabel(tRpg(locale, 'rpg.hub.btnContracts'))
+          .setEmoji('📜')
+          .setStyle(ButtonStyle.Primary)
       )
     );
   }
