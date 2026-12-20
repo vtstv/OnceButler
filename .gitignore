@@ -40,3 +40,6 @@ coverage/
 
 # Tests (never commit to Git)
 tests/
+
+# Local player changelog (never commit to Git)
+changelog.txt

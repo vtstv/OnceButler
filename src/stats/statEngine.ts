@@ -18,6 +18,11 @@ export interface StatRates {
   drainMultiplier: number;
 }
 
+export interface StatTickOptions {
+  /** Skip passive energy drain when RPG passive energy regeneration is enabled. */
+  skipEnergyDrain?: boolean;
+}
+
 const DEFAULT_RATES: StatRates = {
   gainMultiplier: 1.0,
   drainMultiplier: 0.5,
@@ -31,16 +36,29 @@ function getActivityMultiplier(activity: number): number {
   return 1.0;
 }
 
-export function applyBaseDrain(stats: MemberStats, rates: StatRates = DEFAULT_RATES): void {
+export function applyBaseDrain(
+  stats: MemberStats,
+  rates: StatRates = DEFAULT_RATES,
+  options?: StatTickOptions
+): void {
   const multiplier = getActivityMultiplier(stats.activity) * rates.drainMultiplier;
-  stats.energy = clamp(stats.energy - 1 * multiplier, 0, 100);
+  if (!options?.skipEnergyDrain) {
+    stats.energy = clamp(stats.energy - 1 * multiplier, 0, 100);
+  }
   stats.mood = clamp(stats.mood - 0.5 * multiplier, 0, 100);
   stats.activity = clamp(stats.activity - 0.3 * multiplier, 0, 100);
 }
 
-export function applyIdleModifiers(stats: MemberStats, modifiers: StatModifiers, rates: StatRates = DEFAULT_RATES): void {
+export function applyIdleModifiers(
+  stats: MemberStats,
+  modifiers: StatModifiers,
+  rates: StatRates = DEFAULT_RATES,
+  options?: StatTickOptions
+): void {
   if (modifiers.isIdle || modifiers.isAfk) {
-    stats.energy = clamp(stats.energy - 1 * rates.drainMultiplier, 0, 100);
+    if (!options?.skipEnergyDrain) {
+      stats.energy = clamp(stats.energy - 1 * rates.drainMultiplier, 0, 100);
+    }
     stats.activity = clamp(stats.activity - 1 * rates.drainMultiplier, 0, 100);
   }
 }
@@ -53,7 +71,11 @@ export function applyVoiceModifiers(stats: MemberStats, modifiers: StatModifiers
   }
 }
 
-export function applyTimeOfDayEffects(stats: MemberStats, rates: StatRates = DEFAULT_RATES): void {
+export function applyTimeOfDayEffects(
+  stats: MemberStats,
+  rates: StatRates = DEFAULT_RATES,
+  options?: StatTickOptions
+): void {
   const hour = getCurrentHour();
 
   if (isNight(hour)) {
@@ -61,7 +83,7 @@ export function applyTimeOfDayEffects(stats: MemberStats, rates: StatRates = DEF
     stats.energy = clamp(stats.energy + 0.5 * rates.gainMultiplier, 0, 100);
   } else if (isDay(hour)) {
     stats.mood = clamp(stats.mood + 0.3 * rates.gainMultiplier, 0, 100);
-  } else if (isEvening(hour)) {
+  } else if (isEvening(hour) && !options?.skipEnergyDrain) {
     stats.energy = clamp(stats.energy - 0.3 * rates.drainMultiplier, 0, 100);
   }
 }
@@ -75,10 +97,15 @@ export function applyCustomTriggers(stats: MemberStats): void {
   }
 }
 
-export function processTick(stats: MemberStats, modifiers: StatModifiers, rates: StatRates = DEFAULT_RATES): void {
-  applyBaseDrain(stats, rates);
-  applyIdleModifiers(stats, modifiers, rates);
+export function processTick(
+  stats: MemberStats,
+  modifiers: StatModifiers,
+  rates: StatRates = DEFAULT_RATES,
+  options?: StatTickOptions
+): void {
+  applyBaseDrain(stats, rates, options);
+  applyIdleModifiers(stats, modifiers, rates, options);
   applyVoiceModifiers(stats, modifiers, rates);
-  applyTimeOfDayEffects(stats, rates);
+  applyTimeOfDayEffects(stats, rates, options);
   applyCustomTriggers(stats);
 }

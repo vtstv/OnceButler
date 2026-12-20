@@ -40,6 +40,8 @@ export async function processGuildTick(client: Client): Promise<void> {
       drainMultiplier: settings.statDrainMultiplier,
     };
 
+    const skipEnergyDrain = Boolean(settings.enableEconomy && settings.economyPassiveEnergyRegenEnabled);
+
     // Process ONLINE members (full tick with gains)
     const onlineMembers = guild.members.cache.filter(m => !m.user.bot && isOnline(m));
     const onlineUserIds = new Set(onlineMembers.map(m => m.id));
@@ -58,8 +60,8 @@ export async function processGuildTick(client: Client): Promise<void> {
       // Skip if already processed as online
       if (onlineUserIds.has(stats.userId)) continue;
       
-      // Apply drain to offline members
-      applyBaseDrain(stats, rates);
+      // Apply drain to offline members (skip energy drain when RPG passive regen is active)
+      applyBaseDrain(stats, rates, { skipEnergyDrain });
       if (settings.enableDynamicRoles) {
         clearExpiredChaosRole(stats);
       }
@@ -85,7 +87,8 @@ async function processMemberTick(member: GuildMember): Promise<void> {
     drainMultiplier: settings.statDrainMultiplier,
   };
 
-  processTick(stats, modifiers, rates);
+  const skipEnergyDrain = Boolean(settings.enableEconomy && settings.economyPassiveEnergyRegenEnabled);
+  processTick(stats, modifiers, rates, { skipEnergyDrain });
 
   // Only apply chaos events if Dynamic Roles & Chaos Roles are enabled
   if (settings.enableDynamicRoles) {

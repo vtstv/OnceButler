@@ -32,7 +32,7 @@ interface QuestDefinition {
 const QUEST_POOL: QuestDefinition[] = [
   { key: 'hunt', target: 2, baseCoins: 90, baseXp: 40 },
   { key: 'work', target: 2, baseCoins: 75, baseXp: 30 },
-  { key: 'messages', target: 10, baseCoins: 60, baseXp: 25 },
+  { key: 'messages', target: 1, baseCoins: 60, baseXp: 25 },
   { key: 'duel', target: 1, baseCoins: 85, baseXp: 35 },
   { key: 'casino', target: 1, baseCoins: 55, baseXp: 20 },
   { key: 'boss', target: 2, baseCoins: 110, baseXp: 50 },

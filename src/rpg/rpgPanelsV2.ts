@@ -18,7 +18,7 @@ import { RARITY_EMOJI, TYPE_EMOJI } from '../bot/commands/inventory/types.js';
 import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from './rpgAchievements.js';
 import { getGuildClans, getUserClan } from './rpgClansRepo.js';
 import { RPG_CLASSES, RPG_PETS } from './rpgClassesPets.js';
-import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
+import { getCurrencyEmoji, getPlainCurrencyLabel, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { formatMarketItemStats, getActiveMarketListings } from './rpgMarketRepo.js';
 import { ensureDailyQuests, getQuestLabel } from './rpgQuestsService.js';
 
@@ -53,26 +53,80 @@ export function buildQuestsView(guild: Guild, userId: string, settings: GuildSet
   return { embeds: [embed], components: [row] };
 }
 
+function scaleItemStat(base: number, lvl: number): number {
+  return Math.round(base * (1 + Math.max(0, lvl) * 0.15));
+}
+
+function formatCurrentItemStats(
+  def: { attackBonus: number; defenseBonus: number; healthBonus: number; critChanceBonus: number },
+  level: number
+): string {
+  const parts: string[] = [];
+  if (def.attackBonus) parts.push(`ATK+${scaleItemStat(def.attackBonus, level)}`);
+  if (def.defenseBonus) parts.push(`DEF+${scaleItemStat(def.defenseBonus, level)}`);
+  if (def.healthBonus) parts.push(`HP+${scaleItemStat(def.healthBonus, level)}`);
+  if (def.critChanceBonus) parts.push(`CRIT+${def.critChanceBonus + Math.max(0, level)}%`);
+  return parts.join(' ');
+}
+
+function formatUpgradeStatDelta(
+  def: { attackBonus: number; defenseBonus: number; healthBonus: number; critChanceBonus: number },
+  curLv: number
+): string {
+  const nextLv = curLv + 1;
+  const parts: string[] = [];
+  if (def.attackBonus) parts.push(`ATK ${scaleItemStat(def.attackBonus, curLv)}→${scaleItemStat(def.attackBonus, nextLv)}`);
+  if (def.defenseBonus) parts.push(`DEF ${scaleItemStat(def.defenseBonus, curLv)}→${scaleItemStat(def.defenseBonus, nextLv)}`);
+  if (def.healthBonus) parts.push(`HP ${scaleItemStat(def.healthBonus, curLv)}→${scaleItemStat(def.healthBonus, nextLv)}`);
+  if (def.critChanceBonus) parts.push(`CRIT ${def.critChanceBonus + curLv}%→${def.critChanceBonus + nextLv}%`);
+  return parts.join(', ');
+}
+
+function formatPetBonusValue(
+  pet: { workBonusPct: number; huntAtkPct: number; xpBonusPct: number; lootBonusPct: number },
+  level: number
+): string {
+  if (pet.workBonusPct) return `+${pet.workBonusPct * level}%`;
+  if (pet.huntAtkPct) return `+${pet.huntAtkPct * level}%`;
+  if (pet.xpBonusPct) return `+${pet.xpBonusPct * level}%`;
+  if (pet.lootBonusPct) return `+${pet.lootBonusPct * level}%`;
+  return '';
+}
+
 export function buildCraftView(guild: Guild, userId: string, settings: GuildSettings) {
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
+  const plainCurrency = getPlainCurrencyLabel(settings);
   const w = getWallet(guild.id, userId);
   const rawInv = getInventory(guild.id, userId);
   const inv = rawInv
     .map(entry => ({ entry, def: getItemDefinition(entry.itemId) }))
     .filter((x): x is { entry: typeof rawInv[number]; def: NonNullable<typeof x.def> } => Boolean(x.def));
 
-  const maxLv = settings.economyUpgradeMaxLevel ?? 5;
+  const maxLv = Math.min(10, Math.max(1, settings.economyUpgradeMaxLevel ?? 5));
+  const baseCost = Math.max(10, settings.economyUpgradeBaseCost ?? 75);
+  const baseRate = Math.min(100, Math.max(10, settings.economyUpgradeSuccessRate ?? 75));
+
   const lines = inv.slice(0, 15).map(({ entry, def }) => {
     const up = entry.upgradeLevel > 0 ? ` **+${entry.upgradeLevel}**` : '';
-    return `${RARITY_EMOJI[def.rarity] ?? '⚪'} ${TYPE_EMOJI[def.type] ?? '📦'} **${localizeRpgItemName(def.name, locale)}**${up} ×${entry.quantity}${entry.equipped ? ' ✅' : ''}`;
+    const head = `${RARITY_EMOJI[def.rarity] ?? '⚪'} ${TYPE_EMOJI[def.type] ?? '📦'} **${localizeRpgItemName(def.name, locale)}**${up} ×${entry.quantity}${entry.equipped ? ' ✅' : ''}`;
+    if (def.type === 'potion') return head;
+    const curStats = formatCurrentItemStats(def, entry.upgradeLevel);
+    if (entry.upgradeLevel < maxLv) {
+      const rate = Math.max(20, baseRate - entry.upgradeLevel * 8);
+      const delta = formatUpgradeStatDelta(def, entry.upgradeLevel);
+      const preview = tRpg(locale, 'rpg.panel.forgeNextPreview', { level: entry.upgradeLevel + 1, rate, delta });
+      return `${head}\n↳ ${curStats ? `${curStats} • ` : ''}${preview}`;
+    }
+    return curStats ? `${head}\n↳ ${curStats} (MAX)` : head;
   });
 
   const embed = new EmbedBuilder()
     .setColor(0xF97316)
     .setTitle(tRpg(locale, 'rpg.panel.forgeTitle'))
     .setDescription(
-      `💰 **${w.balance.toLocaleString()}** ${emoji} • ✨ **${w.shards}** ${tRpg(locale, 'rpg.panel.shardsLabel')} • ${tRpg(locale, 'rpg.panel.maxLabel')}: **+${maxLv}**\n\n` +
+      `💰 **${w.balance.toLocaleString()}** ${emoji} • ✨ **${w.shards}** ${tRpg(locale, 'rpg.panel.shardsLabel')} • ${tRpg(locale, 'rpg.panel.maxLabel')}: **+${maxLv}**\n` +
+      `${tRpg(locale, 'rpg.panel.forgeRules')}\n\n` +
       (lines.length > 0 ? lines.join('\n') : tRpg(locale, 'rpg.panel.invEmpty'))
     );
 
@@ -82,31 +136,47 @@ export function buildCraftView(guild: Guild, userId: string, settings: GuildSett
     for (const { entry, def } of inv.slice(0, 12)) {
       const localName = localizeRpgItemName(def.name, locale);
       if (def.type !== 'potion' && entry.upgradeLevel < maxLv) {
+        const nextLv = entry.upgradeLevel + 1;
+        const coins = baseCost * nextLv;
+        const shards = nextLv * 2;
+        const safeShards = shards + 3;
+        const rate = Math.max(20, baseRate - entry.upgradeLevel * 8);
+        const delta = formatUpgradeStatDelta(def, entry.upgradeLevel);
         options.push(
           new StringSelectMenuOptionBuilder()
-            .setLabel(tRpg(locale, 'rpg.panel.upgradeOpt', { name: localName.slice(0, 48), level: entry.upgradeLevel + 1 }))
+            .setLabel(tRpg(locale, 'rpg.panel.upgradeOpt', { name: localName.slice(0, 48), level: nextLv }).slice(0, 100))
             .setValue(`upgrade:${def.id}`)
             .setDescription(
               tRpg(locale, 'rpg.panel.upgradeDesc', {
-                coins: (settings.economyUpgradeBaseCost ?? 75) * (entry.upgradeLevel + 1),
-                emoji,
-                shards: (entry.upgradeLevel + 1) * 2,
-              })
+                coins,
+                emoji: plainCurrency,
+                shards,
+                rate,
+                delta,
+              }).slice(0, 100)
             )
         );
         options.push(
           new StringSelectMenuOptionBuilder()
-            .setLabel(tRpg(locale, 'rpg.panel.safeUpgradeOpt', { name: localName.slice(0, 43), level: entry.upgradeLevel + 1 }))
+            .setLabel(tRpg(locale, 'rpg.panel.safeUpgradeOpt', { name: localName.slice(0, 43), level: nextLv }).slice(0, 100))
             .setValue(`safe:${def.id}`)
-            .setDescription(tRpg(locale, 'rpg.panel.safeUpgradeDesc'))
+            .setDescription(
+              tRpg(locale, 'rpg.panel.safeUpgradeDesc', {
+                coins,
+                emoji: plainCurrency,
+                shards: safeShards,
+                rate,
+                delta,
+              }).slice(0, 100)
+            )
         );
       }
       if (!entry.equipped || entry.quantity > 1) {
         options.push(
           new StringSelectMenuOptionBuilder()
-            .setLabel(tRpg(locale, 'rpg.panel.salvageOpt', { name: localName.slice(0, 52) }))
+            .setLabel(tRpg(locale, 'rpg.panel.salvageOpt', { name: localName.slice(0, 52) }).slice(0, 100))
             .setValue(`salvage:${def.id}`)
-            .setDescription(tRpg(locale, 'rpg.panel.salvageDesc'))
+            .setDescription(tRpg(locale, 'rpg.panel.salvageDesc').slice(0, 100))
         );
       }
       if (options.length >= 24) break;
@@ -249,15 +319,34 @@ export function buildClansView(guild: Guild, userId: string, settings: GuildSett
 export function buildHeroView(guild: Guild, userId: string, settings: GuildSettings) {
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
+  const plainCurrency = getPlainCurrencyLabel(settings);
   const w = getWallet(guild.id, userId);
   const unlocked = getUnlockedAchievements(guild.id, userId);
+  const petBaseCost = Math.max(0, settings.economyPetUnlockCost ?? 500);
 
   const clsLine = w.rpgClass !== 'none'
     ? `${RPG_CLASSES[w.rpgClass].emoji} **${RPG_CLASSES[w.rpgClass].label[locale]}** (${RPG_CLASSES[w.rpgClass].desc[locale]})`
     : tRpg(locale, 'rpg.panel.none');
-  const petLine = w.petKey
-    ? `${RPG_PETS[w.petKey].emoji} **${RPG_PETS[w.petKey].label[locale]}** Lv.${w.petLevel} (${RPG_PETS[w.petKey].desc[locale]})`
-    : tRpg(locale, 'rpg.panel.none');
+  let petLine = tRpg(locale, 'rpg.panel.none');
+  if (w.petKey) {
+    const p = RPG_PETS[w.petKey];
+    const curBonus = formatPetBonusValue(p, w.petLevel);
+    petLine = `${p.emoji} **${p.label[locale]}** Lv.${w.petLevel} (${curBonus} • ${p.desc[locale]})`;
+    if (w.petLevel < 5) {
+      const upCoins = Math.round(petBaseCost * 0.6 * w.petLevel);
+      const upShards = w.petLevel * 3;
+      const nextBonus = formatPetBonusValue(p, w.petLevel + 1);
+      petLine += `\n↳ ${tRpg(locale, 'rpg.panel.petNextLine', {
+        next: w.petLevel + 1,
+        coins: upCoins.toLocaleString(),
+        emoji,
+        shards: upShards,
+        bonus: `${curBonus} → ${nextBonus}`,
+      })}`;
+    } else {
+      petLine += ' **MAX**';
+    }
+  }
 
   const achList = RPG_ACHIEVEMENTS.filter(a => unlocked.includes(a.id))
     .map(a => `${a.emoji} ${a.title[locale]}`)
@@ -278,8 +367,8 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
     .setFooter({
       text: tRpg(locale, 'rpg.panel.heroFooter', {
         classCost: settings.economyClassSwitchCost ?? 200,
-        petCost: settings.economyPetUnlockCost ?? 500,
-        emoji,
+        petCost: petBaseCost,
+        emoji: plainCurrency,
       }),
     });
 
@@ -295,7 +384,7 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
               new StringSelectMenuOptionBuilder()
                 .setLabel(`${c.emoji} ${c.label[locale]}`)
                 .setValue(c.key)
-                .setDescription(c.desc[locale])
+                .setDescription(c.desc[locale].slice(0, 100))
                 .setDefault(w.rpgClass === c.key)
             )
           )
@@ -309,12 +398,28 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
           .setCustomId('rpg_pet:select')
           .setPlaceholder(tRpg(locale, 'rpg.panel.petPlaceholder'))
           .addOptions(
-            Object.values(RPG_PETS).map(p =>
-              new StringSelectMenuOptionBuilder()
-                .setLabel(`${p.emoji} ${p.label[locale]}${w.petKey === p.key ? tRpg(locale, 'rpg.panel.petUpgradeSuffix', { level: w.petLevel + 1 }) : ''}`)
+            Object.values(RPG_PETS).map(p => {
+              const owned = w.petKey === p.key;
+              if (owned && w.petLevel >= 5) {
+                return new StringSelectMenuOptionBuilder()
+                  .setLabel(`${p.emoji} ${p.label[locale]}${tRpg(locale, 'rpg.panel.petMaxSuffix')}`.slice(0, 100))
+                  .setValue(p.key)
+                  .setDescription(tRpg(locale, 'rpg.panel.petMaxDesc', { bonus: formatPetBonusValue(p, 5) }).slice(0, 100));
+              }
+              if (owned) {
+                const upCoins = Math.round(petBaseCost * 0.6 * w.petLevel);
+                const upShards = w.petLevel * 3;
+                const bonus = `${formatPetBonusValue(p, w.petLevel)}→${formatPetBonusValue(p, w.petLevel + 1)}`;
+                return new StringSelectMenuOptionBuilder()
+                  .setLabel(`${p.emoji} ${p.label[locale]}${tRpg(locale, 'rpg.panel.petUpgradeSuffix', { level: w.petLevel, next: w.petLevel + 1 })}`.slice(0, 100))
+                  .setValue(p.key)
+                  .setDescription(tRpg(locale, 'rpg.panel.petUpgradeDesc', { coins: upCoins, emoji: plainCurrency, shards: upShards, bonus }).slice(0, 100));
+              }
+              return new StringSelectMenuOptionBuilder()
+                .setLabel(`${p.emoji} ${p.label[locale]}`.slice(0, 100))
                 .setValue(p.key)
-                .setDescription(p.desc[locale])
-            )
+                .setDescription(tRpg(locale, 'rpg.panel.petAdoptDesc', { coins: petBaseCost, emoji: plainCurrency, bonus: p.desc[locale] }).slice(0, 100));
+            })
           )
       )
     );
