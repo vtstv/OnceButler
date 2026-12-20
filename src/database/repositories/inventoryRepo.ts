@@ -451,6 +451,18 @@ export function setInventoryUpgradeLevel(guildId: string, userId: string, itemId
   `).run(Math.max(0, Math.round(upgradeLevel)), guildId, userId, itemId);
 }
 
+export function scaleItemStat(base: number, level: number): number {
+  const lv = Math.max(0, level);
+  if (base <= 0 || lv <= 0) return base;
+  return Math.max(base + lv, Math.round(base * (1 + lv * 0.15)));
+}
+
+export function scaleCritStat(base: number, level: number): number {
+  const lv = Math.max(0, level);
+  if (base <= 0 || lv <= 0) return base;
+  return base + lv;
+}
+
 export function getCombatStats(guildId: string, userId: string): {
   attackBonus: number;
   defenseBonus: number;
@@ -458,12 +470,11 @@ export function getCombatStats(guildId: string, userId: string): {
   critChanceBonus: number;
 } {
   const equipped = getEquippedItems(guildId, userId);
-  const scale = (base: number, lvl: number) => Math.round(base * (1 + Math.max(0, lvl) * 0.15));
   return {
-    attackBonus: equipped.reduce((sum, item) => sum + scale(item.definition.attackBonus, item.upgradeLevel), 0),
-    defenseBonus: equipped.reduce((sum, item) => sum + scale(item.definition.defenseBonus, item.upgradeLevel), 0),
-    healthBonus: equipped.reduce((sum, item) => sum + scale(item.definition.healthBonus, item.upgradeLevel), 0),
-    critChanceBonus: equipped.reduce((sum, item) => sum + item.definition.critChanceBonus + Math.max(0, item.upgradeLevel), 0),
+    attackBonus: equipped.reduce((sum, item) => sum + scaleItemStat(item.definition.attackBonus, item.upgradeLevel), 0),
+    defenseBonus: equipped.reduce((sum, item) => sum + scaleItemStat(item.definition.defenseBonus, item.upgradeLevel), 0),
+    healthBonus: equipped.reduce((sum, item) => sum + scaleItemStat(item.definition.healthBonus, item.upgradeLevel), 0),
+    critChanceBonus: equipped.reduce((sum, item) => sum + scaleCritStat(item.definition.critChanceBonus, item.upgradeLevel), 0),
   };
 }
 

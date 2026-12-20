@@ -676,7 +676,7 @@
   "rpg.panel.shardsLabel": "shards",
   "rpg.panel.maxLabel": "Max",
   "rpg.panel.invEmpty": "No items in inventory.",
-  "rpg.panel.forgeRules": "Each **+1** grants **+15%** to ATK/DEF/HP and **+1%** CRIT.",
+  "rpg.panel.forgeRules": "Each **+1** grants **+15% (min. +1)** to base ATK/DEF/HP and **+1%** to base CRIT.",
   "rpg.panel.upgradeOpt": "⬆️ Upgrade: {name} (+{level})",
   "rpg.panel.upgradeDesc": "{coins} {emoji} + {shards} ✨ • {rate}% • {delta}",
   "rpg.panel.safeUpgradeOpt": "🛡️ Safe Upgrade: {name} (+{level})",

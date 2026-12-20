@@ -676,7 +676,7 @@
   "rpg.panel.shardsLabel": "Splitter",
   "rpg.panel.maxLabel": "Max",
   "rpg.panel.invEmpty": "Keine Items im Inventar.",
-  "rpg.panel.forgeRules": "Jede Stufe **+1**: **+15%** auf ANG/VER/LP und **+1%** KRIT.",
+  "rpg.panel.forgeRules": "Jede Stufe **+1**: **+15% (mind. +1)** auf Basis-ANG/VER/LP und **+1%** auf Basis-KRIT.",
   "rpg.panel.upgradeOpt": "⬆️ Aufwerten: {name} (+{level})",
   "rpg.panel.upgradeDesc": "{coins} {emoji} + {shards} ✨ • {rate}% • {delta}",
   "rpg.panel.safeUpgradeOpt": "🛡️ Sicher: {name} (+{level})",

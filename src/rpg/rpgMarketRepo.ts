@@ -10,6 +10,8 @@ import {
   getInventoryItem,
   getItemDefinition,
   removeFromInventory,
+  scaleCritStat,
+  scaleItemStat,
   setInventoryUpgradeLevel,
 } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
@@ -43,12 +45,11 @@ export function formatMarketItemStats(listing: Pick<
   'upgradeLevel' | 'attackBonus' | 'defenseBonus' | 'healthBonus' | 'critChanceBonus' | 'energyRestore' | 'moodRestore'
 >): string {
   const lv = Math.max(0, listing.upgradeLevel ?? 0);
-  const scale = (base: number) => Math.round(base * (1 + lv * 0.15));
   const parts: string[] = [];
-  if (listing.attackBonus > 0) parts.push(`⚔️ ATK +${scale(listing.attackBonus)}`);
-  if (listing.defenseBonus > 0) parts.push(`🛡️ DEF +${scale(listing.defenseBonus)}`);
-  if (listing.healthBonus > 0) parts.push(`❤️ HP +${scale(listing.healthBonus)}`);
-  if (listing.critChanceBonus > 0) parts.push(`💥 CRIT +${listing.critChanceBonus + lv}%`);
+  if (listing.attackBonus > 0) parts.push(`⚔️ ATK +${scaleItemStat(listing.attackBonus, lv)}`);
+  if (listing.defenseBonus > 0) parts.push(`🛡️ DEF +${scaleItemStat(listing.defenseBonus, lv)}`);
+  if (listing.healthBonus > 0) parts.push(`❤️ HP +${scaleItemStat(listing.healthBonus, lv)}`);
+  if (listing.critChanceBonus > 0) parts.push(`💥 CRIT +${scaleCritStat(listing.critChanceBonus, lv)}%`);
   if (listing.energyRestore > 0) parts.push(`⚡ +${listing.energyRestore}`);
   if (listing.moodRestore > 0) parts.push(`😊 +${listing.moodRestore}`);
   return parts.join(' • ');

@@ -12,7 +12,7 @@ import {
   type Guild,
 } from 'discord.js';
 import { getWallet } from '../database/repositories/economyRepo.js';
-import { getInventory, getItemDefinition } from '../database/repositories/inventoryRepo.js';
+import { getInventory, getItemDefinition, scaleCritStat, scaleItemStat } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI } from '../bot/commands/inventory/types.js';
 import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from './rpgAchievements.js';
@@ -53,10 +53,6 @@ export function buildQuestsView(guild: Guild, userId: string, settings: GuildSet
   return { embeds: [embed], components: [row] };
 }
 
-function scaleItemStat(base: number, lvl: number): number {
-  return Math.round(base * (1 + Math.max(0, lvl) * 0.15));
-}
-
 function formatCurrentItemStats(
   def: { attackBonus: number; defenseBonus: number; healthBonus: number; critChanceBonus: number },
   level: number
@@ -65,7 +61,7 @@ function formatCurrentItemStats(
   if (def.attackBonus) parts.push(`ATK+${scaleItemStat(def.attackBonus, level)}`);
   if (def.defenseBonus) parts.push(`DEF+${scaleItemStat(def.defenseBonus, level)}`);
   if (def.healthBonus) parts.push(`HP+${scaleItemStat(def.healthBonus, level)}`);
-  if (def.critChanceBonus) parts.push(`CRIT+${def.critChanceBonus + Math.max(0, level)}%`);
+  if (def.critChanceBonus) parts.push(`CRIT+${scaleCritStat(def.critChanceBonus, level)}%`);
   return parts.join(' ');
 }
 
@@ -78,7 +74,7 @@ function formatUpgradeStatDelta(
   if (def.attackBonus) parts.push(`ATK ${scaleItemStat(def.attackBonus, curLv)}→${scaleItemStat(def.attackBonus, nextLv)}`);
   if (def.defenseBonus) parts.push(`DEF ${scaleItemStat(def.defenseBonus, curLv)}→${scaleItemStat(def.defenseBonus, nextLv)}`);
   if (def.healthBonus) parts.push(`HP ${scaleItemStat(def.healthBonus, curLv)}→${scaleItemStat(def.healthBonus, nextLv)}`);
-  if (def.critChanceBonus) parts.push(`CRIT ${def.critChanceBonus + curLv}%→${def.critChanceBonus + nextLv}%`);
+  if (def.critChanceBonus) parts.push(`CRIT ${scaleCritStat(def.critChanceBonus, curLv)}%→${scaleCritStat(def.critChanceBonus, nextLv)}%`);
   return parts.join(', ');
 }
 
