@@ -185,7 +185,7 @@ export function upgradeItem(
   if (succeeded) {
     if (newLevel >= 1 && unlockAchievement(guildId, userId, 'first_upgrade')) achievement = 'first_upgrade';
     if (newLevel >= 5 && unlockAchievement(guildId, userId, 'max_upgrade')) achievement = 'max_upgrade';
-    if (newLevel >= 3) {
+    if (newLevel >= 5) {
       recordRpgEvent({
         guildId,
         eventType: 'upgrade',

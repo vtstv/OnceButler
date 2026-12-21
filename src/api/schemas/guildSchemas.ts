@@ -65,6 +65,7 @@ export const guildSettingsPatchSchema = z
     economyDropMinCoins: z.number().int().min(1).max(1_000_000).optional(),
     economyDropMaxCoins: z.number().int().min(1).max(1_000_000).optional(),
     economyDropItemChance: z.number().int().min(0).max(100).optional(),
+    economyDropDeleteExpired: z.boolean().optional(),
     economyDailyStreakBonus: z.number().int().min(0).max(200).optional(),
     economyDailyMaxStreakBonus: z.number().int().min(0).max(500).optional(),
     economyHuntCooldownMinutes: z.number().int().min(1).max(1440).optional(),

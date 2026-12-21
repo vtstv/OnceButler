@@ -154,6 +154,37 @@ export async function handleDropClaimButton(interaction: ButtonInteraction): Pro
 const TRANSACTION_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 let lastTransactionPruneAt = 0;
 
+export async function cleanupExpiredDropMessage(
+  client: Client,
+  drop: { id: number; guildId: string; channelId: string; messageId: string },
+  settings = getGuildSettings(drop.guildId)
+): Promise<'deleted' | 'edited' | 'missing' | 'skipped'> {
+  try {
+    const guild = client.guilds.cache.get(drop.guildId);
+    const ch = guild?.channels.cache.get(drop.channelId) as TextChannel | undefined;
+    if (!ch || typeof ch.messages?.fetch !== 'function') return 'missing';
+    const msg = await ch.messages.fetch(drop.messageId).catch(() => null);
+    if (!msg) return 'missing';
+
+    if (settings.economyDropDeleteExpired) {
+      await msg.delete().catch(() => {});
+      return 'deleted';
+    }
+
+    if (msg.embeds[0]) {
+      const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
+      const expEmbed = EmbedBuilder.from(msg.embeds[0])
+        .setColor(0x6B7280)
+        .setFooter({ text: tRpg(locale, 'rpg.drop.expiredFooter') });
+      await msg.edit({ embeds: [expEmbed], components: [] }).catch(() => {});
+      return 'edited';
+    }
+    return 'skipped';
+  } catch {
+    return 'missing';
+  }
+}
+
 export async function processEconomyRpgTick(client: Client): Promise<void> {
   const globalCfg = getGlobalEconomyRpgConfig();
   const now = Date.now();
@@ -236,23 +267,7 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
   const expired = getExpiredUnclaimedDrops(10);
   for (const drop of expired) {
     markDropExpired(drop.id);
-    try {
-      const guild = client.guilds.cache.get(drop.guildId);
-      const ch = guild?.channels.cache.get(drop.channelId);
-      if (ch instanceof TextChannel) {
-        const msg = await ch.messages.fetch(drop.messageId).catch(() => null);
-        if (msg && msg.embeds[0]) {
-          const settings = getGuildSettings(drop.guildId);
-          const locale = resolveEconomyLocale(settings, guild?.preferredLocale);
-          const expEmbed = EmbedBuilder.from(msg.embeds[0])
-            .setColor(0x6B7280)
-            .setFooter({ text: tRpg(locale, 'rpg.drop.expiredFooter') });
-          await msg.edit({ embeds: [expEmbed], components: [] }).catch(() => {});
-        }
-      }
-    } catch {
-      // Ignore deleted channel/message errors
-    }
+    await cleanupExpiredDropMessage(client, drop);
   }
 
   // 7. Flush any transactional RPG events waiting to be published to Discord log channels

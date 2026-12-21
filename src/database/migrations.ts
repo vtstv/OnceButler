@@ -1191,6 +1191,7 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN economyCraftPotionShardCost INTEGER DEFAULT 12',
     'ALTER TABLE guild_settings ADD COLUMN economyDuelDmNotifications INTEGER DEFAULT 0',
     'ALTER TABLE guild_settings ADD COLUMN economyMpDeleteExpired INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyDropDeleteExpired INTEGER DEFAULT 1',
   ];
   for (const sql of rpgGuildV2Cols) {
     try {
