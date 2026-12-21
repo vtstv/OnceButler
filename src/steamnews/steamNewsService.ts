@@ -4,11 +4,17 @@
 
 import { Client, TextChannel } from 'discord.js';
 import { ONCE_HUMAN_CONFIG, getGameConfig, normalizeSteamNewsCategories, type SteamNewsCategory, type SteamNewsItem } from './types.js';
-import { fetchSteamNews, isUpdateNews, matchesNewsCategories, shouldExcludeNews, cleanSteamContent, filterRaidZoneContent } from './steamNewsApi.js';
+import { fetchSteamNews, classifySteamNews, isUpdateNews, matchesNewsCategories, shouldExcludeNews, cleanSteamContent, filterRaidZoneContent } from './steamNewsApi.js';
 import { translateAndSummarize } from './geminiService.js';
 import { translateAndSummarizeWithTokenHarbor } from './tokenHarborNews.js';
 import { resolveTokenHarborModel } from '../ai/tokenHarborProvider.js';
-import { isNewsProcessed, markNewsProcessed, initSteamNewsTable } from './steamNewsRepo.js';
+import {
+  getLastNewsMessages,
+  initSteamNewsTable,
+  isNewsProcessed,
+  markNewsProcessed,
+  setLastNewsMessages,
+} from './steamNewsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
 import { getEffectiveGuildSteamGames } from '../database/repositories/guildSteamGamesRepo.js';
 import { replaceDatesWithTimestamps, parseDateToUnix } from './dateParser.js';
@@ -73,6 +79,7 @@ interface GuildGameTarget {
   mode: 'localized' | 'original';
   useAi: boolean;
   categories: SteamNewsCategory[];
+  deletePrevious: boolean;
 }
 
 function getGuildGameTargets(client: Client): GuildGameTarget[] {
@@ -109,6 +116,7 @@ function getGuildGameTargets(client: Client): GuildGameTarget[] {
           mode,
           useAi,
           categories,
+          deletePrevious: settings.steamNewsDeletePrevious === true,
         });
       }
     }
@@ -197,6 +205,7 @@ export async function forceSteamNewsPost(
     mode: settings.steamNewsMode ?? 'localized',
     useAi: settings.steamNewsUseAi !== false,
     categories,
+    deletePrevious: settings.steamNewsDeletePrevious === true,
   };
 
   if (filteredNews.length === 0) {
@@ -287,11 +296,24 @@ async function processNewsForTarget(
         continue;
       }
 
-      // Build formatted messages
+      // Build formatted messages and send new post first before cleaning up previous category post
+      const category = classifySteamNews(item);
       const messages = buildNewsMessages(item, formattedContent, target.gameName);
+      const sentMessageIds: string[] = [];
       for (const msg of messages) {
-        await channel.send(msg);
+        const sent = await channel.send(msg);
+        if (sent?.id) sentMessageIds.push(sent.id);
         await delay(500);
+      }
+
+      if (sentMessageIds.length > 0) {
+        const prev = getLastNewsMessages(target.guildId, target.channelId, target.appId, category);
+        if (target.deletePrevious && prev && prev.messageIds.length > 0) {
+          const newIdSet = new Set(sentMessageIds);
+          const toDelete = prev.messageIds.filter((id) => !newIdSet.has(id));
+          await deletePreviousCategoryMessages(channel, toDelete);
+        }
+        setLastNewsMessages(target.guildId, target.channelId, target.appId, category, item.gid, sentMessageIds);
       }
 
       markNewsProcessed(item.gid, target.guildId, target.channelId, item.title, target.appId);
@@ -357,6 +379,24 @@ export function buildNewsMessages(
   }
 
   return messages;
+}
+
+export async function deletePreviousCategoryMessages(
+  channel: Pick<TextChannel, 'messages'>,
+  messageIds: string[]
+): Promise<number> {
+  let deleted = 0;
+  for (const id of messageIds) {
+    try {
+      const msg = await channel.messages.fetch(id).catch(() => null);
+      if (!msg) continue;
+      await msg.delete();
+      deleted++;
+    } catch {
+      // Ignore already-deleted or missing permission errors so posting never fails
+    }
+  }
+  return deleted;
 }
 
 function delay(ms: number): Promise<void> {

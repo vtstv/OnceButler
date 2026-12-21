@@ -182,6 +182,7 @@ export interface GuildSettings {
   steamNewsTokenHarborKey: string | null;
   steamNewsTokenHarborModel: string | null;
   steamNewsCategories: SteamNewsCategory[];
+  steamNewsDeletePrevious: boolean;
   // AI Module
   enableAI: boolean;
   aiProvider: 'cloudflare' | 'gemini' | 'tokenharbor';
@@ -441,6 +442,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   steamNewsTokenHarborKey: null,
   steamNewsTokenHarborModel: 'deepseek-v4.1-flash:free',
   steamNewsCategories: [...DEFAULT_STEAM_NEWS_CATEGORIES],
+  steamNewsDeletePrevious: false,
   // AI Module
   enableAI: false,
   aiProvider: 'cloudflare',
@@ -614,7 +616,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableTempVoice, tempVoiceTriggerChannelId, tempVoiceCategoryId, tempVoiceNameTemplate, tempVoiceUserLimit,
            tempVoiceControlChannelId, tempVoiceControlMessageId,
            enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode, steamNewsUseAi,
-           steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel, steamNewsCategories,
+           steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel, steamNewsCategories, steamNewsDeletePrevious,
            enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
            enableDynamicRoles,
            enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized, twitchDropsDeleteExpired,
@@ -796,6 +798,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     steamNewsTokenHarborKey: row.steamNewsTokenHarborKey ?? null,
     steamNewsTokenHarborModel: row.steamNewsTokenHarborModel ?? 'deepseek-v4.1-flash:free',
     steamNewsCategories: normalizeSteamNewsCategories(row.steamNewsCategories),
+    steamNewsDeletePrevious: row.steamNewsDeletePrevious === 1,
     enableAI: row.enableAI === 1,
     aiProvider: (row.aiProvider ?? 'cloudflare') as 'cloudflare' | 'gemini' | 'tokenharbor',
     aiApiKey: row.aiApiKey ?? null,
@@ -948,7 +951,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableTempVoice, tempVoiceTriggerChannelId, tempVoiceCategoryId, tempVoiceNameTemplate, tempVoiceUserLimit,
                                 tempVoiceControlChannelId, tempVoiceControlMessageId,
                                 enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode, steamNewsUseAi,
-                                steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel, steamNewsCategories,
+                                steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel, steamNewsCategories, steamNewsDeletePrevious,
                                 enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
                                 enableDynamicRoles,
                                 enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized, twitchDropsDeleteExpired,
@@ -963,7 +966,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(240).fill('?').join(', ')})
+    VALUES (${Array(241).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -1126,6 +1129,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       steamNewsTokenHarborKey = excluded.steamNewsTokenHarborKey,
       steamNewsTokenHarborModel = excluded.steamNewsTokenHarborModel,
       steamNewsCategories = excluded.steamNewsCategories,
+      steamNewsDeletePrevious = excluded.steamNewsDeletePrevious,
       enableAI = excluded.enableAI,
       aiProvider = excluded.aiProvider,
       aiApiKey = excluded.aiApiKey,
@@ -1367,6 +1371,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.steamNewsTokenHarborKey,
     merged.steamNewsTokenHarborModel,
     JSON.stringify(normalizeSteamNewsCategories(merged.steamNewsCategories)),
+    merged.steamNewsDeletePrevious ? 1 : 0,
     merged.enableAI ? 1 : 0,
     merged.aiProvider,
     merged.aiApiKey,

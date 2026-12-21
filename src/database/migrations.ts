@@ -944,6 +944,7 @@ export function runMigrations(): void {
     'steamNewsTokenHarborKey TEXT',
     "steamNewsTokenHarborModel TEXT DEFAULT 'deepseek-v4.1-flash:free'",
     'steamNewsCategories TEXT',
+    'steamNewsDeletePrevious INTEGER DEFAULT 0',
     'aiModel TEXT',
   ]) {
     try {

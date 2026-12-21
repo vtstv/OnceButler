@@ -182,6 +182,7 @@ export const guildSettingsPatchSchema = z
       .min(1)
       .max(5)
       .optional(),
+    steamNewsDeletePrevious: z.boolean().optional(),
     // AI
     enableAI: z.boolean().optional(),
     aiProvider: z.enum(['cloudflare', 'gemini', 'tokenharbor']).optional(),

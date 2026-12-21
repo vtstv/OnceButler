@@ -30,6 +30,17 @@ export function initSteamNewsTable(): void {
 
     CREATE INDEX IF NOT EXISTS idx_steam_news_guild
     ON steam_news_processed(guild_id);
+
+    CREATE TABLE IF NOT EXISTS steam_news_last_messages (
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      app_id INTEGER NOT NULL,
+      category TEXT NOT NULL,
+      gid TEXT NOT NULL,
+      message_ids_json TEXT NOT NULL,
+      posted_at INTEGER NOT NULL,
+      PRIMARY KEY (guild_id, channel_id, app_id, category)
+    );
   `);
 
   try {
@@ -80,4 +91,55 @@ export function clearOldProcessedNews(daysToKeep = 30): number {
     DELETE FROM steam_news_processed WHERE processed_at < ?
   `).run(cutoff);
   return result.changes;
+}
+
+export interface LastNewsMessageRecord {
+  gid: string;
+  messageIds: string[];
+  postedAt: number;
+}
+
+export function getLastNewsMessages(
+  guildId: string,
+  channelId: string,
+  appId: number,
+  category: string
+): LastNewsMessageRecord | null {
+  const db = getDb();
+  const row = db.prepare(`
+    SELECT gid, message_ids_json, posted_at
+    FROM steam_news_last_messages
+    WHERE guild_id = ? AND channel_id = ? AND app_id = ? AND category = ?
+  `).get(guildId, channelId, appId, category) as {
+    gid: string;
+    message_ids_json: string;
+    posted_at: number;
+  } | undefined;
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.message_ids_json);
+    const messageIds = Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [];
+    return { gid: row.gid, messageIds, postedAt: row.posted_at };
+  } catch {
+    return null;
+  }
+}
+
+export function setLastNewsMessages(
+  guildId: string,
+  channelId: string,
+  appId: number,
+  category: string,
+  gid: string,
+  messageIds: string[]
+): void {
+  const db = getDb();
+  const cleanIds = messageIds.filter((id): id is string => typeof id === 'string' && id.length > 0);
+  db.prepare(`
+    INSERT OR REPLACE INTO steam_news_last_messages
+      (guild_id, channel_id, app_id, category, gid, message_ids_json, posted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(guildId, channelId, appId, category, gid, JSON.stringify(cleanIds), Date.now());
 }
