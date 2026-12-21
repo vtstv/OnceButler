@@ -11,7 +11,10 @@ import {
   type ButtonInteraction,
 } from 'discord.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { getCombatStats, getEquippedItems } from '../database/repositories/inventoryRepo.js';
 import { acceptWebDuel, cancelOrDeclineWebDuel } from './rpgDuelService.js';
+import { buildDuelResultFields } from './rpgDuelFormat.js';
+import { getPlayerPowerScore } from './rpgPowerService.js';
 import { getCurrencyEmoji, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 
 export function buildDuelChallengeButtons(
@@ -73,23 +76,45 @@ export async function handleDuelChallengeButton(interaction: ButtonInteraction):
     }
 
     const d = res.duel;
-    const betLine = d.betCoins > 0
-      ? `\n💰 **${d.betCoins.toLocaleString()} ${emoji}**`
-      : '';
+    const winnerId = d.winnerId ?? '';
+    const loserId = d.loserId ?? '';
+    const winnerMember = winnerId ? guild?.members.cache.get(winnerId) : undefined;
+    const loserMember = loserId ? guild?.members.cache.get(loserId) : undefined;
+    const winnerName = winnerMember?.displayName ?? (winnerId ? `User ${winnerId.slice(-4)}` : '—');
+    const loserName = loserMember?.displayName ?? (loserId ? `User ${loserId.slice(-4)}` : '—');
     const critLine = d.crit ? ` • 💥 **CRIT!**` : '';
     const resultEmbed = new EmbedBuilder()
       .setColor(0x10B981)
       .setTitle(tRpg(locale, 'rpg.duel.resultTitle'))
       .setDescription(
         tRpg(locale, 'rpg.duel.resultDesc', {
-          winnerId: d.winnerId ?? '',
-          loserId: d.loserId ?? '',
+          winnerId,
+          loserId,
           energyWon: d.energyWon,
           energyLost: d.energyLost,
-          betLine,
+          betLine: d.betCoins > 0 ? `\n💰 **${d.betCoins.toLocaleString()} ${emoji}**` : '',
           critLine,
         })
-      );
+      )
+      .addFields(
+        buildDuelResultFields({
+          locale,
+          currencyEmoji: emoji,
+          winnerName,
+          loserName,
+          energyWon: d.energyWon,
+          energyLost: d.energyLost,
+          coinsWon: d.betCoins,
+          coinsLost: d.betCoins,
+          winnerPower: winnerId ? getPlayerPowerScore(guildId, winnerId) : 0,
+          loserPower: loserId ? getPlayerPowerScore(guildId, loserId) : 0,
+          winnerCombat: winnerId ? getCombatStats(guildId, winnerId) : { attackBonus: 0, defenseBonus: 0, healthBonus: 0, critChanceBonus: 0 },
+          loserCombat: loserId ? getCombatStats(guildId, loserId) : { attackBonus: 0, defenseBonus: 0, healthBonus: 0, critChanceBonus: 0 },
+          winnerItems: winnerId ? getEquippedItems(guildId, winnerId) : [],
+          loserItems: loserId ? getEquippedItems(guildId, loserId) : [],
+        })
+      )
+      .setTimestamp();
 
     await interaction.update({
       embeds: [resultEmbed],

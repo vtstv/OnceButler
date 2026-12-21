@@ -11,6 +11,7 @@ import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { checkWalletAchievements } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
+import { calculatePowerScore } from './rpgPowerService.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 import { insertRpgEventStrict } from './rpgFeedRepo.js';
 import { flushRpgEventById } from './rpgFeedPublisher.js';
@@ -111,6 +112,10 @@ export interface ResolveDiscordDuelResult {
   narrative?: string;
   winnerItems?: ReturnType<typeof getEquippedItems>;
   loserItems?: ReturnType<typeof getEquippedItems>;
+  winnerCombat?: ReturnType<typeof getCombatStats>;
+  loserCombat?: ReturnType<typeof getCombatStats>;
+  winnerTotalPower?: number;
+  loserTotalPower?: number;
 }
 
 /**
@@ -185,6 +190,7 @@ export function resolveDiscordDuelAtomic(params: ResolveDiscordDuelParams): Reso
     const loserStats = challengerWins ? opponentStats : challengerStats;
     const winnerCrit = challengerWins ? challengerCrit : opponentCrit;
     const winnerCombat = challengerWins ? challengerCombat : opponentCombat;
+    const loserCombat = challengerWins ? opponentCombat : challengerCombat;
 
     const actualLoss = Math.min(loserStats.energy, betEnergy);
     const prize = Math.floor(actualLoss * 0.8);
@@ -220,6 +226,28 @@ export function resolveDiscordDuelAtomic(params: ResolveDiscordDuelParams): Reso
     const opponentItems = challengerWins ? loserItems : winnerItems;
     const challengerWallet = getWallet(guildId, challengerId);
     const opponentWallet = getWallet(guildId, opponentId);
+    const winnerWallet = challengerWins ? challengerWallet : opponentWallet;
+    const loserWallet = challengerWins ? opponentWallet : challengerWallet;
+    const winnerTotalPower = calculatePowerScore({
+      rpgLevel: winnerWallet.rpgLevel,
+      rpgClass: winnerWallet.rpgClass,
+      petKey: winnerWallet.petKey,
+      petLevel: winnerWallet.petLevel,
+      attackBonus: winnerCombat.attackBonus,
+      defenseBonus: winnerCombat.defenseBonus,
+      healthBonus: winnerCombat.healthBonus,
+      critChanceBonus: winnerCombat.critChanceBonus,
+    });
+    const loserTotalPower = calculatePowerScore({
+      rpgLevel: loserWallet.rpgLevel,
+      rpgClass: loserWallet.rpgClass,
+      petKey: loserWallet.petKey,
+      petLevel: loserWallet.petLevel,
+      attackBonus: loserCombat.attackBonus,
+      defenseBonus: loserCombat.defenseBonus,
+      healthBonus: loserCombat.healthBonus,
+      critChanceBonus: loserCombat.critChanceBonus,
+    });
     const battleLog = generateBattleLog({
       playerWon: challengerWins,
       winnerCrit,
@@ -243,15 +271,6 @@ export function resolveDiscordDuelAtomic(params: ResolveDiscordDuelParams): Reso
     let narrative = t(locale, `duel.battle${phraseIndex}`);
     if (winnerCrit) {
       narrative += '\n\n💥 **CRITICAL HIT!**';
-    }
-    if (winnerItems.length > 0 || loserItems.length > 0) {
-      narrative += '\n\n⚔️ **Equipment:**';
-      if (winnerItems.length > 0) {
-        narrative += `\n🏆 ${winnerItems.map((i) => i.definition.name).join(', ')}`;
-      }
-      if (loserItems.length > 0) {
-        narrative += `\n💀 ${loserItems.map((i) => i.definition.name).join(', ')}`;
-      }
     }
 
     // 8. Persist completed duel row with stable external_id
@@ -307,6 +326,10 @@ export function resolveDiscordDuelAtomic(params: ResolveDiscordDuelParams): Reso
       narrative,
       winnerItems,
       loserItems,
+      winnerCombat,
+      loserCombat,
+      winnerTotalPower,
+      loserTotalPower,
     };
   });
 

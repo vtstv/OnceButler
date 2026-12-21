@@ -20,6 +20,7 @@ import { getWallet } from '../../database/repositories/economyRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { getCurrencyEmoji, pickText, resolveChallengeChannelId, resolveEconomyLocale, tRpg } from '../../rpg/rpgFormat.js';
 import { resolveDiscordDuelAtomic } from '../../rpg/rpgDuelService.js';
+import { buildDuelResultFields } from '../../rpg/rpgDuelFormat.js';
 import { flushRpgEventById } from '../../rpg/rpgFeedPublisher.js';
 import { t } from '../../utils/i18n.js';
 import { randomInt } from '../../utils/random.js';
@@ -339,21 +340,29 @@ export async function handleDuel(interaction: ChatInputCommandInteraction): Prom
 
     const duelRow = resolved.duel;
     const coinOutcome = resolved.coinOutcome ?? { winnerGain: 0, loserLoss: 0, tax: 0 };
+    const winnerIsChallenger = duelRow.winnerId === challenger.id;
+    const emptyCombat = { attackBonus: 0, defenseBonus: 0, healthBonus: 0, critChanceBonus: 0 };
     const resultEmbed = new EmbedBuilder()
-      .setColor(duelRow.winnerId === challenger.id ? 0x00FF00 : 0xFF0000)
+      .setColor(winnerIsChallenger ? 0x00FF00 : 0xFF0000)
       .setTitle(t(locale, 'duel.resultTitle'))
       .setDescription(resolved.narrative ?? '')
       .addFields(
-        { 
-          name: `🏆 ${duelRow.winnerId === challenger.id ? challenger.displayName : opponent.displayName}`, 
-          value: `+${duelRow.energyWon} ⚡${coinOutcome.winnerGain > 0 ? ` • +${coinOutcome.winnerGain.toLocaleString()} ${currencyEmoji}` : ''}`, 
-          inline: true 
-        },
-        { 
-          name: `💀 ${duelRow.winnerId === challenger.id ? opponent.displayName : challenger.displayName}`, 
-          value: `-${duelRow.energyLost} ⚡${coinOutcome.loserLoss > 0 ? ` • -${coinOutcome.loserLoss.toLocaleString()} ${currencyEmoji}` : ''}`, 
-          inline: true 
-        }
+        buildDuelResultFields({
+          locale,
+          currencyEmoji,
+          winnerName: winnerIsChallenger ? challenger.displayName : opponent.displayName,
+          loserName: winnerIsChallenger ? opponent.displayName : challenger.displayName,
+          energyWon: duelRow.energyWon,
+          energyLost: duelRow.energyLost,
+          coinsWon: coinOutcome.winnerGain,
+          coinsLost: coinOutcome.loserLoss,
+          winnerPower: resolved.winnerTotalPower ?? 0,
+          loserPower: resolved.loserTotalPower ?? 0,
+          winnerCombat: resolved.winnerCombat ?? emptyCombat,
+          loserCombat: resolved.loserCombat ?? emptyCombat,
+          winnerItems: resolved.winnerItems ?? [],
+          loserItems: resolved.loserItems ?? [],
+        })
       )
       .setTimestamp();
 
