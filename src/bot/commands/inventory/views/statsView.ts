@@ -28,7 +28,8 @@ export function buildStatsView(
     description = equipped.map(item => {
       const emoji = RARITY_EMOJI[item.definition.rarity];
       const typeEmoji = TYPE_EMOJI[item.definition.type];
-      return `${emoji} ${typeEmoji} **${item.definition.name}**\n   ${getStatPreview(item.definition)}`;
+      const up = item.upgradeLevel > 0 && item.definition.type !== 'potion' ? ` **+${item.upgradeLevel}**` : '';
+      return `${emoji} ${typeEmoji} **${item.definition.name}**${up}\n   ${getStatPreview(item.definition, item.upgradeLevel)}`;
     }).join('\n\n');
   }
 

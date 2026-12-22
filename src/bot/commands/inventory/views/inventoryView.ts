@@ -15,6 +15,8 @@ import {
   getInventory,
   getItemDefinition,
   getCombatStats,
+  scaleCritStat,
+  scaleItemStat,
   ItemDefinition,
 } from '../../../../database/repositories/inventoryRepo.js';
 import { ViewData, ViewState, RARITY_COLORS, RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../types.js';
@@ -34,7 +36,7 @@ export function buildInventoryView(
     const itemDef = getItemDefinition(inv.itemId);
     if (!itemDef) return null;
     return { ...inv, definition: itemDef };
-  }).filter(Boolean) as Array<{ definition: ItemDefinition; quantity: number; equipped: boolean; itemId: number }>;
+  }).filter(Boolean) as Array<{ definition: ItemDefinition; quantity: number; equipped: boolean; itemId: number; upgradeLevel: number }>;
 
   const filteredItems = state.category === 'all' 
     ? itemDetails 
@@ -51,7 +53,8 @@ export function buildInventoryView(
       const emoji = RARITY_EMOJI[item.definition.rarity];
       const icon = getRpgItemEmojiString(item.definition.name, TYPE_EMOJI[item.definition.type] ?? '📦');
       const cleanName = stripLeadingEmoji(localizeRpgItemName(item.definition.name, locale));
-      return `${emoji} ${icon} **${cleanName}** ${getStatPreview(item.definition)}`;
+      const up = item.upgradeLevel > 0 && item.definition.type !== 'potion' ? ` **+${item.upgradeLevel}**` : '';
+      return `${emoji} ${icon} **${cleanName}**${up} ${getStatPreview(item.definition, item.upgradeLevel)}`;
     }).join('\n');
     description += '\n\n';
   }
@@ -62,8 +65,10 @@ export function buildInventoryView(
       const emoji = RARITY_EMOJI[item.definition.rarity];
       const icon = getRpgItemEmojiString(item.definition.name, TYPE_EMOJI[item.definition.type] ?? '📦');
       const cleanName = stripLeadingEmoji(localizeRpgItemName(item.definition.name, locale));
+      const up = item.upgradeLevel > 0 && item.definition.type !== 'potion' ? ` **+${item.upgradeLevel}**` : '';
       const qty = item.quantity > 1 ? ` ×${item.quantity}` : '';
-      return `${emoji} ${icon} ${cleanName}${qty}`;
+      const preview = item.upgradeLevel > 0 && item.definition.type !== 'potion' ? ` ${getStatPreview(item.definition, item.upgradeLevel)}` : '';
+      return `${emoji} ${icon} ${cleanName}${up}${qty}${preview}`;
     }).join('\n');
   }
 
@@ -106,10 +111,11 @@ export function buildInventoryView(
       const equipped = item.equipped ? ' [E]' : '';
       const qty = item.quantity > 1 ? ` ×${item.quantity}` : '';
       const cleanName = stripLeadingEmoji(localizeRpgItemName(item.definition.name, locale));
+      const up = item.upgradeLevel > 0 && item.definition.type !== 'potion' ? ` +${item.upgradeLevel}` : '';
       return new StringSelectMenuOptionBuilder()
-        .setLabel(`${cleanName.slice(0, 68)}${equipped}${qty}`)
+        .setLabel(`${cleanName.slice(0, 62)}${up}${equipped}${qty}`.slice(0, 100))
         .setValue(`item:${item.itemId}`)
-        .setDescription(`${item.definition.rarity} ${getStatPreview(item.definition)}`.trim().slice(0, 50))
+        .setDescription(`${item.definition.rarity} ${getStatPreview(item.definition, item.upgradeLevel)}`.trim().slice(0, 100))
         .setEmoji(getRpgItemSelectEmoji(item.definition.name, TYPE_EMOJI[item.definition.type] ?? '📦'));
     });
 
@@ -146,21 +152,27 @@ export function buildInventoryItemDetail(
   }
 
   const cleanName = stripLeadingEmoji(localizeRpgItemName(itemDef.name, locale));
+  const lv = itemDef.type === 'potion' ? 0 : Math.max(0, invItem.upgradeLevel ?? 0);
+  const upTitle = lv > 0 ? ` +${lv}` : '';
+  const detailFields = [
+    { name: 'Type', value: `${TYPE_EMOJI[itemDef.type]} ${itemDef.type}`, inline: true },
+    { name: 'Rarity', value: itemDef.rarity, inline: true },
+    { name: 'Quantity', value: invItem.quantity.toString(), inline: true },
+  ];
+  if (lv > 0) {
+    detailFields.push({ name: `⚒️ ${t(locale, 'rpg.inv.upgradeLevel')}`, value: `+${lv}`, inline: true });
+  }
   const embed = new EmbedBuilder()
-    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${cleanName}`)
+    .setTitle(`${RARITY_EMOJI[itemDef.rarity]} ${cleanName}${upTitle}`)
     .setDescription(`${getRpgItemEmojiString(itemDef.name, TYPE_EMOJI[itemDef.type] ?? '📦')} ${itemDef.description}`)
     .setColor(RARITY_COLORS[itemDef.rarity])
-    .addFields(
-      { name: 'Type', value: `${TYPE_EMOJI[itemDef.type]} ${itemDef.type}`, inline: true },
-      { name: 'Rarity', value: itemDef.rarity, inline: true },
-      { name: 'Quantity', value: invItem.quantity.toString(), inline: true },
-    );
+    .addFields(detailFields);
 
   const statsFields = [];
-  if (itemDef.attackBonus > 0) statsFields.push({ name: '⚔️ Attack', value: `+${itemDef.attackBonus}`, inline: true });
-  if (itemDef.defenseBonus > 0) statsFields.push({ name: '🛡️ Defense', value: `+${itemDef.defenseBonus}`, inline: true });
-  if (itemDef.healthBonus > 0) statsFields.push({ name: '❤️ Health', value: `+${itemDef.healthBonus}`, inline: true });
-  if (itemDef.critChanceBonus > 0) statsFields.push({ name: '💥 Crit', value: `+${itemDef.critChanceBonus}%`, inline: true });
+  if (itemDef.attackBonus > 0) statsFields.push({ name: '⚔️ Attack', value: `+${scaleItemStat(itemDef.attackBonus, lv)}`, inline: true });
+  if (itemDef.defenseBonus > 0) statsFields.push({ name: '🛡️ Defense', value: `+${scaleItemStat(itemDef.defenseBonus, lv)}`, inline: true });
+  if (itemDef.healthBonus > 0) statsFields.push({ name: '❤️ Health', value: `+${scaleItemStat(itemDef.healthBonus, lv)}`, inline: true });
+  if (itemDef.critChanceBonus > 0) statsFields.push({ name: '💥 Crit', value: `+${scaleCritStat(itemDef.critChanceBonus, lv)}%`, inline: true });
   if (itemDef.energyRestore > 0) statsFields.push({ name: '⚡ Energy', value: `+${itemDef.energyRestore}`, inline: true });
   if (itemDef.moodRestore > 0) statsFields.push({ name: '😊 Mood', value: `+${itemDef.moodRestore}`, inline: true });
   

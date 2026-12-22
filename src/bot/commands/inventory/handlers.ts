@@ -37,7 +37,8 @@ export async function handleStatsDirect(interaction: ChatInputCommandInteraction
   } else {
     description = equipped.map(item => {
       const emoji = RARITY_EMOJI[item.definition.rarity];
-      return `${emoji} **${item.definition.name}** (${item.definition.type})\n   ${getStatPreview(item.definition)}`;
+      const up = item.upgradeLevel > 0 && item.definition.type !== 'potion' ? ` **+${item.upgradeLevel}**` : '';
+      return `${emoji} **${item.definition.name}**${up} (${item.definition.type})\n   ${getStatPreview(item.definition, item.upgradeLevel)}`;
     }).join('\n\n');
   }
 

@@ -12,7 +12,9 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from 'discord.js';
+import { getInventoryItemById, getItemDefinition } from '../database/repositories/inventoryRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { getAchievementDef, selectActiveTitle, type TitleBonus } from './rpgAchievements.js';
 import { handleBossInteraction } from './rpgBossService.js';
 import { handleContractsButton } from './rpgContractsDiscord.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from './rpgClansRepo.js';
@@ -20,8 +22,23 @@ import { performPetAction, selectRpgClass, type RpgClassKey, type RpgPetKey } fr
 import { salvageItem, upgradeItem } from './rpgCraftService.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from './rpgMarketRepo.js';
+import { buildMarketSellView } from './rpgMarketSellView.js';
 import { buildClansView, buildCraftView, buildHeroView, buildMarketView, buildQuestsView } from './rpgPanelsV2.js';
 import { claimDailyQuest, type QuestKey } from './rpgQuestsService.js';
+
+function formatTitleBonusInline(b: TitleBonus): string {
+  const parts: string[] = [];
+  if (b.atkFlat) parts.push(`ATK+${b.atkFlat}`);
+  if (b.defFlat) parts.push(`DEF+${b.defFlat}`);
+  if (b.hpFlat) parts.push(`HP+${b.hpFlat}`);
+  if (b.critFlat) parts.push(`CRIT+${b.critFlat}%`);
+  if (b.lootBonusPct) parts.push(`Loot+${b.lootBonusPct}%`);
+  if (b.xpPct) parts.push(`XP+${b.xpPct}%`);
+  if (b.huntCoinsPct) parts.push(`Coins+${b.huntCoinsPct}%`);
+  if (b.workPct) parts.push(`Work+${b.workPct}%`);
+  if (b.bossDmgPct) parts.push(`Boss+${b.bossDmgPct}%`);
+  return parts.join(' ');
+}
 
 export async function handleRpgV2Interaction(
   interaction: ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction
@@ -73,18 +90,18 @@ export async function handleRpgV2Interaction(
       return true;
     }
     if (id === 'rpg_market:sell_modal') {
-      const modal = new ModalBuilder()
-        .setCustomId('rpg_market_sell_submit')
-        .setTitle(tRpg(locale, 'rpg.v2.marketSellTitle'))
-        .addComponents(
-          new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder().setCustomId('item_id').setLabel('Item ID').setPlaceholder('1').setStyle(TextInputStyle.Short).setRequired(true)
-          ),
-          new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder().setCustomId('price').setLabel(tRpg(locale, 'rpg.v2.marketPriceLabel')).setPlaceholder('250').setStyle(TextInputStyle.Short).setRequired(true)
-          )
-        );
-      await interaction.showModal(modal);
+      await interaction.update(buildMarketSellView(guild, interaction.user.id, settings, 0)).catch(async () => {
+        await interaction.reply({ ...buildMarketSellView(guild, interaction.user.id, settings, 0), flags: MessageFlags.Ephemeral });
+      });
+      return true;
+    }
+    if (id === 'rpg_market:back') {
+      await interaction.update(buildMarketView(guild, interaction.user.id, settings)).catch(() => {});
+      return true;
+    }
+    if (id.startsWith('rpg_market:sell_page:')) {
+      const page = Number.parseInt(id.split(':')[2] ?? '0', 10) || 0;
+      await interaction.update(buildMarketSellView(guild, interaction.user.id, settings, page)).catch(() => {});
       return true;
     }
     if (id === 'rpg_clan:create_modal') {
@@ -153,6 +170,62 @@ export async function handleRpgV2Interaction(
           flags: MessageFlags.Ephemeral,
         }).catch(() => {});
       }
+      return true;
+    }
+    if (id === 'rpg_market:sell_pick') {
+      const raw = interaction.values[0] ?? '';
+      const [, rawInvId, rawItemId] = raw.split(':');
+      const invId = Number.parseInt(rawInvId ?? '', 10);
+      const itemId = Number.parseInt(rawItemId ?? '', 10);
+      const inv = Number.isInteger(invId) ? getInventoryItemById(guild.id, interaction.user.id, invId) : null;
+      const def = Number.isInteger(itemId) ? getItemDefinition(itemId) : null;
+      if (!inv || !def || inv.itemId !== itemId || inv.quantity <= 0 || (inv.equipped && inv.quantity <= 1)) {
+        await interaction.update(buildMarketSellView(guild, interaction.user.id, settings, 0)).catch(() => {});
+        await interaction.followUp({ content: tRpg(locale, 'rpg.v2.marketItemMissing'), flags: MessageFlags.Ephemeral }).catch(() => {});
+        return true;
+      }
+      const up = inv.upgradeLevel > 0 && def.type !== 'potion' ? ` +${inv.upgradeLevel}` : '';
+      const localName = `${localizeRpgItemName(def.name, locale)}${up}`;
+      const modalTitle = `${tRpg(locale, 'rpg.v2.marketSellTitle')}: ${localName}`.slice(0, 45);
+      const modal = new ModalBuilder()
+        .setCustomId(`rpg_market_sell_price:${inv.id}:${def.id}`)
+        .setTitle(modalTitle)
+        .addComponents(
+          new ActionRowBuilder<TextInputBuilder>().addComponents(
+            new TextInputBuilder()
+              .setCustomId('price')
+              .setLabel(tRpg(locale, 'rpg.v2.marketPriceLabel').slice(0, 45))
+              .setPlaceholder(tRpg(locale, 'rpg.v2.marketPricePlaceholder', { price: Math.max(1, def.price) }).slice(0, 100))
+              .setStyle(TextInputStyle.Short)
+              .setRequired(true)
+          )
+        );
+      await interaction.showModal(modal);
+      return true;
+    }
+    if (id === 'rpg_title:select') {
+      const selected = interaction.values[0] ?? 'none';
+      const nextTitle = selected === 'none' ? null : selected;
+      const res = selectActiveTitle(guild.id, interaction.user.id, nextTitle);
+      await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+      if (!res.ok) {
+        await interaction.followUp({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+        return true;
+      }
+      if (!res.activeTitle) {
+        await interaction.followUp({ content: tRpg(locale, 'rpg.v2.titleUnequipped'), flags: MessageFlags.Ephemeral }).catch(() => {});
+        return true;
+      }
+      const ach = getAchievementDef(res.activeTitle);
+      const bonus = ach ? formatTitleBonusInline(ach.titleBonus) : '';
+      await interaction.followUp({
+        content: tRpg(locale, 'rpg.v2.titleEquipped', {
+          emoji: ach?.emoji ?? '🏷️',
+          title: ach?.title[locale] ?? res.activeTitle,
+          bonusPart: bonus ? ` (\`${bonus}\`)` : '',
+        }),
+        flags: MessageFlags.Ephemeral,
+      }).catch(() => {});
       return true;
     }
     if (id === 'rpg_market:buy') {
@@ -250,6 +323,43 @@ export async function handleRpgV2Interaction(
   }
 
   if (interaction.isModalSubmit()) {
+    if (id.startsWith('rpg_market_sell_price:')) {
+      const [, rawInvId, rawItemId] = id.split(':');
+      const invId = Number.parseInt(rawInvId ?? '', 10);
+      const itemId = Number.parseInt(rawItemId ?? '', 10);
+      const price = Number.parseInt(interaction.fields.getTextInputValue('price').trim(), 10);
+      const inv = Number.isInteger(invId) ? getInventoryItemById(guild.id, interaction.user.id, invId) : null;
+      const def = Number.isInteger(itemId) ? getItemDefinition(itemId) : null;
+      const up = inv && inv.upgradeLevel > 0 && def?.type !== 'potion' ? ` +${inv.upgradeLevel}` : '';
+      const res = createMarketListing(guild.id, interaction.user.id, itemId, price, settings, invId);
+      if (interaction.isFromMessage()) {
+        await interaction.update(buildMarketView(guild, interaction.user.id, settings)).catch(() => {});
+        await interaction.followUp({
+          content: res.ok
+            ? tRpg(locale, 'rpg.v2.listingCreatedDetail', {
+                id: res.listingId ?? '',
+                item: `${localizeRpgItemName(def?.name ?? `#${itemId}`, locale)}${up}`,
+                price: price.toLocaleString(),
+                emoji,
+              })
+            : `❌ ${res.error}`,
+          flags: MessageFlags.Ephemeral,
+        }).catch(() => {});
+      } else {
+        await interaction.reply({
+          content: res.ok
+            ? tRpg(locale, 'rpg.v2.listingCreatedDetail', {
+                id: res.listingId ?? '',
+                item: `${localizeRpgItemName(def?.name ?? `#${itemId}`, locale)}${up}`,
+                price: price.toLocaleString(),
+                emoji,
+              })
+            : `❌ ${res.error}`,
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      return true;
+    }
     if (id === 'rpg_market_sell_submit') {
       const itemId = Number.parseInt(interaction.fields.getTextInputValue('item_id').trim(), 10);
       const price = Number.parseInt(interaction.fields.getTextInputValue('price').trim(), 10);

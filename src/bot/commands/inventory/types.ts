@@ -3,7 +3,7 @@
 // Licensed under MIT License
 
 import { ActionRowBuilder, ButtonBuilder, StringSelectMenuBuilder, EmbedBuilder } from 'discord.js';
-import { ItemDefinition, ItemType } from '../../../database/repositories/inventoryRepo.js';
+import { ItemDefinition, ItemType, scaleCritStat, scaleItemStat } from '../../../database/repositories/inventoryRepo.js';
 
 export interface ViewData {
   embeds: EmbedBuilder[];
@@ -51,12 +51,13 @@ export interface ViewState {
   page: number;
 }
 
-export function getStatPreview(item: ItemDefinition): string {
+export function getStatPreview(item: ItemDefinition, upgradeLevel = 0): string {
+  const lv = item.type === 'potion' ? 0 : Math.max(0, upgradeLevel);
   const parts: string[] = [];
-  if (item.attackBonus > 0) parts.push(`⚔️+${item.attackBonus}`);
-  if (item.defenseBonus > 0) parts.push(`🛡️+${item.defenseBonus}`);
-  if (item.healthBonus > 0) parts.push(`❤️+${item.healthBonus}`);
-  if (item.critChanceBonus > 0) parts.push(`💥+${item.critChanceBonus}%`);
+  if (item.attackBonus > 0) parts.push(`⚔️+${scaleItemStat(item.attackBonus, lv)}`);
+  if (item.defenseBonus > 0) parts.push(`🛡️+${scaleItemStat(item.defenseBonus, lv)}`);
+  if (item.healthBonus > 0) parts.push(`❤️+${scaleItemStat(item.healthBonus, lv)}`);
+  if (item.critChanceBonus > 0) parts.push(`💥+${scaleCritStat(item.critChanceBonus, lv)}%`);
   if (item.energyRestore > 0) parts.push(`⚡+${item.energyRestore}`);
   if (item.moodRestore > 0) parts.push(`😊+${item.moodRestore}`);
   return parts.length > 0 ? `[${parts.join(' ')}]` : '';

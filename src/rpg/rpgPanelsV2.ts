@@ -15,7 +15,7 @@ import { getWallet } from '../database/repositories/economyRepo.js';
 import { getInventory, getItemDefinition, scaleCritStat, scaleItemStat } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI } from '../bot/commands/inventory/types.js';
-import { RPG_ACHIEVEMENTS, getAchievementProgressMap, getUnlockedAchievements, type TitleBonus } from './rpgAchievements.js';
+import { RPG_ACHIEVEMENTS, getAchievementDef, getAchievementProgressMap, getUnlockedAchievements, type TitleBonus } from './rpgAchievements.js';
 import { getGuildClans, getUserClan } from './rpgClansRepo.js';
 import { RPG_CLASSES, RPG_PETS, getPetUpgradeCost, getUserPetCollection } from './rpgClassesPets.js';
 import { getUpgradeCoinCost } from './rpgCraftService.js';
@@ -359,6 +359,13 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
     if (b.bossDmgPct) parts.push(`Boss+${b.bossDmgPct}%`);
     return parts.join(' ');
   };
+  const activeTitleDef = w.activeTitle && unlocked.includes(w.activeTitle) ? getAchievementDef(w.activeTitle) : null;
+  const activeTitleLine = activeTitleDef
+    ? (() => {
+        const bStr = formatShortTitleBonus(activeTitleDef.titleBonus);
+        return `${activeTitleDef.emoji} **${activeTitleDef.title[locale]}**${bStr ? ` — \`${bStr}\`` : ''}`;
+      })()
+    : tRpg(locale, 'rpg.panel.none');
   const progMap = getAchievementProgressMap(guild.id, userId);
   const achLines = RPG_ACHIEVEMENTS.map((a) => {
     const done = unlocked.includes(a.id);
@@ -378,6 +385,7 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
     .addFields(
       { name: tRpg(locale, 'rpg.panel.classField'), value: clsLine, inline: false },
       { name: tRpg(locale, 'rpg.panel.petField'), value: petLine, inline: false },
+      { name: tRpg(locale, 'rpg.panel.titleField'), value: activeTitleLine, inline: false },
       {
         name: `${tRpg(locale, 'rpg.panel.achField')} (${unlocked.length}/${RPG_ACHIEVEMENTS.length})`,
         value: achLines.slice(0, 1020) || '—',
@@ -447,6 +455,36 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
                 .setDescription(tRpg(locale, 'rpg.panel.petAdoptDesc', { coins: petBaseCost, emoji: plainCurrency, bonus: p.desc[locale] }).slice(0, 100));
             })
           )
+      )
+    );
+  }
+  if (unlocked.length > 0) {
+    const titleOptions: StringSelectMenuOptionBuilder[] = [
+      new StringSelectMenuOptionBuilder()
+        .setLabel(tRpg(locale, 'rpg.panel.titleUnequip'))
+        .setValue('none')
+        .setEmoji('✖️')
+        .setDescription(tRpg(locale, 'rpg.panel.titleUnequipDesc').slice(0, 100))
+        .setDefault(!w.activeTitle || !unlocked.includes(w.activeTitle)),
+    ];
+    for (const ach of RPG_ACHIEVEMENTS) {
+      if (!unlocked.includes(ach.id)) continue;
+      if (titleOptions.length >= 25) break;
+      const bonusStr = formatShortTitleBonus(ach.titleBonus);
+      titleOptions.push(
+        new StringSelectMenuOptionBuilder()
+          .setLabel(`${ach.emoji} ${ach.title[locale]}`.slice(0, 100))
+          .setValue(ach.id)
+          .setDescription((bonusStr || ach.desc[locale]).slice(0, 100))
+          .setDefault(w.activeTitle === ach.id)
+      );
+    }
+    components.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('rpg_title:select')
+          .setPlaceholder(tRpg(locale, 'rpg.panel.titlePlaceholder'))
+          .addOptions(titleOptions)
       )
     );
   }

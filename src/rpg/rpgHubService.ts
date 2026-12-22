@@ -494,7 +494,8 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
               const icon = getRpgItemEmojiString(def.name, TYPE_EMOJI[def.type] ?? '📦');
               const cleanName = stripLeadingEmoji(localizeRpgItemName(def.name, locale));
               const eq = entry.equipped ? ' `[E]`' : '';
-              return `${RARITY_EMOJI[def.rarity] ?? '⚪'} ${icon} **${cleanName}**${entry.quantity > 1 ? ` ×${entry.quantity}` : ''}${eq} ${getStatPreview(def)}`;
+              const up = entry.upgradeLevel > 0 && def.type !== 'potion' ? ` **+${entry.upgradeLevel}**` : '';
+              return `${RARITY_EMOJI[def.rarity] ?? '⚪'} ${icon} **${cleanName}**${up}${entry.quantity > 1 ? ` ×${entry.quantity}` : ''}${eq} ${getStatPreview(def, entry.upgradeLevel)}`;
             })
             .join('\n')
     )
@@ -516,11 +517,12 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
               ? tRpg(locale, 'rpg.inv.actUnequip')
               : tRpg(locale, 'rpg.inv.actEquip');
           const cleanName = stripLeadingEmoji(localizeRpgItemName(def.name, locale));
+          const upLabel = entry.upgradeLevel > 0 && def.type !== 'potion' ? ` +${entry.upgradeLevel}` : '';
           return new StringSelectMenuOptionBuilder()
-            .setLabel(`${actLabel}: ${cleanName.slice(0, 58)}`)
+            .setLabel(`${actLabel}: ${cleanName.slice(0, 52)}${upLabel}`.slice(0, 100))
             .setValue(`${def.type === 'potion' ? 'use' : entry.equipped ? 'unequip' : 'equip'}:${def.id}`)
             .setEmoji(getRpgItemSelectEmoji(def.name, TYPE_EMOJI[def.type] ?? '📦'))
-            .setDescription(`×${entry.quantity} ${getStatPreview(def)}`.slice(0, 90));
+            .setDescription(`×${entry.quantity} ${getStatPreview(def, entry.upgradeLevel)}`.slice(0, 90));
         })
       );
     components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select));

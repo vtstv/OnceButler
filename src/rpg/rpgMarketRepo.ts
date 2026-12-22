@@ -80,6 +80,16 @@ function mapListing(row: any): MarketListing {
   };
 }
 
+export function countUserActiveMarketListings(guildId: string, userId: string): number {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS c FROM rpg_market_listings WHERE guild_id = ? AND seller_id = ? AND status = 'active' AND expires_at > ?`
+    )
+    .get(guildId, userId, Date.now()) as { c: number } | undefined;
+  return row?.c ?? 0;
+}
+
 export function getActiveMarketListings(guildId: string, limit = 25): MarketListing[] {
   const db = getDb();
   const rows = db.prepare(`
