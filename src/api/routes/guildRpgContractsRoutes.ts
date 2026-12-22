@@ -70,6 +70,10 @@ export function registerGuildRpgContractsRoutes(
       return sendError(reply, httpStatus, res.code ?? 'CONTRACT_FAILED', res.error ?? 'Contract attempt failed', {
         requiredEnergy: res.requiredEnergy,
         actualOffer: res.actualOffer,
+        nextAttemptAtMs: res.nextAttemptAtMs,
+        dailyResetAtMs: res.dailyResetAtMs,
+        dailyWinsUsed: res.dailyWinsUsed,
+        dailyWinLimit: res.dailyWinLimit,
       });
     }
     return sendOk(reply, res);

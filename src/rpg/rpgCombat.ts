@@ -268,18 +268,49 @@ export function pickRandomLootItem(guildId: string, tier: HuntDifficulty = 'norm
   const items = getShopItemDefinitions(guildId).filter(i => i.enabled);
   if (items.length === 0) return null;
 
-  const allowedRarities =
+  // Weighted rarity table so high-tier hunts do not flood players with legendaries
+  const weights: Array<{ rarity: ItemDefinition['rarity']; weight: number }> =
     tier === 'boss'
-      ? ['rare', 'epic', 'legendary']
+      ? [
+          { rarity: 'rare', weight: 65 },
+          { rarity: 'epic', weight: 27 },
+          { rarity: 'legendary', weight: 8 },
+        ]
       : tier === 'hard'
-        ? ['uncommon', 'rare', 'epic']
+        ? [
+            { rarity: 'uncommon', weight: 60 },
+            { rarity: 'rare', weight: 32 },
+            { rarity: 'epic', weight: 8 },
+          ]
         : tier === 'normal'
-          ? ['common', 'uncommon', 'rare']
-          : ['common', 'uncommon'];
+          ? [
+              { rarity: 'common', weight: 60 },
+              { rarity: 'uncommon', weight: 32 },
+              { rarity: 'rare', weight: 8 },
+            ]
+          : [
+              { rarity: 'common', weight: 80 },
+              { rarity: 'uncommon', weight: 20 },
+            ];
 
-  const pool = items.filter(i => allowedRarities.includes(i.rarity));
-  const finalPool = pool.length > 0 ? pool : items;
-  return finalPool[randomInt(0, finalPool.length - 1)] ?? null;
+  const available = weights
+    .map((w) => ({ weight: w.weight, pool: items.filter((i) => i.rarity === w.rarity) }))
+    .filter((entry) => entry.pool.length > 0);
+
+  if (available.length === 0) {
+    return items[randomInt(0, items.length - 1)] ?? null;
+  }
+
+  const totalWeight = available.reduce((sum, entry) => sum + entry.weight, 0);
+  let roll = randomInt(1, totalWeight);
+  for (const entry of available) {
+    roll -= entry.weight;
+    if (roll <= 0) {
+      return entry.pool[randomInt(0, entry.pool.length - 1)] ?? null;
+    }
+  }
+  const fallbackPool = available[0].pool;
+  return fallbackPool[randomInt(0, fallbackPool.length - 1)] ?? null;
 }
 
 export function buildHuntDescription(outcome: HuntOutcome, locale: Locale, currencyEmoji: string): string {

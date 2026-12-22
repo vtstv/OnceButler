@@ -33,9 +33,14 @@ export interface ContractTargetConfig {
   enemyPower: number;
   enemySpread: number;
   energyCost: number;
+  /** First-clear rewards */
   rewardCoins: number;
   xpReward: number;
   repeatTokens: number;
+  /** Repeat-clear rewards (kept strictly below bought potion energy cost so contracts never print coins) */
+  repeatRewardCoins: number;
+  repeatXpReward: number;
+  repeatClearTokens: number;
   scoutTreasureChancePct: number;
   scoutTreasureCoins: number;
   approaches: Record<ContractApproach, ApproachSpec>;
@@ -61,6 +66,11 @@ export const CONTRACT_PLAYER_ROLL_MAX = 40;
 export const CONTRACT_CRIT_MULTIPLIER = 1.4;
 export const CONTRACT_MAX_CRIT_PCT = 80;
 
+/** Base shared cooldown between contract attempts (reduced by mount up to -15%). */
+export const CONTRACT_COOLDOWN_MS = 10 * 60 * 1000;
+/** Maximum winning contract clears per Europe/Berlin day. */
+export const CONTRACT_DAILY_WIN_LIMIT = 6;
+
 const ARMORED_APPROACHES: Record<ContractApproach, ApproachSpec> = {
   attack:  { atkWeight: 1.40, defWeight: 0.90, hpWeight: 0.50, critBonus: 0,  enemyMult: 1.24 },
   stealth: { atkWeight: 1.55, defWeight: 0.95, hpWeight: 0.50, critBonus: 18, enemyMult: 0.92 },
@@ -79,6 +89,12 @@ const CHALLENGE_IRON_OATH_APPROACHES: Record<ContractApproach, ApproachSpec> = {
   scout:   { atkWeight: 1.25, defWeight: 1.00, hpWeight: 0.55, critBonus: 0, enemyMult: 1.06 },
 };
 
+// Note: Greater Energy Potion = 135 coins / 50 energy = 2.70 coins per energy.
+// Repeat coin rewards stay strictly below energyCost * 2.70:
+//   Tier I  (22E -> 59.4g): repeat = 45g
+//   Tier II (26E -> 70.2g): repeat = 60g
+//   Tier III (30E -> 81.0g): repeat = 75g
+//   Challenge (32E -> 86.4g): repeat = 0g / 0 XP / 0 tokens (cosmetic achievement challenge)
 export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
   // Tier I — Border Road
   {
@@ -93,6 +109,9 @@ export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
     rewardCoins: 120,
     xpReward: 110,
     repeatTokens: 2,
+    repeatRewardCoins: 45,
+    repeatXpReward: 75,
+    repeatClearTokens: 1,
     scoutTreasureChancePct: 30,
     scoutTreasureCoins: 45,
     approaches: ARMORED_APPROACHES,
@@ -111,6 +130,9 @@ export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
     rewardCoins: 120,
     xpReward: 110,
     repeatTokens: 2,
+    repeatRewardCoins: 45,
+    repeatXpReward: 75,
+    repeatClearTokens: 1,
     scoutTreasureChancePct: 30,
     scoutTreasureCoins: 45,
     approaches: KEEN_APPROACHES,
@@ -130,6 +152,9 @@ export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
     rewardCoins: 165,
     xpReward: 160,
     repeatTokens: 3,
+    repeatRewardCoins: 60,
+    repeatXpReward: 110,
+    repeatClearTokens: 2,
     scoutTreasureChancePct: 30,
     scoutTreasureCoins: 65,
     approaches: ARMORED_APPROACHES,
@@ -148,6 +173,9 @@ export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
     rewardCoins: 165,
     xpReward: 160,
     repeatTokens: 3,
+    repeatRewardCoins: 60,
+    repeatXpReward: 110,
+    repeatClearTokens: 2,
     scoutTreasureChancePct: 30,
     scoutTreasureCoins: 65,
     approaches: KEEN_APPROACHES,
@@ -167,6 +195,9 @@ export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
     rewardCoins: 220,
     xpReward: 230,
     repeatTokens: 4,
+    repeatRewardCoins: 75,
+    repeatXpReward: 150,
+    repeatClearTokens: 2,
     scoutTreasureChancePct: 30,
     scoutTreasureCoins: 90,
     approaches: ARMORED_APPROACHES,
@@ -185,13 +216,16 @@ export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
     rewardCoins: 220,
     xpReward: 230,
     repeatTokens: 4,
+    repeatRewardCoins: 75,
+    repeatXpReward: 150,
+    repeatClearTokens: 2,
     scoutTreasureChancePct: 30,
     scoutTreasureCoins: 90,
     approaches: KEEN_APPROACHES,
     recommendedApproach: 'attack',
     emoji: '🔥',
   },
-  // Optional Post-Tier-III Challenge (cosmetic achievement reward only)
+  // Optional Post-Tier-III Challenge (cosmetic achievement reward; no repeat rewards)
   {
     id: 'challenge_iron_oath',
     tier: 3,
@@ -204,6 +238,9 @@ export const CONTRACT_TARGETS: readonly ContractTargetConfig[] = [
     rewardCoins: 250,
     xpReward: 260,
     repeatTokens: 5,
+    repeatRewardCoins: 0,
+    repeatXpReward: 0,
+    repeatClearTokens: 0,
     scoutTreasureChancePct: 30,
     scoutTreasureCoins: 100,
     approaches: CHALLENGE_IRON_OATH_APPROACHES,
@@ -231,6 +268,31 @@ export function getContractTarget(targetId: string): ContractTargetConfig | unde
 
 export function getContractExchangeOffer(offerId: string): ContractExchangeOffer | undefined {
   return CONTRACT_EXCHANGE_OFFERS.find((o) => o.id === offerId);
+}
+
+export function getContractCooldownMs(mountCooldownReductionPct: number = 0): number {
+  const clampedPct = Math.max(0, Math.min(15, mountCooldownReductionPct || 0));
+  return Math.max(1000, Math.round(CONTRACT_COOLDOWN_MS * (1 - clampedPct / 100)));
+}
+
+export function getEffectiveContractRewards(
+  target: ContractTargetConfig,
+  isRepeat: boolean
+): { coins: number; xp: number; tokens: number; scoutTreasureCoins: number } {
+  if (!isRepeat) {
+    return {
+      coins: target.rewardCoins,
+      xp: target.xpReward,
+      tokens: target.repeatTokens,
+      scoutTreasureCoins: target.scoutTreasureCoins,
+    };
+  }
+  return {
+    coins: target.repeatRewardCoins,
+    xp: target.repeatXpReward,
+    tokens: target.repeatClearTokens,
+    scoutTreasureCoins: target.isChallenge ? 0 : target.scoutTreasureCoins,
+  };
 }
 
 export interface ContractCombatInput {
@@ -290,7 +352,8 @@ export function computeContractWinChance(
 export function evaluateContractApproach(
   player: ContractCombatInput,
   target: ContractTargetConfig,
-  approach: ContractApproach
+  approach: ContractApproach,
+  isRepeat: boolean = false
 ): ContractApproachEval {
   const spec = target.approaches[approach];
   const levelBonus = (Math.max(1, player.level) - 1) * 6;
@@ -315,8 +378,9 @@ export function evaluateContractApproach(
   const risk: 'low' | 'medium' | 'high' =
     winChancePct >= 65 ? 'low' : winChancePct >= 40 ? 'medium' : 'high';
 
-  const scoutChance = approach === 'scout' ? target.scoutTreasureChancePct : 0;
-  const scoutCoins = approach === 'scout' ? target.scoutTreasureCoins : 0;
+  const eff = getEffectiveContractRewards(target, isRepeat);
+  const scoutChance = approach === 'scout' && eff.scoutTreasureCoins > 0 ? target.scoutTreasureChancePct : 0;
+  const scoutCoins = approach === 'scout' ? eff.scoutTreasureCoins : 0;
 
   return {
     approach,
@@ -325,8 +389,8 @@ export function evaluateContractApproach(
     effectiveEnemyPower,
     winChancePct,
     risk,
-    expectedCoins: Math.round(winProb * target.rewardCoins),
-    expectedTokens: Math.round(winProb * target.repeatTokens * 100) / 100,
+    expectedCoins: Math.round(winProb * eff.coins),
+    expectedTokens: Math.round(winProb * eff.tokens * 100) / 100,
     scoutTreasureChancePct: scoutChance,
     scoutTreasureCoins: scoutCoins,
   };

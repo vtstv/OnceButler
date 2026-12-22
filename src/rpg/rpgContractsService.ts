@@ -11,18 +11,22 @@ import { randomInt } from '../utils/random.js';
 import { getUnlockedAchievements, unlockAchievement } from './rpgAchievements.js';
 import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
+import { getNextQuestResetAt, getQuestDateKey } from './rpgQuestsService.js';
 import {
   CONTRACT_APPROACHES,
   CONTRACT_CHALLENGE_ACHIEVEMENT_ID,
   CONTRACT_CRIT_MULTIPLIER,
+  CONTRACT_DAILY_WIN_LIMIT,
   CONTRACT_EXCHANGE_OFFERS,
   CONTRACT_PLAYER_ROLL_MAX,
   CONTRACT_PLAYER_ROLL_MIN,
   CONTRACT_TARGETS,
   CONTRACT_TIER_REWARDS,
   evaluateContractApproach,
+  getContractCooldownMs,
   getContractExchangeOffer,
   getContractTarget,
+  getEffectiveContractRewards,
   type ContractApproach,
   type ContractApproachEval,
   type ContractCombatInput,
@@ -46,6 +50,7 @@ export interface ContractTargetStateView {
   emoji: string;
   unlocked: boolean;
   cleared: boolean;
+  isRepeat?: boolean;
   wins: number;
   losses: number;
   scoutTreasures: number;
@@ -76,6 +81,11 @@ export interface ContractsStateView {
   challengeCleared: boolean;
   challengeAchievementId: string;
   challengeAchievementUnlocked: boolean;
+  cooldownMs: number;
+  nextAttemptAtMs: number | null;
+  dailyWinsUsed: number;
+  dailyWinLimit: number;
+  dailyResetAtMs: number;
   nextTargetId: string | null;
   targets: ContractTargetStateView[];
   tierRewards: ContractTierRewardState[];
@@ -91,9 +101,15 @@ export interface ContractAttemptResult {
     | 'LOCKED'
     | 'STALE_OFFER'
     | 'NO_ENERGY'
+    | 'COOLDOWN'
+    | 'DAILY_LIMIT'
     | 'INVALID_APPROACH';
   error?: string;
   requiredEnergy?: number;
+  nextAttemptAtMs?: number;
+  dailyResetAtMs?: number;
+  dailyWinsUsed?: number;
+  dailyWinLimit?: number;
   actualOffer?: {
     targetId: string;
     approach: ContractApproach;
@@ -283,15 +299,74 @@ function resolveNextTargetId(
   return firstUnclearedUnlocked?.id ?? targetViews.find((t) => t.unlocked)?.id ?? null;
 }
 
+function getCurrentQuestDayStartMs(nowMs: number): number {
+  const curKey = getQuestDateKey(nowMs);
+  let lo = nowMs - 28 * 3_600_000;
+  let hi = nowMs;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (getQuestDateKey(mid) === curKey) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return hi;
+}
+
+function getContractActivityLimits(
+  guildId: string,
+  userId: string,
+  mountCooldownReductionPct: number,
+  nowMs: number
+): {
+  cooldownMs: number;
+  nextAttemptAtMs: number | null;
+  dailyWinsUsed: number;
+  dailyWinLimit: number;
+  dailyResetAtMs: number;
+} {
+  const db = getDb();
+  const cooldownMs = getContractCooldownMs(mountCooldownReductionPct);
+  const lastRow = db
+    .prepare(
+      `SELECT MAX(created_at) AS last_at FROM rpg_contract_attempts
+       WHERE guild_id = ? AND user_id = ?`
+    )
+    .get(guildId, userId) as { last_at: number | null } | undefined;
+  const lastAt = lastRow?.last_at ?? null;
+  const nextAttemptAtMs = lastAt && nowMs < lastAt + cooldownMs ? lastAt + cooldownMs : null;
+
+  const dayStartMs = getCurrentQuestDayStartMs(nowMs);
+  const dailyResetAtMs = getNextQuestResetAt(nowMs);
+  const winRow = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM rpg_contract_attempts
+       WHERE guild_id = ? AND user_id = ? AND won = 1 AND created_at >= ? AND created_at <= ?`
+    )
+    .get(guildId, userId, dayStartMs, nowMs) as { cnt: number } | undefined;
+
+  return {
+    cooldownMs,
+    nextAttemptAtMs,
+    dailyWinsUsed: winRow?.cnt ?? 0,
+    dailyWinLimit: CONTRACT_DAILY_WIN_LIMIT,
+    dailyResetAtMs,
+  };
+}
+
 export function getContractsState(
   guildId: string,
   userId: string,
-  settings: GuildSettings
+  settings: GuildSettings,
+  nowMs: number = Date.now()
 ): ContractsStateView {
   const enabled = Boolean(settings.enableEconomy && settings.economyEnableRpg && settings.economyEnableContracts);
-  const progress = ensureProgressRow(guildId, userId);
+  const progress = ensureProgressRow(guildId, userId, nowMs);
   const targetMap = loadTargetRowsMap(guildId, userId);
   const playerInput = buildPlayerCombatInput(guildId, userId);
+  const mods = getActiveModifiers(guildId, userId);
+  const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs);
   const stats = getMemberStats(guildId, userId);
   const unlockedAchs = getUnlockedAchievements(guildId, userId);
   const eliteUnlocked = Boolean(progress.elite_unlocked_at);
@@ -300,6 +375,7 @@ export function getContractsState(
     const tr = targetMap.get(t.id);
     const unlocked = isTargetUnlocked(t, eliteUnlocked, targetMap);
     const cleared = (tr?.wins ?? 0) > 0;
+    const eff = getEffectiveContractRewards(t, cleared);
     return {
       id: t.id,
       tier: t.tier,
@@ -309,16 +385,17 @@ export function getContractsState(
       emoji: t.emoji,
       unlocked,
       cleared,
+      isRepeat: cleared,
       wins: tr?.wins ?? 0,
       losses: tr?.losses ?? 0,
       scoutTreasures: tr?.scout_treasures ?? 0,
       enemyPower: t.enemyPower,
       energyCost: t.energyCost,
-      rewardCoins: t.rewardCoins,
-      xpReward: t.xpReward,
-      repeatTokens: t.repeatTokens,
+      rewardCoins: eff.coins,
+      xpReward: eff.xp,
+      repeatTokens: eff.tokens,
       recommendedApproach: t.recommendedApproach,
-      approaches: CONTRACT_APPROACHES.map((ap) => evaluateContractApproach(playerInput, t, ap)),
+      approaches: CONTRACT_APPROACHES.map((ap) => evaluateContractApproach(playerInput, t, ap, cleared)),
     };
   });
 
@@ -346,6 +423,11 @@ export function getContractsState(
     challengeCleared: Boolean(progress.challenge_cleared_at),
     challengeAchievementId: CONTRACT_CHALLENGE_ACHIEVEMENT_ID,
     challengeAchievementUnlocked: unlockedAchs.includes(CONTRACT_CHALLENGE_ACHIEVEMENT_ID),
+    cooldownMs: limits.cooldownMs,
+    nextAttemptAtMs: limits.nextAttemptAtMs,
+    dailyWinsUsed: limits.dailyWinsUsed,
+    dailyWinLimit: limits.dailyWinLimit,
+    dailyResetAtMs: limits.dailyResetAtMs,
     nextTargetId: resolveNextTargetId(targets),
     targets,
     tierRewards,
@@ -422,9 +504,35 @@ export function executeContractAttempt(params: {
       return { ok: false, code: 'LOCKED', error: 'This contract target is locked.' };
     }
 
+    // 1b. Enforce shared cooldown & daily victory limit (checked after idempotency so safe retries succeed!)
+    const mods = getActiveModifiers(guildId, userId);
+    const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs);
+    if (limits.nextAttemptAtMs !== null) {
+      return {
+        ok: false,
+        code: 'COOLDOWN',
+        error: 'Contracts are on cooldown.',
+        nextAttemptAtMs: limits.nextAttemptAtMs,
+      };
+    }
+    if (limits.dailyWinsUsed >= limits.dailyWinLimit) {
+      return {
+        ok: false,
+        code: 'DAILY_LIMIT',
+        error: 'Daily contract win limit reached.',
+        dailyResetAtMs: limits.dailyResetAtMs,
+        dailyWinsUsed: limits.dailyWinsUsed,
+        dailyWinLimit: limits.dailyWinLimit,
+      };
+    }
+
+    const existingTargetRow = targetMap.get(target.id);
+    const isRepeat = (existingTargetRow?.wins ?? 0) > 0;
+    const effRewards = getEffectiveContractRewards(target, isRepeat);
+
     // 2. Validate that the confirmed offer matches current server config & power preview
     const playerInput = buildPlayerCombatInput(guildId, userId);
-    const evaluation = evaluateContractApproach(playerInput, target, approach);
+    const evaluation = evaluateContractApproach(playerInput, target, approach, isRepeat);
     if (
       Math.round(expectedEnergyCost) !== target.energyCost ||
       Math.round(expectedEnemyPower) !== target.enemyPower
@@ -467,11 +575,11 @@ export function executeContractAttempt(params: {
     // Scout treasure roll happens ONLY when combat was NOT won; NEVER counts as victory!
     let scoutTreasureFound = false;
     let scoutTreasureCoins = 0;
-    if (!won && approach === 'scout') {
+    if (!won && approach === 'scout' && effRewards.scoutTreasureCoins > 0) {
       const treasureRoll = rng(1, 100);
       if (treasureRoll <= target.scoutTreasureChancePct) {
         scoutTreasureFound = true;
-        scoutTreasureCoins = target.scoutTreasureCoins;
+        scoutTreasureCoins = effRewards.scoutTreasureCoins;
       }
     }
 
@@ -519,14 +627,18 @@ export function executeContractAttempt(params: {
     let challengeAchievementUnlocked = false;
 
     if (won) {
-      coinsEarned = target.rewardCoins;
-      xpEarned = target.xpReward;
-      tokensEarned = target.repeatTokens;
-      addBalance(guildId, userId, coinsEarned);
-      logTransaction(guildId, userId, 'hunt', coinsEarned, `Contract victory: ${target.id} (${approach})`);
-      const xpRes = addRpgXp(guildId, userId, xpEarned);
-      newLevel = xpRes.level;
-      leveledUp = xpRes.leveledUp;
+      coinsEarned = effRewards.coins;
+      xpEarned = effRewards.xp;
+      tokensEarned = effRewards.tokens;
+      if (coinsEarned > 0) {
+        addBalance(guildId, userId, coinsEarned);
+        logTransaction(guildId, userId, 'hunt', coinsEarned, `Contract victory: ${target.id} (${approach}${isRepeat ? ', repeat' : ''})`);
+      }
+      if (xpEarned > 0) {
+        const xpRes = addRpgXp(guildId, userId, xpEarned);
+        newLevel = xpRes.level;
+        leveledUp = xpRes.leveledUp;
+      }
 
       db.prepare(
         `UPDATE rpg_contract_progress
@@ -556,6 +668,8 @@ export function executeContractAttempt(params: {
     const updatedMap = loadTargetRowsMap(guildId, userId);
     const updatedViews: ContractTargetStateView[] = CONTRACT_TARGETS.map((t) => {
       const tr = updatedMap.get(t.id);
+      const clearedNow = (tr?.wins ?? 0) > 0;
+      const effNow = getEffectiveContractRewards(t, clearedNow);
       return {
         id: t.id,
         tier: t.tier,
@@ -564,15 +678,16 @@ export function executeContractAttempt(params: {
         modifierKey: t.modifierKey,
         emoji: t.emoji,
         unlocked: isTargetUnlocked(t, eliteUnlocked, updatedMap),
-        cleared: (tr?.wins ?? 0) > 0,
+        cleared: clearedNow,
+        isRepeat: clearedNow,
         wins: tr?.wins ?? 0,
         losses: tr?.losses ?? 0,
         scoutTreasures: tr?.scout_treasures ?? 0,
         enemyPower: t.enemyPower,
         energyCost: t.energyCost,
-        rewardCoins: t.rewardCoins,
-        xpReward: t.xpReward,
-        repeatTokens: t.repeatTokens,
+        rewardCoins: effNow.coins,
+        xpReward: effNow.xp,
+        repeatTokens: effNow.tokens,
         recommendedApproach: t.recommendedApproach,
         approaches: [],
       };

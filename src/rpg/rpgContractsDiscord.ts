@@ -73,6 +73,16 @@ export function buildContractsOverviewView(guild: Guild, userId: string, setting
         shards: smallOffer.shardsReward,
       })
     );
+    const cdText =
+      state.nextAttemptAtMs && state.nextAttemptAtMs > Date.now()
+        ? ` • ⏳ ${Math.ceil((state.nextAttemptAtMs - Date.now()) / 60000)}m`
+        : '';
+    lines.push(
+      tRpg(locale, 'rpg.contracts.limitsLine', {
+        used: state.dailyWinsUsed,
+        limit: state.dailyWinLimit,
+      }) + cdText
+    );
   }
 
   for (const tier of [1, 2, 3] as ContractTier[]) {
@@ -191,6 +201,18 @@ export function buildContractTargetView(
   const modLine = target.modifierKey
     ? `\n⚠️ **${tRpg(locale, `rpg.contracts.modifier.${target.modifierKey}`)}**`
     : '';
+  const modeTag = target.isChallenge && target.cleared
+    ? ` • ${tRpg(locale, 'rpg.contracts.challengePracticeLine')}`
+    : target.isRepeat
+      ? ` • ${tRpg(locale, 'rpg.contracts.repeatBadge')}`
+      : '';
+  const onCooldown = Boolean(state.nextAttemptAtMs && state.nextAttemptAtMs > Date.now());
+  const atDailyLimit = state.dailyWinsUsed >= state.dailyWinLimit;
+  const cdBanner = onCooldown
+    ? tRpg(locale, 'rpg.contracts.cooldown', { mins: Math.max(1, Math.ceil(((state.nextAttemptAtMs ?? 0) - Date.now()) / 60000)) })
+    : atDailyLimit
+      ? tRpg(locale, 'rpg.contracts.dailyLimit', { used: state.dailyWinsUsed, limit: state.dailyWinLimit })
+      : '';
   const approachLines = target.approaches.map((a) => {
     const scoutLine = a.scoutTreasureChancePct > 0
       ? ` • 🪙 ${a.scoutTreasureChancePct}% (${a.scoutTreasureCoins} ${emoji}, ${tRpg(locale, 'rpg.contracts.noUnlockNote')})`
@@ -200,9 +222,10 @@ export function buildContractTargetView(
 
   const desc = [
     banner ? `${banner}\n` : '',
+    cdBanner ? `${cdBanner}\n` : '',
     `${getPowerEmojiString()} **${tRpg(locale, 'rpg.contracts.enemyPowerLabel')}**: ${target.enemyPower} • ⚡ **${tRpg(locale, 'rpg.contracts.costLabel')}**: ${target.energyCost} (${state.energy} ${tRpg(locale, 'rpg.contracts.available')})`,
     `📌 **${tRpg(locale, 'rpg.contracts.traitLabel')}**: ${getTraitDesc(locale, target.traitKey)}${modLine}`,
-    `🎁 **${tRpg(locale, 'rpg.contracts.rewardLabel')}**: ${target.rewardCoins} ${emoji} • ${target.xpReward} XP • ${target.repeatTokens} 🎖️`,
+    `🎁 **${tRpg(locale, 'rpg.contracts.rewardLabel')}**: ${target.rewardCoins} ${emoji} • ${target.xpReward} XP • ${target.repeatTokens} 🎖️${modeTag}`,
     '',
     ...approachLines,
   ]
@@ -223,7 +246,7 @@ export function buildContractTargetView(
         .setCustomId(`rpg_contracts:go:${target.id}:${ap.approach}:${target.energyCost}:${target.enemyPower}:${nonce}`)
         .setLabel(`${getApproachLabel(locale, ap.approach)} (${ap.winChancePct}%)`.slice(0, 80))
         .setStyle(ap.approach === target.recommendedApproach ? ButtonStyle.Success : ButtonStyle.Secondary)
-        .setDisabled(state.energy < target.energyCost)
+        .setDisabled(state.energy < target.energyCost || onCooldown || atDailyLimit)
     );
   }
   actionRow.addComponents(
@@ -326,7 +349,11 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
         ? tRpg(locale, 'rpg.contracts.staleOffer')
         : res.code === 'NO_ENERGY'
           ? tRpg(locale, 'rpg.contracts.noEnergy', { required: res.requiredEnergy ?? 0 })
-          : `❌ ${res.error}`;
+          : res.code === 'COOLDOWN'
+            ? tRpg(locale, 'rpg.contracts.cooldown', { mins: Math.max(1, Math.ceil(((res.nextAttemptAtMs ?? 0) - Date.now()) / 60000)) })
+            : res.code === 'DAILY_LIMIT'
+              ? tRpg(locale, 'rpg.contracts.dailyLimit', { used: res.dailyWinsUsed ?? 0, limit: res.dailyWinLimit ?? 0 })
+              : `❌ ${res.error}`;
       await interaction.update(buildContractTargetView(guild, interaction.user.id, targetId, settings, msg)).catch(() => {});
       return true;
     }
