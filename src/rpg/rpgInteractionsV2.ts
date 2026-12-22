@@ -23,6 +23,7 @@ import { salvageItem, upgradeItem } from './rpgCraftService.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { buyMarketListing, cancelMarketListing, createMarketListing } from './rpgMarketRepo.js';
 import { buildMarketSellView } from './rpgMarketSellView.js';
+import { isValidMountKey, performMountAction } from './rpgMounts.js';
 import { buildClansView, buildCraftView, buildHeroView, buildMarketView, buildQuestsView } from './rpgPanelsV2.js';
 import { claimDailyQuest, type QuestKey } from './rpgQuestsService.js';
 
@@ -313,6 +314,63 @@ export async function handleRpgV2Interaction(
           ? tRpg(locale, 'rpg.v2.petStaleConfirm')
           : res.code === 'ACTION_REQUIRED'
             ? tRpg(locale, 'rpg.v2.petActionRequired')
+            : `❌ ${res.error}`;
+      await interaction.followUp({
+        content: message,
+        flags: MessageFlags.Ephemeral,
+      }).catch(() => {});
+      return true;
+    }
+    if (id === 'rpg_mount:select') {
+      const raw = interaction.values[0] ?? '';
+      const parts = raw.split(':');
+      const act = parts[0];
+      const mountKey = parts[1];
+
+      if (!isValidMountKey(mountKey) || (act !== 'buy' && act !== 'select' && act !== 'upgrade')) {
+        await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+        await interaction.followUp({
+          content: tRpg(locale, 'rpg.v2.mountActionRequired'),
+          flags: MessageFlags.Ephemeral,
+        }).catch(() => {});
+        return true;
+      }
+
+      let res;
+      if (act === 'upgrade') {
+        const expectedLevel = Number.parseInt(parts[2] ?? '', 10);
+        const expectedCostCoins = Number.parseInt(parts[3] ?? '', 10);
+        const expectedCostShards = Number.parseInt(parts[4] ?? '', 10);
+        if (!Number.isInteger(expectedLevel) || !Number.isInteger(expectedCostCoins) || !Number.isInteger(expectedCostShards)) {
+          await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+          await interaction.followUp({
+            content: tRpg(locale, 'rpg.v2.mountActionRequired'),
+            flags: MessageFlags.Ephemeral,
+          }).catch(() => {});
+          return true;
+        }
+        res = performMountAction(
+          guild.id,
+          interaction.user.id,
+          mountKey,
+          { action: 'upgrade', expectedLevel, expectedCostCoins, expectedCostShards },
+          settings
+        );
+      } else {
+        res = performMountAction(guild.id, interaction.user.id, mountKey, { action: act }, settings);
+      }
+
+      await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+      const message = res.ok
+        ? res.action === 'equipped'
+          ? tRpg(locale, 'rpg.v2.mountSwitched', { level: res.level ?? 1 })
+          : res.action === 'noop'
+            ? tRpg(locale, 'rpg.v2.mountAlreadyActive', { level: res.level ?? 1 })
+            : tRpg(locale, 'rpg.v2.mountReady', { level: res.level ?? 1 })
+        : res.code === 'STALE_STATE' || res.code === 'COST_CHANGED'
+          ? tRpg(locale, 'rpg.v2.mountStaleConfirm')
+          : res.code === 'ACTION_REQUIRED'
+            ? tRpg(locale, 'rpg.v2.mountActionRequired')
             : `❌ ${res.error}`;
       await interaction.followUp({
         content: message,

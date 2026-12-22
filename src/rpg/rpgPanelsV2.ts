@@ -21,6 +21,15 @@ import { RPG_CLASSES, RPG_PETS, getPetUpgradeCost, getUserPetCollection } from '
 import { getUpgradeCoinCost } from './rpgCraftService.js';
 import { getCurrencyEmoji, getPlainCurrencyLabel, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { formatMarketItemStats, getActiveMarketListings } from './rpgMarketRepo.js';
+import {
+  MOUNT_MAX_LEVEL,
+  RPG_MOUNTS,
+  getMountUnlockCost,
+  getMountUpgradeCost,
+  getUserMountCollection,
+  isValidMountKey,
+  type RpgMountDef,
+} from './rpgMounts.js';
 import { ensureDailyQuests, getQuestLabel } from './rpgQuestsService.js';
 
 export function buildQuestsView(guild: Guild, userId: string, settings: GuildSettings) {
@@ -88,6 +97,25 @@ function formatPetBonusValue(
   if (pet.xpBonusPct) return `+${pet.xpBonusPct * level}%`;
   if (pet.lootBonusPct) return `+${pet.lootBonusPct * level}%`;
   return '';
+}
+
+function formatMountBonusValue(mount: RpgMountDef, level: number): string {
+  const parts = [`−${Math.min(15, mount.huntCdPctPerLevel * level)}% CD`];
+  if (mount.huntCoinsPctPerLevel) parts.push(`+${mount.huntCoinsPctPerLevel * level}% Coins`);
+  if (mount.xpBonusPctPerLevel) parts.push(`+${mount.xpBonusPctPerLevel * level}% XP`);
+  if (mount.critBonusPctPerLevel) parts.push(`+${mount.critBonusPctPerLevel * level}% CRIT`);
+  if (mount.lootBonusPctPerLevel) parts.push(`+${mount.lootBonusPctPerLevel * level}% Loot`);
+  return parts.join(' • ');
+}
+
+function formatMountBonusTransition(mount: RpgMountDef, curLv: number): string {
+  const nextLv = curLv + 1;
+  const cd = `−${Math.min(15, mount.huntCdPctPerLevel * curLv)}%→−${Math.min(15, mount.huntCdPctPerLevel * nextLv)}% CD`;
+  if (mount.huntCoinsPctPerLevel) return `${cd}, +${mount.huntCoinsPctPerLevel * curLv}%→+${mount.huntCoinsPctPerLevel * nextLv}% Coins`;
+  if (mount.xpBonusPctPerLevel) return `${cd}, +${mount.xpBonusPctPerLevel * curLv}%→+${mount.xpBonusPctPerLevel * nextLv}% XP`;
+  if (mount.critBonusPctPerLevel) return `${cd}, +${mount.critBonusPctPerLevel * curLv}%→+${mount.critBonusPctPerLevel * nextLv}% CRIT`;
+  if (mount.lootBonusPctPerLevel) return `${cd}, +${mount.lootBonusPctPerLevel * curLv}%→+${mount.lootBonusPctPerLevel * nextLv}% Loot`;
+  return cd;
 }
 
 export function buildCraftView(guild: Guild, userId: string, settings: GuildSettings) {
@@ -320,8 +348,11 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
   const w = getWallet(guild.id, userId);
   const ownedPets = getUserPetCollection(guild.id, userId);
   const ownedPetMap = new Map(ownedPets.map((op) => [op.petKey, op]));
+  const ownedMounts = getUserMountCollection(guild.id, userId);
+  const ownedMountMap = new Map(ownedMounts.map((om) => [om.mountKey, om]));
   const unlocked = getUnlockedAchievements(guild.id, userId);
   const petBaseCost = Math.max(0, settings.economyPetUnlockCost ?? 500);
+  const mountBaseCost = getMountUnlockCost(settings);
 
   const clsLine = w.rpgClass !== 'none'
     ? `${RPG_CLASSES[w.rpgClass].emoji} **${RPG_CLASSES[w.rpgClass].label[locale]}** (${RPG_CLASSES[w.rpgClass].desc[locale]})`
@@ -343,6 +374,26 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
       })}`;
     } else {
       petLine += ' **MAX**';
+    }
+  }
+
+  let mountLine = tRpg(locale, 'rpg.panel.none');
+  if (isValidMountKey(w.mountKey)) {
+    const m = RPG_MOUNTS[w.mountKey];
+    const mLv = Math.max(1, Math.min(MOUNT_MAX_LEVEL, w.mountLevel || 1));
+    const curBonus = formatMountBonusValue(m, mLv);
+    mountLine = `${m.emoji} **${m.label[locale]}** Lv.${mLv} (${curBonus})`;
+    if (mLv < MOUNT_MAX_LEVEL) {
+      const { costCoins: upCoins, costShards: upShards } = getMountUpgradeCost(mLv, settings);
+      mountLine += `\n↳ ${tRpg(locale, 'rpg.panel.mountNextLine', {
+        next: mLv + 1,
+        coins: upCoins.toLocaleString(),
+        emoji,
+        shards: upShards,
+        bonus: formatMountBonusTransition(m, mLv),
+      })}`;
+    } else {
+      mountLine += ' **MAX**';
     }
   }
 
@@ -385,6 +436,7 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
     .addFields(
       { name: tRpg(locale, 'rpg.panel.classField'), value: clsLine, inline: false },
       { name: tRpg(locale, 'rpg.panel.petField'), value: petLine, inline: false },
+      { name: tRpg(locale, 'rpg.panel.mountField'), value: mountLine, inline: false },
       { name: tRpg(locale, 'rpg.panel.titleField'), value: activeTitleLine, inline: false },
       {
         name: `${tRpg(locale, 'rpg.panel.achField')} (${unlocked.length}/${RPG_ACHIEVEMENTS.length})`,
@@ -396,6 +448,7 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
       text: tRpg(locale, 'rpg.panel.heroFooter', {
         classCost: settings.economyClassSwitchCost ?? 200,
         petCost: petBaseCost,
+        mountCost: mountBaseCost,
         emoji: plainCurrency,
       }),
     });
@@ -485,6 +538,46 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
           .setCustomId('rpg_title:select')
           .setPlaceholder(tRpg(locale, 'rpg.panel.titlePlaceholder'))
           .addOptions(titleOptions)
+      )
+    );
+  }
+  if (settings.economyEnableRpg) {
+    components.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId('rpg_mount:select')
+          .setPlaceholder(tRpg(locale, 'rpg.panel.mountPlaceholder'))
+          .addOptions(
+            Object.values(RPG_MOUNTS).map((m) => {
+              const isActive = w.mountKey === m.key;
+              const ownedEntry = ownedMountMap.get(m.key);
+              const mLv = Math.max(1, Math.min(MOUNT_MAX_LEVEL, w.mountLevel || 1));
+              if (isActive && mLv >= MOUNT_MAX_LEVEL) {
+                return new StringSelectMenuOptionBuilder()
+                  .setLabel(`${m.emoji} ${m.label[locale]}${tRpg(locale, 'rpg.panel.mountMaxSuffix')}`.slice(0, 100))
+                  .setValue(`select:${m.key}`)
+                  .setDescription(tRpg(locale, 'rpg.panel.mountMaxDesc', { bonus: formatMountBonusValue(m, MOUNT_MAX_LEVEL) }).slice(0, 100));
+              }
+              if (isActive) {
+                const { costCoins: upCoins, costShards: upShards } = getMountUpgradeCost(mLv, settings);
+                const bonus = formatMountBonusTransition(m, mLv);
+                return new StringSelectMenuOptionBuilder()
+                  .setLabel(`${m.emoji} ${m.label[locale]}${tRpg(locale, 'rpg.panel.mountUpgradeSuffix', { level: mLv, next: mLv + 1 })}`.slice(0, 100))
+                  .setValue(`upgrade:${m.key}:${mLv}:${upCoins}:${upShards}`)
+                  .setDescription(tRpg(locale, 'rpg.panel.mountUpgradeDesc', { coins: upCoins, emoji: plainCurrency, shards: upShards, bonus }).slice(0, 100));
+              }
+              if (ownedEntry) {
+                return new StringSelectMenuOptionBuilder()
+                  .setLabel(`${m.emoji} ${m.label[locale]} (Lv.${ownedEntry.level})`.slice(0, 100))
+                  .setValue(`select:${m.key}`)
+                  .setDescription(tRpg(locale, 'rpg.panel.mountSwitchDesc', { level: ownedEntry.level, bonus: formatMountBonusValue(m, ownedEntry.level) }).slice(0, 100));
+              }
+              return new StringSelectMenuOptionBuilder()
+                .setLabel(`${m.emoji} ${m.label[locale]}`.slice(0, 100))
+                .setValue(`buy:${m.key}`)
+                .setDescription(tRpg(locale, 'rpg.panel.mountAdoptDesc', { coins: mountBaseCost, emoji: plainCurrency, bonus: m.desc[locale] }).slice(0, 100));
+            })
+          )
       )
     );
   }
