@@ -3,6 +3,7 @@
 // Licensed under MIT License
 
 import crypto from 'node:crypto';
+import { getPowerEmojiString } from './rpgItemEmojis.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -199,7 +200,7 @@ export function buildContractTargetView(
 
   const desc = [
     banner ? `${banner}\n` : '',
-    `🛡️ **${tRpg(locale, 'rpg.contracts.enemyPowerLabel')}**: ${target.enemyPower} • ⚡ **${tRpg(locale, 'rpg.contracts.costLabel')}**: ${target.energyCost} (${state.energy} ${tRpg(locale, 'rpg.contracts.available')})`,
+    `${getPowerEmojiString()} **${tRpg(locale, 'rpg.contracts.enemyPowerLabel')}**: ${target.enemyPower} • ⚡ **${tRpg(locale, 'rpg.contracts.costLabel')}**: ${target.energyCost} (${state.energy} ${tRpg(locale, 'rpg.contracts.available')})`,
     `📌 **${tRpg(locale, 'rpg.contracts.traitLabel')}**: ${getTraitDesc(locale, target.traitKey)}${modLine}`,
     `🎁 **${tRpg(locale, 'rpg.contracts.rewardLabel')}**: ${target.rewardCoins} ${emoji} • ${target.xpReward} XP • ${target.repeatTokens} 🎖️`,
     '',
@@ -336,7 +337,7 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
       a.won
         ? tRpg(locale, 'rpg.contracts.victory', { target: getTargetName(locale, a.targetId) })
         : tRpg(locale, 'rpg.contracts.defeat', { target: getTargetName(locale, a.targetId) }),
-      `⚔️ **${a.playerPower}** vs **${a.enemyPower}** (${a.winChancePct}%) • -${a.energySpent} ⚡`,
+      `${getPowerEmojiString()} **${a.playerPower}** vs **${a.enemyPower}** (${a.winChancePct}%) • -${a.energySpent} ⚡`,
     ];
     if (a.won) {
       lines.push(`+${a.coinsEarned} ${emoji} • +${a.xpEarned} XP • +${a.tokensEarned} 🎖️`);

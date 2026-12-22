@@ -34,7 +34,7 @@ export const RPG_MOUNTS: Record<RpgMountKey, RpgMountDef> = {
     get label() { return buildLocaleRecord('rpg.mount.warhorse.label'); },
     get desc() { return buildLocaleRecord('rpg.mount.warhorse.desc'); },
     huntCdPctPerLevel: MOUNT_COOLDOWN_REDUCTION_PER_LEVEL,
-    huntCoinsPctPerLevel: 2,
+    huntCoinsPctPerLevel: 1,
     xpBonusPctPerLevel: 0,
     critBonusPctPerLevel: 0,
     lootBonusPctPerLevel: 0,
@@ -46,7 +46,7 @@ export const RPG_MOUNTS: Record<RpgMountKey, RpgMountDef> = {
     get desc() { return buildLocaleRecord('rpg.mount.griffin.desc'); },
     huntCdPctPerLevel: MOUNT_COOLDOWN_REDUCTION_PER_LEVEL,
     huntCoinsPctPerLevel: 0,
-    xpBonusPctPerLevel: 2,
+    xpBonusPctPerLevel: 1,
     critBonusPctPerLevel: 0,
     lootBonusPctPerLevel: 0,
   },
@@ -70,7 +70,7 @@ export const RPG_MOUNTS: Record<RpgMountKey, RpgMountDef> = {
     huntCoinsPctPerLevel: 0,
     xpBonusPctPerLevel: 0,
     critBonusPctPerLevel: 0,
-    lootBonusPctPerLevel: 2,
+    lootBonusPctPerLevel: 1,
   },
 };
 

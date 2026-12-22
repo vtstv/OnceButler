@@ -21,12 +21,12 @@ import {
 } from '../../database/repositories/inventoryRepo.js';
 import { getMemberStats } from '../../database/repositories/memberStatsRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from '../../rpg/rpgAchievements.js';
+import { RPG_ACHIEVEMENTS, getAchievementDef, getAchievementProgressMap, getUnlockedAchievements } from '../../rpg/rpgAchievements.js';
 import { expireDueBosses, getActiveBoss, getBossLeaderboard, getPlayerBossDamage, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { getClanMembers, getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/rpgClansRepo.js';
 import { getBankStatus } from '../../rpg/rpgBankService.js';
 import { RPG_CLASSES, RPG_PETS, getActiveModifiers, getUserPetCollection } from '../../rpg/rpgClassesPets.js';
-import { RPG_MOUNTS, getMountUnlockCost, getUserMountCollection } from '../../rpg/rpgMounts.js';
+import { RPG_MOUNTS, getMountCooldownReductionPctFromState, getMountUnlockCost, getUserMountCollection, isValidMountKey } from '../../rpg/rpgMounts.js';
 import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
 import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
 import { getPlayerDuels } from '../../rpg/rpgDuelService.js';
@@ -203,6 +203,7 @@ export function registerGuildRpgGameRoutes(
       : [];
 
     const unlockedAch = new Set(getUnlockedAchievements(guildId, userId));
+    const achProgress = getAchievementProgressMap(guildId, userId);
     const achievements = RPG_ACHIEVEMENTS.map((a) => ({
       id: a.id,
       emoji: a.emoji,
@@ -212,6 +213,7 @@ export function registerGuildRpgGameRoutes(
       title: a.title,
       desc: a.desc,
       titleBonus: a.titleBonus,
+      progress: achProgress[a.id] ?? { current: unlockedAch.has(a.id) ? 1 : 0, target: 1 },
       unlocked: unlockedAch.has(a.id),
       active: wallet.activeTitle === a.id && unlockedAch.has(a.id),
     }));
@@ -557,7 +559,28 @@ export function registerGuildRpgGameRoutes(
         petLevel: w.petLevel,
         mountKey: w.mountKey,
         mountLevel: w.mountLevel,
+        mountInfo: isValidMountKey(w.mountKey)
+          ? {
+              key: w.mountKey,
+              emoji: RPG_MOUNTS[w.mountKey].emoji,
+              label: RPG_MOUNTS[w.mountKey].label,
+              level: w.mountLevel,
+              cdReductionPct: getMountCooldownReductionPctFromState(w.mountKey, w.mountLevel),
+            }
+          : null,
         activeTitle: w.activeTitle,
+        activeTitleInfo: (() => {
+          if (!w.activeTitle || !unlockedAch.includes(w.activeTitle)) return null;
+          const def = getAchievementDef(w.activeTitle);
+          if (!def) return null;
+          return {
+            id: def.id,
+            emoji: def.emoji,
+            tier: def.tier,
+            title: def.title,
+            titleBonus: def.titleBonus,
+          };
+        })(),
         pveWins: w.pveWins,
         pveLosses: w.pveLosses,
         duelWins: w.duelWins,

@@ -25,7 +25,7 @@ import { getMemberStats } from '../database/repositories/memberStatsRepo.js';
 import { getGuildSettings, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI, getStatPreview } from '../bot/commands/inventory/types.js';
 import { getCurrencyEmoji, getCurrencyName, localizeRpgItemName, parseEmbedColor, resolveEconomyLocale, resolveRpgAvatarUrl, tRpg } from './rpgFormat.js';
-import { getRpgItemEmojiString, getRpgItemSelectEmoji, stripLeadingEmoji } from './rpgItemEmojis.js';
+import { getPowerEmojiString, getRpgItemEmojiString, getRpgItemSelectEmoji, RPG_POWER_EMOJI, stripLeadingEmoji } from './rpgItemEmojis.js';
 import { HUNT_TIERS } from './rpgCombat.js';
 import { getTopPower } from './rpgPowerService.js';
 
@@ -534,7 +534,7 @@ function buildLeaderboardToggleRow(mode: LeaderboardMode, locale: ReturnType<typ
     new ButtonBuilder()
       .setCustomId('rpg_hub:leaderboard:power')
       .setLabel(tRpg(locale, 'rpg.top.modePower'))
-      .setEmoji('⚡')
+      .setEmoji({ id: RPG_POWER_EMOJI.id, name: RPG_POWER_EMOJI.name })
       .setStyle(mode === 'power' ? ButtonStyle.Primary : ButtonStyle.Secondary)
       .setDisabled(mode === 'power'),
     new ButtonBuilder()
@@ -610,7 +610,7 @@ export async function buildLeaderboardView(
       const member = guild.members.cache.get(entry.userId)
         ?? (await guild.members.fetch(entry.userId).catch(() => null));
       const label = member?.displayName ?? `<@${entry.userId}>`;
-      return `${medal} ${label} — ⚡ **${entry.power.toLocaleString()}** • Lv.${entry.rpgLevel}`;
+      return `${medal} ${label} — ${getPowerEmojiString()} **${entry.power.toLocaleString()}** • Lv.${entry.rpgLevel}`;
     })
   );
 

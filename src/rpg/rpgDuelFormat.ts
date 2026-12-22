@@ -5,7 +5,7 @@
 import type { InventoryItem, ItemDefinition } from '../database/repositories/inventoryRepo.js';
 import type { Locale } from '../utils/i18n.js';
 import { localizeRpgItemName, tRpg } from './rpgFormat.js';
-import { stripLeadingEmoji } from './rpgItemEmojis.js';
+import { getPowerEmojiString, stripLeadingEmoji } from './rpgItemEmojis.js';
 
 export type DuelEquippedItem = InventoryItem & { definition: ItemDefinition };
 
@@ -76,7 +76,7 @@ export function formatDuelFighterField(params: {
     ? `${energyDeltaText} ⚡ • ${coinDeltaText}`
     : `${energyDeltaText} ⚡`;
 
-  const powerLine = `${tRpg(locale, 'rpg.duel.powerLabel')}: **${Math.round(power).toLocaleString()}**`;
+  const powerLine = `${getPowerEmojiString()} ${tRpg(locale, 'rpg.duel.powerLabel')}: **${Math.round(power).toLocaleString()}**`;
   const statLine = `\`ATK +${combat.attackBonus} • DEF +${combat.defenseBonus} • HP +${combat.healthBonus} • CRIT +${combat.critChanceBonus}%\``;
 
   const lines: string[] = [rewardLine, powerLine, statLine, ''];

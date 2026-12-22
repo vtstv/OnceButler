@@ -116,6 +116,71 @@ export function getUnlockedAchievements(guildId: string, userId: string): string
   return rows.map(r => r.achievement_id);
 }
 
+export interface AchievementProgress {
+  current: number;
+  target: number;
+}
+
+/**
+ * Returns factual progress toward each achievement based on current persisted DB state.
+ */
+export function getAchievementProgressMap(
+  guildId: string,
+  userId: string
+): Record<string, AchievementProgress> {
+  const db = getDb();
+  const w = getWallet(guildId, userId);
+
+  const maxUpgradeRow = db
+    .prepare(`SELECT COALESCE(MAX(upgrade_level), 0) AS m FROM user_inventory WHERE guild_id = ? AND user_id = ?`)
+    .get(guildId, userId) as { m: number } | undefined;
+  const maxUpgrade = Math.max(0, maxUpgradeRow?.m ?? 0);
+
+  const bossRow = db
+    .prepare(
+      `SELECT COUNT(*) AS c
+       FROM rpg_raid_damage d
+       JOIN rpg_raid_bosses b ON b.id = d.boss_id
+       WHERE b.guild_id = ? AND d.user_id = ? AND b.status = 'defeated'`
+    )
+    .get(guildId, userId) as { c: number } | undefined;
+
+  const clanRow = db
+    .prepare(`SELECT COUNT(*) AS c FROM rpg_clans WHERE guild_id = ? AND owner_id = ?`)
+    .get(guildId, userId) as { c: number } | undefined;
+
+  const marketRow = db
+    .prepare(
+      `SELECT COUNT(*) AS c
+       FROM rpg_market_listings
+       WHERE guild_id = ? AND status = 'sold' AND (buyer_id = ? OR seller_id = ?)`
+    )
+    .get(guildId, userId, userId) as { c: number } | undefined;
+
+  const challengeRow = db
+    .prepare(
+      `SELECT challenge_cleared_at FROM rpg_contract_progress WHERE guild_id = ? AND user_id = ?`
+    )
+    .get(guildId, userId) as { challenge_cleared_at: number | null } | undefined;
+
+  const wealth = Math.max(0, w.balance + w.bank);
+
+  return {
+    first_hunt: { current: Math.min(1, w.pveWins), target: 1 },
+    hunter_10: { current: Math.min(10, w.pveWins), target: 10 },
+    streak_7: { current: Math.min(7, w.dailyStreak), target: 7 },
+    streak_30: { current: Math.min(30, w.dailyStreak), target: 30 },
+    rich_10k: { current: Math.min(10_000, wealth), target: 10_000 },
+    first_upgrade: { current: Math.min(1, maxUpgrade), target: 1 },
+    max_upgrade: { current: Math.min(5, maxUpgrade), target: 5 },
+    boss_slayer: { current: Math.min(1, bossRow?.c ?? 0), target: 1 },
+    clan_founder: { current: Math.min(1, clanRow?.c ?? 0), target: 1 },
+    market_trader: { current: Math.min(1, marketRow?.c ?? 0), target: 1 },
+    robber_lucky: { current: Math.min(1, w.robWins), target: 1 },
+    contract_champion: { current: challengeRow?.challenge_cleared_at ? 1 : 0, target: 1 },
+  };
+}
+
 export function unlockAchievement(
   guildId: string,
   userId: string,

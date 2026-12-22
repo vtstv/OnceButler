@@ -15,7 +15,7 @@ import { getWallet } from '../database/repositories/economyRepo.js';
 import { getInventory, getItemDefinition, scaleCritStat, scaleItemStat } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { RARITY_EMOJI, TYPE_EMOJI } from '../bot/commands/inventory/types.js';
-import { RPG_ACHIEVEMENTS, getUnlockedAchievements } from './rpgAchievements.js';
+import { RPG_ACHIEVEMENTS, getAchievementProgressMap, getUnlockedAchievements, type TitleBonus } from './rpgAchievements.js';
 import { getGuildClans, getUserClan } from './rpgClansRepo.js';
 import { RPG_CLASSES, RPG_PETS, getPetUpgradeCost, getUserPetCollection } from './rpgClassesPets.js';
 import { getCurrencyEmoji, getPlainCurrencyLabel, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
@@ -345,9 +345,31 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
     }
   }
 
-  const achList = RPG_ACHIEVEMENTS.filter(a => unlocked.includes(a.id))
-    .map(a => `${a.emoji} ${a.title[locale]}`)
-    .join(', ');
+  const formatShortTitleBonus = (b: TitleBonus): string => {
+    const parts: string[] = [];
+    if (b.atkFlat) parts.push(`ATK+${b.atkFlat}`);
+    if (b.defFlat) parts.push(`DEF+${b.defFlat}`);
+    if (b.hpFlat) parts.push(`HP+${b.hpFlat}`);
+    if (b.critFlat) parts.push(`CRIT+${b.critFlat}%`);
+    if (b.lootBonusPct) parts.push(`Loot+${b.lootBonusPct}%`);
+    if (b.xpPct) parts.push(`XP+${b.xpPct}%`);
+    if (b.huntCoinsPct) parts.push(`Coins+${b.huntCoinsPct}%`);
+    if (b.workPct) parts.push(`Work+${b.workPct}%`);
+    if (b.bossDmgPct) parts.push(`Boss+${b.bossDmgPct}%`);
+    return parts.join(' ');
+  };
+  const progMap = getAchievementProgressMap(guild.id, userId);
+  const achLines = RPG_ACHIEVEMENTS.map((a) => {
+    const done = unlocked.includes(a.id);
+    const prog = progMap[a.id];
+    const bonusStr = formatShortTitleBonus(a.titleBonus);
+    if (done) {
+      const activeMark = w.activeTitle === a.id ? ' ⭐' : '';
+      return `✅ ${a.emoji} **${a.title[locale]}**${activeMark}${bonusStr ? ` — \`${bonusStr}\`` : ''}`;
+    }
+    const progStr = prog && prog.target > 1 ? ` (${prog.current}/${prog.target})` : '';
+    return `🔒 ${a.emoji} **${a.title[locale]}**${progStr} — ${a.desc[locale]}${bonusStr ? ` → \`${bonusStr}\`` : ''}`;
+  }).join('\n');
 
   const embed = new EmbedBuilder()
     .setColor(0xEC4899)
@@ -357,7 +379,7 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
       { name: tRpg(locale, 'rpg.panel.petField'), value: petLine, inline: false },
       {
         name: `${tRpg(locale, 'rpg.panel.achField')} (${unlocked.length}/${RPG_ACHIEVEMENTS.length})`,
-        value: achList || '—',
+        value: achLines.slice(0, 1020) || '—',
         inline: false,
       }
     )

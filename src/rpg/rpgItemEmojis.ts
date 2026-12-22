@@ -83,6 +83,15 @@ export function getRpgItemEmojiString(rawName: string, fallback: string = '📦'
   return e ? `<:${e.name}:${e.id}>` : fallback;
 }
 
+export const RPG_POWER_EMOJI: RpgCustomEmoji = {
+  id: '1584920797875671137',
+  name: 'ob_power',
+};
+
+export function getPowerEmojiString(): string {
+  return `<:${RPG_POWER_EMOJI.name}:${RPG_POWER_EMOJI.id}>`;
+}
+
 export function getRpgItemSelectEmoji(rawName: string, fallback: string = '📦'): RpgCustomEmoji | string {
   return getRpgItemEmoji(rawName) ?? fallback;
 }
