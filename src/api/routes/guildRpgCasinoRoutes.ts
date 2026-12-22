@@ -96,7 +96,7 @@ export function registerWebRpgCasinoRoutes(
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid roulette bet');
     const { bet, choice } = parsed.data;
     if (!removeBalance(guildId, userId, bet)) {
-      return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Not enough coins');
+      return sendError(reply, 409, 'INSUFFICIENT_CASH', 'Not enough cash coins (casino uses wallet cash only)');
     }
 
     const number = randomInt(0, 36);
@@ -149,7 +149,7 @@ export function registerWebRpgCasinoRoutes(
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid dice bet');
     const { bet, target } = parsed.data;
     if (!removeBalance(guildId, userId, bet)) {
-      return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Not enough coins');
+      return sendError(reply, 409, 'INSUFFICIENT_CASH', 'Not enough cash coins (casino uses wallet cash only)');
     }
 
     const die1 = randomInt(1, 6);
@@ -183,7 +183,7 @@ export function registerWebRpgCasinoRoutes(
       return sendError(reply, 409, 'GAME_IN_PROGRESS', 'Finish current blackjack hand first');
     }
     if (!removeBalance(guildId, userId, bet)) {
-      return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Not enough coins');
+      return sendError(reply, 409, 'INSUFFICIENT_CASH', 'Not enough cash coins (casino uses wallet cash only)');
     }
 
     const playerCards = [drawCard(), drawCard()];

@@ -8,11 +8,11 @@ import { addBalance, logTransaction, removeBalancePreferCashThenBank } from '../
 import {
   addToInventory,
   getInventoryItem,
+  getInventoryItemById,
   getItemDefinition,
   removeFromInventory,
   scaleCritStat,
   scaleItemStat,
-  setInventoryUpgradeLevel,
 } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { unlockAchievement } from './rpgAchievements.js';
@@ -107,7 +107,8 @@ export function createMarketListing(
   sellerId: string,
   itemId: number,
   price: number,
-  settings: GuildSettings
+  settings: GuildSettings,
+  inventoryId?: number
 ): { ok: boolean; error?: string; listingId?: number } {
   if (!settings.enableEconomy || !settings.economyEnableMarket) {
     return { ok: false, error: 'Market is disabled on this server.' };
@@ -126,15 +127,16 @@ export function createMarketListing(
       return { ok: false as const, error: `Maximum ${maxListings} active listings reached.` };
     }
 
-    const inv = getInventoryItem(guildId, sellerId, itemId);
-    if (!inv || inv.quantity <= 0) return { ok: false as const, error: 'Item not in inventory.' };
+    const inv =
+      inventoryId !== undefined
+        ? getInventoryItemById(guildId, sellerId, inventoryId)
+        : getInventoryItem(guildId, sellerId, itemId);
+    if (!inv || inv.itemId !== itemId || inv.quantity <= 0) return { ok: false as const, error: 'Item not in inventory.' };
     if (inv.equipped && inv.quantity <= 1) return { ok: false as const, error: 'Unequip the item first.' };
 
-    const upgradeLevel = inv.quantity === 1 ? (inv.upgradeLevel ?? 0) : 0;
-    removeFromInventory(guildId, sellerId, itemId, 1);
-    if (inv.quantity === 1 && upgradeLevel > 0) {
-      // already deleted row by removeFromInventory
-    }
+    const def = getItemDefinition(itemId);
+    const upgradeLevel = def?.type === 'potion' ? 0 : (inv.upgradeLevel ?? 0);
+    removeFromInventory(guildId, sellerId, itemId, 1, inv.id);
 
     const now = Date.now();
     const ttlMs = Math.max(1, settings.economyMarketTtlHours ?? 72) * 60 * 60 * 1000;
@@ -176,13 +178,7 @@ export function buyMarketListing(
     const sellerGain = Math.max(0, row.price - fee);
 
     addBalance(guildId, row.seller_id, sellerGain);
-    addToInventory(guildId, buyerId, row.item_id, 1);
-    if ((row.upgrade_level ?? 0) > 0) {
-      const buyerInv = getInventoryItem(guildId, buyerId, row.item_id);
-      if (buyerInv && row.upgrade_level > (buyerInv.upgradeLevel ?? 0)) {
-        setInventoryUpgradeLevel(guildId, buyerId, row.item_id, row.upgrade_level);
-      }
-    }
+    addToInventory(guildId, buyerId, row.item_id, 1, row.upgrade_level ?? 0);
 
     db.prepare(`UPDATE rpg_market_listings SET status = 'sold', buyer_id = ? WHERE id = ?`).run(buyerId, listingId);
 
@@ -215,13 +211,7 @@ export function cancelMarketListing(
     if (!isModerator && row.seller_id !== actorId) return { ok: false as const, error: 'Not your listing.' };
 
     db.prepare(`UPDATE rpg_market_listings SET status = 'cancelled' WHERE id = ?`).run(listingId);
-    addToInventory(guildId, row.seller_id, row.item_id, 1);
-    if ((row.upgrade_level ?? 0) > 0) {
-      const sellerInv = getInventoryItem(guildId, row.seller_id, row.item_id);
-      if (sellerInv && row.upgrade_level > (sellerInv.upgradeLevel ?? 0)) {
-        setInventoryUpgradeLevel(guildId, row.seller_id, row.item_id, row.upgrade_level);
-      }
-    }
+    addToInventory(guildId, row.seller_id, row.item_id, 1, row.upgrade_level ?? 0);
     return { ok: true as const };
   });
   return tx();

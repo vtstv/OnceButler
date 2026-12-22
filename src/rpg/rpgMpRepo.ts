@@ -283,7 +283,7 @@ export function createMpChallenge(
       return { ok: false as const, code: 'TOO_MANY_GAMES', error: 'Finish active games first (max 5)' };
     }
     if (safeBet > 0 && !removeBalance(guildId, challengerId, safeBet)) {
-      return { ok: false as const, code: 'INSUFFICIENT_FUNDS', error: 'Insufficient balance for wager' };
+      return { ok: false as const, code: 'INSUFFICIENT_CASH', error: 'Insufficient cash balance for wager' };
     }
 
     const res = db.prepare(`
@@ -325,7 +325,7 @@ export function acceptMpChallenge(
     if (g.betCoins > 0) {
       const oppWallet = getWallet(guildId, userId);
       if (oppWallet.balance < g.betCoins || !removeBalance(guildId, userId, g.betCoins)) {
-        return { ok: false, code: 'INSUFFICIENT_FUNDS', error: 'Insufficient balance to match wager' };
+        return { ok: false, code: 'INSUFFICIENT_CASH', error: 'Insufficient cash balance to match wager' };
       }
     }
 

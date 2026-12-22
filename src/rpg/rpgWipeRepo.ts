@@ -354,6 +354,7 @@ export async function wipeGuildRpgServer(
     db.prepare(`DELETE FROM rpg_contract_attempts WHERE guild_id = ?`).run(guildId);
     db.prepare(`DELETE FROM rpg_contract_targets WHERE guild_id = ?`).run(guildId);
     db.prepare(`DELETE FROM rpg_contract_progress WHERE guild_id = ?`).run(guildId);
+    db.prepare(`DELETE FROM rpg_user_mounts WHERE guild_id = ?`).run(guildId);
     db.prepare(`DELETE FROM rpg_user_pets WHERE guild_id = ?`).run(guildId);
     db.prepare(`DELETE FROM rpg_user_achievements WHERE guild_id = ?`).run(guildId);
     db.prepare(`DELETE FROM rpg_daily_quests WHERE guild_id = ?`).run(guildId);

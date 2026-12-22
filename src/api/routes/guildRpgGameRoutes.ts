@@ -26,6 +26,7 @@ import { expireDueBosses, getActiveBoss, getBossLeaderboard, getPlayerBossDamage
 import { getClanMembers, getGuildClans, getUserClan, getUserClanHuntBonusPct } from '../../rpg/rpgClansRepo.js';
 import { getBankStatus } from '../../rpg/rpgBankService.js';
 import { RPG_CLASSES, RPG_PETS, getActiveModifiers, getUserPetCollection } from '../../rpg/rpgClassesPets.js';
+import { RPG_MOUNTS, getMountUnlockCost, getUserMountCollection } from '../../rpg/rpgMounts.js';
 import { HUNT_TIERS, getHuntCooldownMs } from '../../rpg/rpgCombat.js';
 import { getActiveUnclaimedDrops } from '../../rpg/rpgDropsRepo.js';
 import { getPlayerDuels } from '../../rpg/rpgDuelService.js';
@@ -104,6 +105,7 @@ export function registerGuildRpgGameRoutes(
         const def = getItemDefinition(row.itemId);
         if (!def) return null;
         return {
+          id: row.id,
           itemId: row.itemId,
           quantity: row.quantity,
           equipped: row.equipped,
@@ -204,11 +206,14 @@ export function registerGuildRpgGameRoutes(
     const achievements = RPG_ACHIEVEMENTS.map((a) => ({
       id: a.id,
       emoji: a.emoji,
+      tier: a.tier,
       rewardCoins: a.rewardCoins,
       rewardXp: a.rewardXp,
       title: a.title,
       desc: a.desc,
+      titleBonus: a.titleBonus,
       unlocked: unlockedAch.has(a.id),
+      active: wallet.activeTitle === a.id && unlockedAch.has(a.id),
     }));
 
     const drops = getActiveUnclaimedDrops(guildId, 10).map((d) => {
@@ -295,7 +300,7 @@ export function registerGuildRpgGameRoutes(
     const lastWorkMs = wallet.lastWork ? new Date(wallet.lastWork).getTime() : 0;
     const workCdMs = Math.max(globalCfg.minWorkCooldownMinutes, settings.economyWorkCooldown ?? 30) * 60 * 1000;
     const lastHuntMs = wallet.lastHunt ? new Date(wallet.lastHunt).getTime() : 0;
-    const huntCdMs = getHuntCooldownMs(settings);
+    const huntCdMs = getHuntCooldownMs(settings, modifiers.huntCdReductionPct);
     const lastDailyMs = wallet.lastDaily ? new Date(wallet.lastDaily).getTime() : 0;
     const lastRobMs = wallet.lastRob;
     const bankStatus = getBankStatus(wallet, settings);
@@ -360,6 +365,7 @@ export function registerGuildRpgGameRoutes(
         classSwitchCost: settings.economyClassSwitchCost,
         enablePets: settings.economyEnablePets,
         petUnlockCost: settings.economyPetUnlockCost,
+        mountUnlockCost: getMountUnlockCost(settings),
         enableRob: settings.economyEnableRob,
         robSuccessChance: settings.economyRobSuccessChance,
         robMaxStealPct: settings.economyRobMaxStealPct,
@@ -412,6 +418,7 @@ export function registerGuildRpgGameRoutes(
       inventory,
       shop: { roles: roleShop, gear: gearShop, purchases: getRolePurchasesForUser(guildId, userId, 20) },
       ownedPets: getUserPetCollection(guildId, userId),
+      ownedMounts: getUserMountCollection(guildId, userId),
       quests,
       activeBoss,
       userClan,
@@ -439,6 +446,7 @@ export function registerGuildRpgGameRoutes(
         })),
         classes: Object.values(RPG_CLASSES),
         pets: Object.values(RPG_PETS),
+        mounts: Object.values(RPG_MOUNTS),
       },
     });
   });
@@ -516,6 +524,7 @@ export function registerGuildRpgGameRoutes(
         const def = getItemDefinition(row.itemId);
         if (!def) return null;
         return {
+          id: row.id,
           itemId: row.itemId,
           equipSlot: row.equipSlot ?? null,
           upgradeLevel: row.upgradeLevel ?? 0,
@@ -546,6 +555,9 @@ export function registerGuildRpgGameRoutes(
         rpgAvatarMode: w.rpgAvatarMode,
         petKey: w.petKey,
         petLevel: w.petLevel,
+        mountKey: w.mountKey,
+        mountLevel: w.mountLevel,
+        activeTitle: w.activeTitle,
         pveWins: w.pveWins,
         pveLosses: w.pveLosses,
         duelWins: w.duelWins,

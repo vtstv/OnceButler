@@ -7,7 +7,7 @@ import type { Client } from 'discord.js';
 import { env } from '../config/env.js';
 import { getDb } from '../database/db.js';
 import { getTopPower } from './rpgPowerService.js';
-import { addToInventory, getInventoryItem, setInventoryUpgradeLevel } from '../database/repositories/inventoryRepo.js';
+import { addToInventory } from '../database/repositories/inventoryRepo.js';
 import { getGuildSettings, invalidateGuildSettingsCache } from '../database/repositories/settingsRepo.js';
 import { syncBossDiscordMessage } from './rpgBossService.js';
 
@@ -659,13 +659,7 @@ export async function startNewSeason(
       for (const l of listings) {
         db.prepare(`UPDATE rpg_market_listings SET status = 'cancelled' WHERE id = ? AND status = 'active'`).run(l.id);
         if (options.keepItems) {
-          addToInventory(guildId, l.seller_id, l.item_id, 1);
-          if ((l.upgrade_level ?? 0) > 0) {
-            const sellerInv = getInventoryItem(guildId, l.seller_id, l.item_id);
-            if (sellerInv && l.upgrade_level > (sellerInv.upgradeLevel ?? 0)) {
-              setInventoryUpgradeLevel(guildId, l.seller_id, l.item_id, l.upgrade_level);
-            }
-          }
+          addToInventory(guildId, l.seller_id, l.item_id, 1, l.upgrade_level ?? 0);
         }
       }
     }

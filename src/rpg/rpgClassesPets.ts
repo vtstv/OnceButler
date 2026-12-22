@@ -7,6 +7,8 @@ import { getWallet, logTransaction, removeBalancePreferCashThenBank, removeShard
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import type { Locale } from '../utils/i18n.js';
 import { buildLocaleRecord } from './rpgFormat.js';
+import { getActiveTitleBonus } from './rpgAchievements.js';
+import { getMountBonusModifiers } from './rpgMounts.js';
 
 export type RpgClassKey = 'warrior' | 'rogue' | 'mage' | 'guardian';
 export type RpgPetKey = 'fox' | 'wolf' | 'owl' | 'cat';
@@ -95,21 +97,33 @@ export function getActiveModifiers(guildId: string, userId: string): {
   xpMult: number;
   workMult: number;
   bossDmgMult: number;
+  huntCoinsPct: number;
+  huntCdReductionPct: number;
+  titleAtkFlat: number;
+  titleDefFlat: number;
+  titleHpFlat: number;
 } {
   const w = getWallet(guildId, userId);
   const cls = w.rpgClass !== 'none' ? RPG_CLASSES[w.rpgClass] : null;
   const pet = w.petKey ? RPG_PETS[w.petKey] : null;
   const petLv = Math.max(1, w.petLevel || 1);
+  const mount = getMountBonusModifiers(w.mountKey, w.mountLevel);
+  const title = getActiveTitleBonus(guildId, userId);
 
   return {
     atkMult: (cls?.atkMult ?? 1) + (pet ? (pet.huntAtkPct * petLv) / 100 : 0),
     defMult: cls?.defMult ?? 1,
     hpMult: cls?.hpMult ?? 1,
-    critBonus: cls?.critBonus ?? 0,
-    lootBonus: (cls?.lootBonus ?? 0) + (pet ? pet.lootBonusPct * petLv : 0),
-    xpMult: (cls?.xpMult ?? 1) + (pet ? (pet.xpBonusPct * petLv) / 100 : 0),
-    workMult: 1 + (pet ? (pet.workBonusPct * petLv) / 100 : 0),
-    bossDmgMult: cls?.bossDmgMult ?? 1,
+    critBonus: (cls?.critBonus ?? 0) + mount.critBonus + (title.critFlat ?? 0),
+    lootBonus: (cls?.lootBonus ?? 0) + (pet ? pet.lootBonusPct * petLv : 0) + mount.lootBonus + (title.lootBonusPct ?? 0),
+    xpMult: (cls?.xpMult ?? 1) + (pet ? (pet.xpBonusPct * petLv) / 100 : 0) + mount.xpBonusPct / 100 + (title.xpPct ?? 0) / 100,
+    workMult: 1 + (pet ? (pet.workBonusPct * petLv) / 100 : 0) + (title.workPct ?? 0) / 100,
+    bossDmgMult: (cls?.bossDmgMult ?? 1) + (title.bossDmgPct ?? 0) / 100,
+    huntCoinsPct: mount.huntCoinsPct + (title.huntCoinsPct ?? 0),
+    huntCdReductionPct: mount.huntCdReductionPct,
+    titleAtkFlat: title.atkFlat ?? 0,
+    titleDefFlat: title.defFlat ?? 0,
+    titleHpFlat: title.hpFlat ?? 0,
   };
 }
 

@@ -7,28 +7,49 @@ import { addBalance, addRpgXp, getWallet, logTransaction } from '../database/rep
 import type { Locale } from '../utils/i18n.js';
 import { buildLocaleRecord } from './rpgFormat.js';
 
+export interface TitleBonus {
+  atkFlat?: number;
+  defFlat?: number;
+  hpFlat?: number;
+  critFlat?: number;
+  lootBonusPct?: number;
+  xpPct?: number;
+  huntCoinsPct?: number;
+  workPct?: number;
+  bossDmgPct?: number;
+}
+
 export interface RpgAchievementDef {
   id: string;
   emoji: string;
+  tier: 'common' | 'rare' | 'hard';
   title: Record<Locale, string>;
   desc: Record<Locale, string>;
   rewardCoins: number;
   rewardXp: number;
+  titleBonus: TitleBonus;
 }
 
-const ACHIEVEMENT_SPECS: Array<{ id: string; emoji: string; rewardCoins: number; rewardXp: number }> = [
-  { id: 'first_hunt', emoji: '⚔️', rewardCoins: 50, rewardXp: 30 },
-  { id: 'hunter_10', emoji: '🏹', rewardCoins: 250, rewardXp: 100 },
-  { id: 'streak_7', emoji: '🔥', rewardCoins: 200, rewardXp: 80 },
-  { id: 'streak_30', emoji: '🌟', rewardCoins: 1000, rewardXp: 250 },
-  { id: 'rich_10k', emoji: '💎', rewardCoins: 500, rewardXp: 120 },
-  { id: 'first_upgrade', emoji: '⚒️', rewardCoins: 100, rewardXp: 50 },
-  { id: 'max_upgrade', emoji: '👑', rewardCoins: 600, rewardXp: 200 },
-  { id: 'boss_slayer', emoji: '🐉', rewardCoins: 300, rewardXp: 150 },
-  { id: 'clan_founder', emoji: '🏰', rewardCoins: 200, rewardXp: 80 },
-  { id: 'market_trader', emoji: '🛒', rewardCoins: 120, rewardXp: 60 },
-  { id: 'robber_lucky', emoji: '🦹', rewardCoins: 100, rewardXp: 50 },
-  { id: 'contract_champion', emoji: '📜', rewardCoins: 0, rewardXp: 0 },
+const ACHIEVEMENT_SPECS: Array<{
+  id: string;
+  emoji: string;
+  tier: 'common' | 'rare' | 'hard';
+  rewardCoins: number;
+  rewardXp: number;
+  titleBonus: TitleBonus;
+}> = [
+  { id: 'first_hunt', emoji: '⚔️', tier: 'common', rewardCoins: 50, rewardXp: 30, titleBonus: { atkFlat: 1 } },
+  { id: 'first_upgrade', emoji: '⚒️', tier: 'common', rewardCoins: 100, rewardXp: 50, titleBonus: { defFlat: 1 } },
+  { id: 'market_trader', emoji: '🛒', tier: 'common', rewardCoins: 120, rewardXp: 60, titleBonus: { lootBonusPct: 1 } },
+  { id: 'robber_lucky', emoji: '🦹', tier: 'common', rewardCoins: 100, rewardXp: 50, titleBonus: { critFlat: 1 } },
+  { id: 'clan_founder', emoji: '🏰', tier: 'common', rewardCoins: 200, rewardXp: 80, titleBonus: { huntCoinsPct: 2 } },
+  { id: 'hunter_10', emoji: '🏹', tier: 'rare', rewardCoins: 250, rewardXp: 100, titleBonus: { atkFlat: 2, hpFlat: 2 } },
+  { id: 'streak_7', emoji: '🔥', tier: 'rare', rewardCoins: 200, rewardXp: 80, titleBonus: { xpPct: 2 } },
+  { id: 'boss_slayer', emoji: '🐉', tier: 'rare', rewardCoins: 300, rewardXp: 150, titleBonus: { bossDmgPct: 3 } },
+  { id: 'rich_10k', emoji: '💎', tier: 'rare', rewardCoins: 500, rewardXp: 120, titleBonus: { workPct: 3 } },
+  { id: 'max_upgrade', emoji: '👑', tier: 'hard', rewardCoins: 600, rewardXp: 200, titleBonus: { atkFlat: 3, defFlat: 3, critFlat: 1 } },
+  { id: 'streak_30', emoji: '🌟', tier: 'hard', rewardCoins: 1000, rewardXp: 250, titleBonus: { xpPct: 4, huntCoinsPct: 3 } },
+  { id: 'contract_champion', emoji: '📜', tier: 'hard', rewardCoins: 0, rewardXp: 0, titleBonus: { atkFlat: 4, defFlat: 3, hpFlat: 5, critFlat: 2 } },
 ];
 
 export const RPG_ACHIEVEMENTS: RpgAchievementDef[] = ACHIEVEMENT_SPECS.map((s) => ({
@@ -40,6 +61,52 @@ export const RPG_ACHIEVEMENTS: RpgAchievementDef[] = ACHIEVEMENT_SPECS.map((s) =
     return buildLocaleRecord(`rpg.ach.${s.id}.desc`);
   },
 }));
+
+export function getAchievementDef(id: string | null | undefined): RpgAchievementDef | null {
+  if (!id) return null;
+  return RPG_ACHIEVEMENTS.find((a) => a.id === id) ?? null;
+}
+
+export function getTitleBonusById(titleId: string | null | undefined): TitleBonus {
+  return getAchievementDef(titleId)?.titleBonus ?? {};
+}
+
+export function getActiveTitleBonus(guildId: string, userId: string): TitleBonus {
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT active_title FROM economy_wallets WHERE guild_id = ? AND user_id = ?`)
+    .get(guildId, userId) as { active_title: string | null } | undefined;
+  if (!row?.active_title) return {};
+  const hasAch = db
+    .prepare(`SELECT 1 FROM rpg_user_achievements WHERE guild_id = ? AND user_id = ? AND achievement_id = ?`)
+    .get(guildId, userId, row.active_title);
+  if (!hasAch) return {};
+  return getTitleBonusById(row.active_title);
+}
+
+export function selectActiveTitle(
+  guildId: string,
+  userId: string,
+  titleId: string | null
+): { ok: boolean; error?: string; activeTitle?: string | null } {
+  const db = getDb();
+  if (titleId === null || titleId === '') {
+    db.prepare(`UPDATE economy_wallets SET active_title = NULL WHERE guild_id = ? AND user_id = ?`).run(guildId, userId);
+    return { ok: true, activeTitle: null };
+  }
+  const def = getAchievementDef(titleId);
+  if (!def) return { ok: false, error: 'Unknown title.' };
+  const unlocked = db
+    .prepare(`SELECT 1 FROM rpg_user_achievements WHERE guild_id = ? AND user_id = ? AND achievement_id = ?`)
+    .get(guildId, userId, titleId);
+  if (!unlocked) return { ok: false, error: 'Title is not unlocked yet.' };
+  db.prepare(
+    `INSERT INTO economy_wallets (guild_id, user_id, active_title)
+     VALUES (?, ?, ?)
+     ON CONFLICT(guild_id, user_id) DO UPDATE SET active_title = excluded.active_title`
+  ).run(guildId, userId, titleId);
+  return { ok: true, activeTitle: titleId };
+}
 
 export function getUnlockedAchievements(guildId: string, userId: string): string[] {
   const db = getDb();

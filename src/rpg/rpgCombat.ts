@@ -120,10 +120,11 @@ export interface HuntOutcome {
   battleLog?: BattleChoreography;
 }
 
-export function getHuntCooldownMs(settings: GuildSettings): number {
+export function getHuntCooldownMs(settings: GuildSettings, mountCooldownReductionPct: number = 0): number {
   const globalCfg = getGlobalEconomyRpgConfig();
   const mins = Math.max(globalCfg.minHuntCooldownMinutes, settings.economyHuntCooldownMinutes ?? 20);
-  return mins * 60 * 1000;
+  const clampedPct = Math.max(0, Math.min(15, mountCooldownReductionPct || 0));
+  return Math.max(1000, Math.round(mins * 60 * 1000 * (1 - clampedPct / 100)));
 }
 
 export function executeHunt(
@@ -140,7 +141,8 @@ export function executeHunt(
   }
 
   const wallet = getWallet(guildId, userId);
-  const cooldownMs = getHuntCooldownMs(settings);
+  const mods = getActiveModifiers(guildId, userId);
+  const cooldownMs = getHuntCooldownMs(settings, mods.huntCdReductionPct);
   if (wallet.lastHunt) {
     const lastMs = new Date(wallet.lastHunt).getTime();
     if (!Number.isNaN(lastMs) && Date.now() < lastMs + cooldownMs) {
@@ -159,12 +161,11 @@ export function executeHunt(
   }
 
   const combat = getCombatStats(guildId, userId);
-  const mods = getActiveModifiers(guildId, userId);
   const clanBonusPct = settings.economyEnableClans ? getUserClanHuntBonusPct(guildId, userId) : 0;
   const levelBonus = (wallet.rpgLevel - 1) * POWER_WEIGHTS.levelBonus;
-  const atk = combat.attackBonus * POWER_WEIGHTS.atkWeight * mods.atkMult;
-  const def = combat.defenseBonus * POWER_WEIGHTS.defWeight * mods.defMult;
-  const hp = combat.healthBonus * POWER_WEIGHTS.hpWeight * mods.hpMult;
+  const atk = (combat.attackBonus + mods.titleAtkFlat) * POWER_WEIGHTS.atkWeight * mods.atkMult;
+  const def = (combat.defenseBonus + mods.titleDefFlat) * POWER_WEIGHTS.defWeight * mods.defMult;
+  const hp = (combat.healthBonus + mods.titleHpFlat) * POWER_WEIGHTS.hpWeight * mods.hpMult;
   const basePower = POWER_WEIGHTS.baseHeroPower + levelBonus + atk + def + hp;
   const critBonus = (encounter === 'stealth' ? 15 : 0) + mods.critBonus;
   const crit = randomInt(1, 100) <= Math.min(POWER_WEIGHTS.maxCritPct, POWER_WEIGHTS.baseCritPct + combat.critChanceBonus + critBonus);
@@ -198,7 +199,9 @@ export function executeHunt(
     const maxReward = Math.max(minReward, settings.economyHuntRewardMax ?? 80);
     const baseReward = randomInt(minReward, maxReward);
     const modeRewardMult = encounter === 'stealth' ? 0.9 : encounter === 'scout' ? 0.8 : 1;
-    coinsEarned = Math.round(baseReward * tier.rewardMult * modeRewardMult * (1 + clanBonusPct / 100) * (crit ? 1.15 : 1));
+    coinsEarned = Math.round(
+      baseReward * tier.rewardMult * modeRewardMult * (1 + (clanBonusPct + mods.huntCoinsPct) / 100) * (crit ? 1.15 : 1)
+    );
     coinsEarned = Math.min(globalCfg.maxWorkReward * 4, Math.max(1, coinsEarned));
 
     addBalance(guildId, userId, coinsEarned);

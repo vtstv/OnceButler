@@ -4,7 +4,7 @@
 
 import { getDb } from '../database/db.js';
 import { addBalance, addShards, getWallet, logTransaction, removeBalancePreferCashThenBank, removeShards } from '../database/repositories/economyRepo.js';
-import { getInventoryItem, getItemDefinition, addToInventory, removeFromInventory, setInventoryUpgradeLevel, type ItemRarity } from '../database/repositories/inventoryRepo.js';
+import { getInventoryItem, getInventoryItemById, getItemDefinition, addToInventory, removeFromInventory, setInventoryUpgradeLevel, type ItemRarity } from '../database/repositories/inventoryRepo.js';
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { unlockAchievement } from './rpgAchievements.js';
@@ -22,15 +22,19 @@ export function salvageItem(
   guildId: string,
   userId: string,
   itemId: number,
-  settings: GuildSettings
+  settings: GuildSettings,
+  inventoryId?: number
 ): { ok: boolean; error?: string; coins?: number; shards?: number; itemName?: string } {
   if (!settings.economyEnableRpg || !settings.economyEnableCrafting) {
     return { ok: false, error: 'Crafting is disabled on this server.' };
   }
   const db = getDb();
   const tx = db.transaction(() => {
-    const inv = getInventoryItem(guildId, userId, itemId);
-    if (!inv || inv.quantity <= 0) return { ok: false, error: 'Item not found in inventory.' };
+    const inv =
+      inventoryId !== undefined
+        ? getInventoryItemById(guildId, userId, inventoryId)
+        : getInventoryItem(guildId, userId, itemId);
+    if (!inv || inv.itemId !== itemId || inv.quantity <= 0) return { ok: false, error: 'Item not found in inventory.' };
     if (inv.equipped && inv.quantity <= 1) return { ok: false, error: 'Unequip the item before salvaging.' };
     const def = getItemDefinition(itemId);
     if (!def) return { ok: false, error: 'Item definition missing.' };
@@ -39,7 +43,7 @@ export function salvageItem(
     const coins = Math.max(5, Math.floor(def.price * (pct / 100)));
     const shards = RARITY_SHARDS[def.rarity] ?? 1;
 
-    removeFromInventory(guildId, userId, itemId, 1);
+    removeFromInventory(guildId, userId, itemId, 1, inv.id);
     addBalance(guildId, userId, coins);
     addShards(guildId, userId, shards);
     logTransaction(guildId, userId, 'salvage', coins, `Salvaged ${def.name} (+${shards} shards)`);
@@ -62,11 +66,13 @@ export function salvageBulkItems(
   const db = getDb();
   const tx = db.transaction(() => {
     const rows = db.prepare(`
-      SELECT ui.item_id, ui.quantity, ui.equipped, ui.upgrade_level, id.name, id.type, id.rarity, id.price
+      SELECT ui.id, ui.item_id, ui.quantity, ui.equipped, ui.upgrade_level, id.name, id.type, id.rarity, id.price
       FROM user_inventory ui
       JOIN item_definitions id ON ui.item_id = id.id
       WHERE ui.guild_id = ? AND ui.user_id = ? AND id.type != 'potion' AND ui.quantity > 0
+      ORDER BY ui.equipped DESC, ui.upgrade_level DESC, ui.id ASC
     `).all(guildId, userId) as Array<{
+      id: number;
       item_id: number;
       quantity: number;
       equipped: number;
@@ -81,22 +87,22 @@ export function salvageBulkItems(
     let totalCount = 0;
     let totalCoins = 0;
     let totalShards = 0;
+    const seenByItemId = new Set<number>();
 
     for (const row of rows) {
-      // Never auto-salvage upgraded items (+1 or higher)
-      if ((row.upgrade_level ?? 0) > 0) continue;
+      const isFirstOfItem = !seenByItemId.has(row.item_id);
+      seenByItemId.add(row.item_id);
+
+      // Never auto-salvage equipped or upgraded items (+1 or higher)
+      if (row.equipped === 1 || (row.upgrade_level ?? 0) > 0) continue;
 
       let qtyToSalvage = 0;
       if (mode === 'duplicates') {
-        qtyToSalvage = Math.max(0, row.quantity - 1);
+        qtyToSalvage = isFirstOfItem ? Math.max(0, row.quantity - 1) : row.quantity;
       } else if (mode === 'common') {
-        if (row.rarity === 'common') {
-          qtyToSalvage = row.equipped === 1 ? Math.max(0, row.quantity - 1) : row.quantity;
-        }
+        if (row.rarity === 'common') qtyToSalvage = row.quantity;
       } else if (mode === 'common_uncommon') {
-        if (row.rarity === 'common' || row.rarity === 'uncommon') {
-          qtyToSalvage = row.equipped === 1 ? Math.max(0, row.quantity - 1) : row.quantity;
-        }
+        if (row.rarity === 'common' || row.rarity === 'uncommon') qtyToSalvage = row.quantity;
       }
 
       if (qtyToSalvage <= 0) continue;
@@ -104,7 +110,7 @@ export function salvageBulkItems(
       const unitCoins = Math.max(5, Math.floor(row.price * (pct / 100)));
       const unitShards = RARITY_SHARDS[row.rarity] ?? 1;
 
-      removeFromInventory(guildId, userId, row.item_id, qtyToSalvage);
+      removeFromInventory(guildId, userId, row.item_id, qtyToSalvage, row.id);
       totalCount += qtyToSalvage;
       totalCoins += unitCoins * qtyToSalvage;
       totalShards += unitShards * qtyToSalvage;
@@ -127,7 +133,8 @@ export function upgradeItem(
   userId: string,
   itemId: number,
   safeMode: boolean,
-  settings: GuildSettings
+  settings: GuildSettings,
+  inventoryId?: number
 ): {
   ok: boolean;
   error?: string;
@@ -142,13 +149,16 @@ export function upgradeItem(
     return { ok: false, error: 'Crafting is disabled on this server.' };
   }
   const maxLv = Math.min(10, Math.max(1, settings.economyUpgradeMaxLevel ?? 5));
-  const inv = getInventoryItem(guildId, userId, itemId);
-  if (!inv) return { ok: false, error: 'Item not in inventory.' };
+  const inv =
+    inventoryId !== undefined
+      ? getInventoryItemById(guildId, userId, inventoryId)
+      : getInventoryItem(guildId, userId, itemId);
+  if (!inv || inv.itemId !== itemId) return { ok: false, error: 'Item not in inventory.' };
   const def = getItemDefinition(itemId);
   if (!def) return { ok: false, error: 'Item not found.' };
   if (def.type === 'potion') return { ok: false, error: 'Potions cannot be upgraded.' };
 
-  const curLv = Math.max(0, (inv as any).upgradeLevel ?? 0);
+  const curLv = Math.max(0, inv.upgradeLevel ?? 0);
   if (curLv >= maxLv) return { ok: false, error: `Already at max level (+${maxLv}).` };
 
   const baseCost = Math.max(10, settings.economyUpgradeBaseCost ?? 75);
@@ -167,10 +177,10 @@ export function upgradeItem(
   let newLevel = curLv;
   if (succeeded) {
     newLevel = curLv + 1;
-    setInventoryUpgradeLevel(guildId, userId, itemId, newLevel);
+    setInventoryUpgradeLevel(guildId, userId, itemId, newLevel, inv.id);
   } else if (!safeMode && curLv > 0) {
     newLevel = curLv - 1;
-    setInventoryUpgradeLevel(guildId, userId, itemId, newLevel);
+    setInventoryUpgradeLevel(guildId, userId, itemId, newLevel, inv.id);
   }
 
   logTransaction(

@@ -22,12 +22,13 @@ import {
 } from '../../database/repositories/inventoryRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import { doEquip, doUnequip, doUse } from '../../bot/commands/inventory/actions.js';
-import { checkWalletAchievements } from '../../rpg/rpgAchievements.js';
+import { checkWalletAchievements, selectActiveTitle } from '../../rpg/rpgAchievements.js';
 import { executeDailyClaim, executePlayerTransfer, executeWorkClaim } from '../../rpg/rpgActions.js';
 import { executeBankDeposit, executeBankWithdraw } from '../../rpg/rpgBankService.js';
 import { executeBossHit, syncBossDiscordMessage } from '../../rpg/rpgBossService.js';
 import { createClan, donateToClan, joinClan, leaveClan, upgradeClan } from '../../rpg/rpgClansRepo.js';
 import { performPetAction, selectRpgClass } from '../../rpg/rpgClassesPets.js';
+import { MOUNT_KEYS, performMountAction } from '../../rpg/rpgMounts.js';
 import { executeHunt } from '../../rpg/rpgCombat.js';
 import { craftMinorEnergyPotion, salvageBulkItems, salvageItem, upgradeItem } from '../../rpg/rpgCraftService.js';
 import { executeCampfireRest } from '../../rpg/rpgEnergyService.js';
@@ -68,14 +69,19 @@ const bossHitSchema = z.object({
 });
 const craftUpgradeSchema = z.object({
   itemId: z.number().int().positive(),
+  inventoryId: z.number().int().positive().optional(),
   safe: z.boolean().optional().default(false),
 });
-const itemIdSchema = z.object({ itemId: z.number().int().positive() });
+const itemIdSchema = z.object({
+  itemId: z.number().int().positive(),
+  inventoryId: z.number().int().positive().optional(),
+});
 const salvageBulkSchema = z.object({
   mode: z.enum(['duplicates', 'common', 'common_uncommon']),
 });
 const marketListSchema = z.object({
   itemId: z.number().int().positive(),
+  inventoryId: z.number().int().positive().optional(),
   price: z.number().int().positive().max(100_000_000),
 });
 const clanCreateSchema = z.object({ name: z.string().trim().min(2).max(28) });
@@ -99,6 +105,27 @@ const petSchema = z.discriminatedUnion('action', [
     expectedCostShards: z.number().int().min(0),
   }),
 ]);
+const mountKeySchema = z.enum(MOUNT_KEYS as unknown as [string, ...string[]]);
+const mountSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('buy'),
+    mountKey: mountKeySchema,
+  }),
+  z.object({
+    action: z.literal('select'),
+    mountKey: mountKeySchema,
+  }),
+  z.object({
+    action: z.literal('upgrade'),
+    mountKey: mountKeySchema,
+    expectedLevel: z.number().int().min(1).max(5),
+    expectedCostCoins: z.number().int().min(0),
+    expectedCostShards: z.number().int().min(0),
+  }),
+]);
+const titleSchema = z.object({
+  titleId: z.string().trim().max(64).nullable(),
+});
 const robSchema = z.object({ targetUserId: z.string().regex(SNOWFLAKE_REGEX) });
 const duelChallengeSchema = z.object({
   opponentId: z.string().regex(SNOWFLAKE_REGEX),
@@ -461,17 +488,21 @@ export function registerGuildRpgGameActionsRoutes(
     const { guildId, userId } = getContext(request);
     const itemId = Number.parseInt((request.params as { itemId: string }).itemId, 10);
     if (!Number.isInteger(itemId) || itemId <= 0) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid item ID');
-    const body = (request.body ?? {}) as { equip?: boolean; slot?: string };
+    const body = (request.body ?? {}) as { equip?: boolean; slot?: string; inventoryId?: number };
     const slot = typeof body.slot === 'string' && body.slot.length > 0 ? body.slot : undefined;
+    const inventoryId =
+      typeof body.inventoryId === 'number' && Number.isInteger(body.inventoryId) && body.inventoryId > 0
+        ? body.inventoryId
+        : undefined;
     if (slot && !isValidEquipSlot(slot)) {
       return sendError(reply, 400, 'BAD_REQUEST', 'Invalid equipment slot');
     }
     const ok =
       body.equip === false
-        ? await doUnequip(guildId, userId, itemId)
-        : await doEquip(guildId, userId, itemId, slot && isValidEquipSlot(slot) ? slot : undefined);
+        ? await doUnequip(guildId, userId, itemId, inventoryId)
+        : await doEquip(guildId, userId, itemId, slot && isValidEquipSlot(slot) ? slot : undefined, inventoryId);
     if (!ok) return sendError(reply, 409, 'EQUIP_FAILED', 'Could not toggle item equip state');
-    return sendOk(reply, { itemId, equipped: body.equip !== false, slot: slot ?? null });
+    return sendOk(reply, { itemId, inventoryId: inventoryId ?? null, equipped: body.equip !== false, slot: slot ?? null });
   });
 
   app.post(`${base}/craft/upgrade`, { preHandler: guard }, async (request, reply) => {
@@ -479,7 +510,7 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.economyEnableCrafting) return sendError(reply, 403, 'MODULE_DISABLED', 'Forge disabled');
     const parsed = craftUpgradeSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid upgrade payload');
-    const res = upgradeItem(guildId, userId, parsed.data.itemId, parsed.data.safe, settings);
+    const res = upgradeItem(guildId, userId, parsed.data.itemId, parsed.data.safe, settings, parsed.data.inventoryId);
     if (!res.ok) return sendError(reply, 409, 'UPGRADE_FAILED', res.error ?? 'Upgrade failed');
     return sendOk(reply, res);
   });
@@ -489,7 +520,7 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.economyEnableCrafting) return sendError(reply, 403, 'MODULE_DISABLED', 'Forge disabled');
     const parsed = itemIdSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid salvage payload');
-    const res = salvageItem(guildId, userId, parsed.data.itemId, settings);
+    const res = salvageItem(guildId, userId, parsed.data.itemId, settings, parsed.data.inventoryId);
     if (!res.ok) return sendError(reply, 409, 'SALVAGE_FAILED', res.error ?? 'Salvage failed');
     return sendOk(reply, res);
   });
@@ -520,7 +551,7 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.economyEnableMarket) return sendError(reply, 403, 'MODULE_DISABLED', 'Market disabled');
     const parsed = marketListSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid listing payload');
-    const res = createMarketListing(guildId, userId, parsed.data.itemId, parsed.data.price, settings);
+    const res = createMarketListing(guildId, userId, parsed.data.itemId, parsed.data.price, settings, parsed.data.inventoryId);
     if (!res.ok) return sendError(reply, 409, 'LIST_FAILED', res.error ?? 'Could not create listing');
     return sendOk(reply, res);
   });
@@ -657,6 +688,35 @@ export function registerGuildRpgGameActionsRoutes(
     return sendOk(reply, res);
   });
 
+  app.post(`${base}/hero/mount`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableRpg) return sendError(reply, 403, 'MODULE_DISABLED', 'RPG disabled');
+    const parsed = mountSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'MOUNT_ACTION_REQUIRED', 'Explicit mount action (buy, select, or upgrade with expectedLevel and cost) is required');
+    }
+    const res = performMountAction(guildId, userId, parsed.data.mountKey as any, parsed.data, settings);
+    if (!res.ok) {
+      const httpStatus = res.code === 'DISABLED' ? 403 : res.code === 'ACTION_REQUIRED' ? 400 : 409;
+      return sendError(reply, httpStatus, res.code ?? 'MOUNT_FAILED', res.error ?? 'Could not perform mount action', {
+        currentLevel: res.currentLevel,
+        actualCostCoins: res.actualCostCoins,
+        actualCostShards: res.actualCostShards,
+      });
+    }
+    return sendOk(reply, res);
+  });
+
+  app.post(`${base}/hero/title`, { preHandler: guard }, async (request, reply) => {
+    const { guildId, userId, settings } = getContext(request);
+    if (!settings.economyEnableRpg) return sendError(reply, 403, 'MODULE_DISABLED', 'RPG disabled');
+    const parsed = titleSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid title payload');
+    const res = selectActiveTitle(guildId, userId, parsed.data.titleId);
+    if (!res.ok) return sendError(reply, 409, 'TITLE_FAILED', res.error ?? 'Could not set title');
+    return sendOk(reply, res);
+  });
+
   app.post(`${base}/rob`, { preHandler: guard }, async (request, reply) => {
     const { guildId, userId, settings } = getContext(request);
     if (!settings.economyEnableRob) return sendError(reply, 403, 'MODULE_DISABLED', 'Robbery disabled');
@@ -672,7 +732,7 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.enableEconomy || !settings.economyEnableCasino) return sendError(reply, 403, 'MODULE_DISABLED', 'Casino disabled');
     const parsed = flipSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid bet');
-    if (!removeBalance(guildId, userId, parsed.data.bet)) return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Not enough coins');
+    if (!removeBalance(guildId, userId, parsed.data.bet)) return sendError(reply, 409, 'INSUFFICIENT_CASH', 'Not enough cash coins (casino uses wallet cash only)');
     const result: 'heads' | 'tails' = randomInt(0, 1) === 0 ? 'heads' : 'tails';
     const won = result === parsed.data.choice;
     const payout = won ? parsed.data.bet * 2 : 0;
@@ -688,7 +748,7 @@ export function registerGuildRpgGameActionsRoutes(
     if (!settings.enableEconomy || !settings.economyEnableCasino) return sendError(reply, 403, 'MODULE_DISABLED', 'Casino disabled');
     const parsed = slotsSchema.safeParse(request.body);
     if (!parsed.success) return sendError(reply, 400, 'BAD_REQUEST', 'Invalid bet');
-    if (!removeBalance(guildId, userId, parsed.data.bet)) return sendError(reply, 409, 'INSUFFICIENT_FUNDS', 'Not enough coins');
+    if (!removeBalance(guildId, userId, parsed.data.bet)) return sendError(reply, 409, 'INSUFFICIENT_CASH', 'Not enough cash coins (casino uses wallet cash only)');
     const reels = [
       SLOT_SYMBOLS[randomInt(0, SLOT_SYMBOLS.length - 1)],
       SLOT_SYMBOLS[randomInt(0, SLOT_SYMBOLS.length - 1)],

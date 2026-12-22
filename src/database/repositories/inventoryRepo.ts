@@ -299,41 +299,118 @@ export function getInventoryItem(guildId: string, userId: string, itemId: number
   const row = db.prepare(`
     SELECT * FROM user_inventory 
     WHERE guild_id = ? AND user_id = ? AND item_id = ?
+    ORDER BY equipped DESC, upgrade_level DESC, id ASC
+    LIMIT 1
   `).get(guildId, userId, itemId) as any;
   return row ? mapRowToInventory(row) : null;
 }
 
-export function addToInventory(guildId: string, userId: string, itemId: number, quantity: number = 1): void {
+export function getInventoryItemById(guildId: string, userId: string, inventoryId: number): InventoryItem | null {
   const db = getDb();
-  const existing = getInventoryItem(guildId, userId, itemId);
-  
-  if (existing) {
-    db.prepare(`
-      UPDATE user_inventory SET quantity = quantity + ? 
-      WHERE guild_id = ? AND user_id = ? AND item_id = ?
-    `).run(quantity, guildId, userId, itemId);
-  } else {
-    db.prepare(`
-      INSERT INTO user_inventory (guild_id, user_id, item_id, quantity, equipped)
-      VALUES (?, ?, ?, ?, 0)
-    `).run(guildId, userId, itemId, quantity);
+  const row = db.prepare(`
+    SELECT * FROM user_inventory
+    WHERE id = ? AND guild_id = ? AND user_id = ?
+  `).get(inventoryId, guildId, userId) as any;
+  return row ? mapRowToInventory(row) : null;
+}
+
+export function addToInventory(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  quantity: number = 1,
+  upgradeLevel: number = 0
+): void {
+  const db = getDb();
+  const qty = Math.max(1, Math.floor(quantity || 1));
+  const itemDef = getItemDefinition(itemId);
+  const isPotion = itemDef?.type === 'potion';
+
+  if (isPotion) {
+    const existing = getInventoryItem(guildId, userId, itemId);
+    if (existing) {
+      db.prepare(`
+        UPDATE user_inventory SET quantity = quantity + ?
+        WHERE id = ?
+      `).run(qty, existing.id);
+    } else {
+      db.prepare(`
+        INSERT INTO user_inventory (guild_id, user_id, item_id, quantity, equipped, equip_slot, upgrade_level)
+        VALUES (?, ?, ?, ?, 0, NULL, 0)
+      `).run(guildId, userId, itemId, qty);
+    }
+    return;
+  }
+
+  // Equippable gear is stored as individual instances (quantity = 1) so
+  // duplicate items (e.g., two identical rings) have independent equip slots & upgrade levels.
+  const lv = Math.max(0, Math.round(upgradeLevel || 0));
+  const insert = db.prepare(`
+    INSERT INTO user_inventory (guild_id, user_id, item_id, quantity, equipped, equip_slot, upgrade_level)
+    VALUES (?, ?, ?, 1, 0, NULL, ?)
+  `);
+  for (let i = 0; i < qty; i++) {
+    insert.run(guildId, userId, itemId, lv);
   }
 }
 
-export function removeFromInventory(guildId: string, userId: string, itemId: number, quantity: number = 1): boolean {
+export function removeFromInventory(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  quantity: number = 1,
+  inventoryId?: number
+): boolean {
   const db = getDb();
-  const existing = getInventoryItem(guildId, userId, itemId);
-  
-  if (!existing || existing.quantity < quantity) return false;
-  
-  if (existing.quantity === quantity) {
-    db.prepare(`DELETE FROM user_inventory WHERE guild_id = ? AND user_id = ? AND item_id = ?`)
-      .run(guildId, userId, itemId);
-  } else {
-    db.prepare(`
-      UPDATE user_inventory SET quantity = quantity - ? 
-      WHERE guild_id = ? AND user_id = ? AND item_id = ?
-    `).run(quantity, guildId, userId, itemId);
+  const qty = Math.max(1, Math.floor(quantity || 1));
+
+  if (inventoryId !== undefined) {
+    const existing = getInventoryItemById(guildId, userId, inventoryId);
+    if (!existing || existing.itemId !== itemId || existing.quantity < qty) return false;
+    if (existing.quantity === qty) {
+      db.prepare(`DELETE FROM user_inventory WHERE id = ? AND guild_id = ? AND user_id = ?`)
+        .run(existing.id, guildId, userId);
+    } else {
+      db.prepare(`UPDATE user_inventory SET quantity = quantity - ? WHERE id = ? AND guild_id = ? AND user_id = ?`)
+        .run(qty, existing.id, guildId, userId);
+    }
+    return true;
+  }
+
+  const itemDef = getItemDefinition(itemId);
+  if (itemDef?.type === 'potion') {
+    const existing = getInventoryItem(guildId, userId, itemId);
+    if (!existing || existing.quantity < qty) return false;
+    if (existing.quantity === qty) {
+      db.prepare(`DELETE FROM user_inventory WHERE id = ? AND guild_id = ? AND user_id = ?`)
+        .run(existing.id, guildId, userId);
+    } else {
+      db.prepare(`UPDATE user_inventory SET quantity = quantity - ? WHERE id = ? AND guild_id = ? AND user_id = ?`)
+        .run(qty, existing.id, guildId, userId);
+    }
+    return true;
+  }
+
+  // Prefer removing unequipped, lowest-upgrade instances first when no explicit inventoryId is given
+  const rows = db.prepare(`
+    SELECT id, quantity FROM user_inventory
+    WHERE guild_id = ? AND user_id = ? AND item_id = ?
+    ORDER BY equipped ASC, upgrade_level ASC, id DESC
+  `).all(guildId, userId, itemId) as Array<{ id: number; quantity: number }>;
+
+  const totalAvail = rows.reduce((s, r) => s + r.quantity, 0);
+  if (totalAvail < qty) return false;
+
+  let remaining = qty;
+  for (const r of rows) {
+    if (remaining <= 0) break;
+    if (r.quantity <= remaining) {
+      db.prepare(`DELETE FROM user_inventory WHERE id = ?`).run(r.id);
+      remaining -= r.quantity;
+    } else {
+      db.prepare(`UPDATE user_inventory SET quantity = quantity - ? WHERE id = ?`).run(remaining, r.id);
+      remaining = 0;
+    }
   }
   return true;
 }
@@ -342,13 +419,27 @@ export function equipItem(
   guildId: string,
   userId: string,
   itemId: number,
-  targetSlot?: EquipSlot
-): { success: boolean; error?: string; slot?: EquipSlot } {
+  targetSlot?: EquipSlot,
+  inventoryId?: number
+): { success: boolean; error?: string; slot?: EquipSlot; inventoryId?: number } {
   const db = getDb();
-  const item = getInventoryItem(guildId, userId, itemId);
+  let item: InventoryItem | null = null;
+  if (inventoryId !== undefined) {
+    item = getInventoryItemById(guildId, userId, inventoryId);
+    if (!item || item.itemId !== itemId) return { success: false, error: 'Item not in inventory' };
+  } else {
+    // Prefer an unequipped copy when no explicit instance ID is supplied (allows filling ring2 cleanly)
+    const row = db.prepare(`
+      SELECT * FROM user_inventory
+      WHERE guild_id = ? AND user_id = ? AND item_id = ?
+      ORDER BY equipped ASC, upgrade_level DESC, id ASC
+      LIMIT 1
+    `).get(guildId, userId, itemId) as any;
+    item = row ? mapRowToInventory(row) : null;
+  }
   if (!item) return { success: false, error: 'Item not in inventory' };
 
-  const itemDef = getItemDefinition(itemId);
+  const itemDef = getItemDefinition(item.itemId);
   if (!itemDef) return { success: false, error: 'Item definition not found' };
 
   if (itemDef.type === 'potion') {
@@ -367,13 +458,13 @@ export function equipItem(
     }
     slot = targetSlot;
   } else if (itemDef.type === 'ring') {
-    // Pick the first free ring slot, otherwise replace ring1
+    // Pick the first free ring slot, excluding this exact instance row ID (NOT item_id!)
     const occupied = db
       .prepare(
         `SELECT equip_slot FROM user_inventory
-         WHERE guild_id = ? AND user_id = ? AND equipped = 1 AND equip_slot IN ('ring1', 'ring2') AND item_id != ?`
+         WHERE guild_id = ? AND user_id = ? AND equipped = 1 AND equip_slot IN ('ring1', 'ring2') AND id != ?`
       )
-      .all(guildId, userId, itemId) as Array<{ equip_slot: string }>;
+      .all(guildId, userId, item.id) as Array<{ equip_slot: string }>;
     const occupiedSet = new Set(occupied.map((r) => r.equip_slot));
     if (!occupiedSet.has('ring1')) slot = 'ring1';
     else if (!occupiedSet.has('ring2')) slot = 'ring2';
@@ -382,26 +473,38 @@ export function equipItem(
     slot = allowedSlots[0];
   }
 
-  // Unequip whatever is currently in the target slot (or any legacy row with same slot/type when equip_slot was null)
+  // Unequip whatever is currently in the target slot (excluding this exact instance row ID)
   db.prepare(`
     UPDATE user_inventory SET equipped = 0, equip_slot = NULL
-    WHERE guild_id = ? AND user_id = ? AND equipped = 1 AND (
+    WHERE guild_id = ? AND user_id = ? AND equipped = 1 AND id != ? AND (
       equip_slot = ?
       OR (equip_slot IS NULL AND item_id IN (SELECT id FROM item_definitions WHERE type = ?))
     )
-  `).run(guildId, userId, slot, itemDef.type);
+  `).run(guildId, userId, item.id, slot, itemDef.type);
 
-  // Equip this item into the resolved slot
+  // Equip this exact instance into the resolved slot
   db.prepare(`
     UPDATE user_inventory SET equipped = 1, equip_slot = ?
-    WHERE guild_id = ? AND user_id = ? AND item_id = ?
-  `).run(slot, guildId, userId, itemId);
+    WHERE id = ? AND guild_id = ? AND user_id = ?
+  `).run(slot, item.id, guildId, userId);
 
-  return { success: true, slot };
+  return { success: true, slot, inventoryId: item.id };
 }
 
-export function unequipItem(guildId: string, userId: string, itemId: number): boolean {
+export function unequipItem(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  inventoryId?: number
+): boolean {
   const db = getDb();
+  if (inventoryId !== undefined) {
+    const result = db.prepare(`
+      UPDATE user_inventory SET equipped = 0, equip_slot = NULL
+      WHERE id = ? AND guild_id = ? AND user_id = ? AND item_id = ?
+    `).run(inventoryId, guildId, userId, itemId);
+    return result.changes > 0;
+  }
   const result = db.prepare(`
     UPDATE user_inventory SET equipped = 0, equip_slot = NULL
     WHERE guild_id = ? AND user_id = ? AND item_id = ?
@@ -443,8 +546,21 @@ export function getEquippedItems(guildId: string, userId: string): (InventoryIte
   }));
 }
 
-export function setInventoryUpgradeLevel(guildId: string, userId: string, itemId: number, upgradeLevel: number): void {
+export function setInventoryUpgradeLevel(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  upgradeLevel: number,
+  inventoryId?: number
+): void {
   const db = getDb();
+  if (inventoryId !== undefined) {
+    db.prepare(`
+      UPDATE user_inventory SET upgrade_level = ?
+      WHERE id = ? AND guild_id = ? AND user_id = ? AND item_id = ?
+    `).run(Math.max(0, Math.round(upgradeLevel)), inventoryId, guildId, userId, itemId);
+    return;
+  }
   db.prepare(`
     UPDATE user_inventory SET upgrade_level = ?
     WHERE guild_id = ? AND user_id = ? AND item_id = ?
@@ -555,13 +671,13 @@ export const DEFAULT_RPG_ITEMS: DefaultItemSeed[] = [
   { name: '💍 Frostfire Signet', description: 'Dual-tempered alloy', type: 'ring', rarity: 'epic', price: 1850, stats: { attackBonus: 6, defenseBonus: 5, healthBonus: 5, critChanceBonus: 3 } },
   { name: '💍 Phoenix Band', description: 'Rises unbroken from cinder', type: 'ring', rarity: 'legendary', price: 4100, stats: { attackBonus: 8, defenseBonus: 6, healthBonus: 7, critChanceBonus: 4 } },
 
-  // POTIONS
+  // POTIONS (bulk-discount pricing: larger potions give better cost per point)
   { name: '🧪 Minor Energy Potion', description: 'Restores 15 energy', type: 'potion', rarity: 'common', price: 50, stats: { energyRestore: 15 } },
-  { name: '🧪 Energy Potion', description: 'Restores 30 energy', type: 'potion', rarity: 'uncommon', price: 120, stats: { energyRestore: 30 } },
-  { name: '🧪 Greater Energy Potion', description: 'Restores 50 energy', type: 'potion', rarity: 'rare', price: 250, stats: { energyRestore: 50 } },
+  { name: '🧪 Energy Potion', description: 'Restores 30 energy', type: 'potion', rarity: 'uncommon', price: 90, stats: { energyRestore: 30 } },
+  { name: '🧪 Greater Energy Potion', description: 'Restores 50 energy', type: 'potion', rarity: 'rare', price: 135, stats: { energyRestore: 50 } },
   { name: '💊 Mood Booster', description: 'Restores 20 mood', type: 'potion', rarity: 'common', price: 60, stats: { moodRestore: 20 } },
-  { name: '💊 Greater Mood Booster', description: 'Restores 40 mood', type: 'potion', rarity: 'uncommon', price: 150, stats: { moodRestore: 40 } },
-  { name: '✨ Elixir of Restoration', description: 'Restores 50 energy and 50 mood', type: 'potion', rarity: 'epic', price: 500, stats: { energyRestore: 50, moodRestore: 50 } },
+  { name: '💊 Greater Mood Booster', description: 'Restores 40 mood', type: 'potion', rarity: 'uncommon', price: 105, stats: { moodRestore: 40 } },
+  { name: '✨ Elixir of Restoration', description: 'Restores 50 energy and 50 mood', type: 'potion', rarity: 'epic', price: 235, stats: { energyRestore: 50, moodRestore: 50 } },
 ];
 
 export function seedDefaultItems(_guildId: string = 'global'): void {

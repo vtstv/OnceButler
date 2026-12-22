@@ -4,6 +4,7 @@
 
 import { getDb } from './db.js';
 import { migrateRpgNineSlots } from './migrateRpgNineSlots.js';
+import { runRpgUpdatesV2Migrations } from './migrateRpgUpdatesV2.js';
 
 export function runMigrations(): void {
   const db = getDb();
@@ -341,7 +342,6 @@ export function runMigrations(): void {
       quantity INTEGER DEFAULT 1,
       equipped INTEGER DEFAULT 0,
       acquired_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(guild_id, user_id, item_id),
       FOREIGN KEY (item_id) REFERENCES item_definitions(id) ON DELETE CASCADE
     );
 
@@ -1586,4 +1586,6 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       reset_at INTEGER NOT NULL
     );
   `);
+
+  runRpgUpdatesV2Migrations(db);
 }

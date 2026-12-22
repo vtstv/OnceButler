@@ -6,6 +6,8 @@ import { getDb } from '../database/db.js';
 import { getWallet } from '../database/repositories/economyRepo.js';
 import { getCombatStats, scaleCritStat, scaleItemStat } from '../database/repositories/inventoryRepo.js';
 import { RPG_CLASSES, RPG_PETS, type RpgClassKey, type RpgPetKey } from './rpgClassesPets.js';
+import { getActiveTitleBonus, getTitleBonusById } from './rpgAchievements.js';
+import { isValidMountKey, MOUNT_MAX_LEVEL } from './rpgMounts.js';
 
 /**
  * Shared combat power weights aligned with `rpgCombat.ts`.
@@ -23,6 +25,8 @@ export const POWER_WEIGHTS = {
   critDamageBonusMult: 0.45, // matches 1.45x crit multiplier in rpgCombat.ts
   petPowerPerLevel: 12,
   maxPetLevel: 5,
+  mountPowerPerLevel: 8,
+  maxMountLevel: MOUNT_MAX_LEVEL,
 } as const;
 
 /**
@@ -45,6 +49,8 @@ export interface PowerInput {
   rpgClass: 'none' | RpgClassKey | string;
   petKey: RpgPetKey | string | null;
   petLevel: number;
+  mountKey?: string | null;
+  mountLevel?: number;
   attackBonus: number;
   defenseBonus: number;
   healthBonus: number;
@@ -61,18 +67,43 @@ export interface PowerLeaderboardEntry {
 }
 
 /**
- * Extension point for future RPG buffs (potions, shrines, seasonal auras, titles).
- * Returns empty modifiers until a buff persistence table is introduced.
+ * Extension point for RPG buffs (equipped achievement titles, future shrines/potions).
  */
-export function getActivePowerBuffs(_guildId: string, _userId: string): PowerBuffModifiers {
-  return {};
+export function getActivePowerBuffs(guildId: string, userId: string): PowerBuffModifiers {
+  const titleBonus = getActiveTitleBonus(guildId, userId);
+  return {
+    atkFlat: titleBonus.atkFlat ?? 0,
+    defFlat: titleBonus.defFlat ?? 0,
+    hpFlat: titleBonus.hpFlat ?? 0,
+    critFlat: titleBonus.critFlat ?? 0,
+  };
 }
 
 /**
- * Batch extension point for leaderboard queries to avoid N+1 reads once buffs exist.
+ * Batch extension point for leaderboard queries to avoid N+1 reads.
  */
-export function getGuildActivePowerBuffs(_guildId: string): Map<string, PowerBuffModifiers> {
-  return new Map();
+export function getGuildActivePowerBuffs(guildId: string): Map<string, PowerBuffModifiers> {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT ew.user_id, ew.active_title
+       FROM economy_wallets ew
+       JOIN rpg_user_achievements a
+         ON a.guild_id = ew.guild_id AND a.user_id = ew.user_id AND a.achievement_id = ew.active_title
+       WHERE ew.guild_id = ? AND ew.active_title IS NOT NULL AND ew.active_title != ''`
+    )
+    .all(guildId) as Array<{ user_id: string; active_title: string }>;
+  const map = new Map<string, PowerBuffModifiers>();
+  for (const r of rows) {
+    const tb = getTitleBonusById(r.active_title);
+    map.set(r.user_id, {
+      atkFlat: tb.atkFlat ?? 0,
+      defFlat: tb.defFlat ?? 0,
+      hpFlat: tb.hpFlat ?? 0,
+      critFlat: tb.critFlat ?? 0,
+    });
+  }
+  return map;
 }
 
 /**
@@ -125,8 +156,14 @@ export function calculatePowerScore(input: PowerInput): number {
     : 0;
   const petScore = clampedPetLv * POWER_WEIGHTS.petPowerPerLevel;
 
+  const hasValidMount = isValidMountKey(input.mountKey);
+  const clampedMountLv = hasValidMount
+    ? Math.max(1, Math.min(POWER_WEIGHTS.maxMountLevel, Math.round(input.mountLevel || 1)))
+    : 0;
+  const mountScore = clampedMountLv * POWER_WEIGHTS.mountPowerPerLevel;
+
   const coreScore = (POWER_WEIGHTS.baseHeroPower + levelScore + atkScore + defScore + hpScore) * critMult;
-  return Math.max(1, Math.round((coreScore + petScore + buffPowerFlat) * buffPowerMult));
+  return Math.max(1, Math.round((coreScore + petScore + mountScore + buffPowerFlat) * buffPowerMult));
 }
 
 /**
@@ -141,6 +178,8 @@ export function getPlayerPowerScore(guildId: string, userId: string): number {
     rpgClass: wallet.rpgClass,
     petKey: wallet.petKey,
     petLevel: wallet.petLevel,
+    mountKey: wallet.mountKey,
+    mountLevel: wallet.mountLevel,
     attackBonus: combat.attackBonus,
     defenseBonus: combat.defenseBonus,
     healthBonus: combat.healthBonus,
@@ -158,7 +197,7 @@ export function getTopPower(guildId: string, limit: number = 10): PowerLeaderboa
 
   const wallets = db
     .prepare(
-      `SELECT user_id, balance, bank, rpg_level, rpg_class, pet_key, pet_level
+      `SELECT user_id, balance, bank, rpg_level, rpg_class, pet_key, pet_level, mount_key, mount_level
        FROM economy_wallets
        WHERE guild_id = ?`
     )
@@ -170,6 +209,8 @@ export function getTopPower(guildId: string, limit: number = 10): PowerLeaderboa
     rpg_class: string | null;
     pet_key: string | null;
     pet_level: number | null;
+    mount_key: string | null;
+    mount_level: number | null;
   }>;
 
   if (wallets.length === 0) return [];
@@ -214,6 +255,8 @@ export function getTopPower(guildId: string, limit: number = 10): PowerLeaderboa
       rpgClass: w.rpg_class ?? 'none',
       petKey: w.pet_key ?? null,
       petLevel: w.pet_level ?? 1,
+      mountKey: w.mount_key ?? null,
+      mountLevel: w.mount_level ?? 1,
       attackBonus: gear?.atk ?? 0,
       defenseBonus: gear?.def ?? 0,
       healthBonus: gear?.hp ?? 0,

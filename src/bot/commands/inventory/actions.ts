@@ -16,14 +16,20 @@ export async function doEquip(
   guildId: string,
   userId: string,
   itemId: number,
-  targetSlot?: EquipSlot
+  targetSlot?: EquipSlot,
+  inventoryId?: number
 ): Promise<boolean> {
-  const result = equipItem(guildId, userId, itemId, targetSlot);
+  const result = equipItem(guildId, userId, itemId, targetSlot, inventoryId);
   return result.success;
 }
 
-export async function doUnequip(guildId: string, userId: string, itemId: number): Promise<boolean> {
-  return unequipItem(guildId, userId, itemId);
+export async function doUnequip(
+  guildId: string,
+  userId: string,
+  itemId: number,
+  inventoryId?: number
+): Promise<boolean> {
+  return unequipItem(guildId, userId, itemId, inventoryId);
 }
 
 export async function doUse(guildId: string, userId: string, itemId: number): Promise<boolean> {
