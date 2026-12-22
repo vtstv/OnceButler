@@ -18,6 +18,7 @@ import { RARITY_EMOJI, TYPE_EMOJI } from '../bot/commands/inventory/types.js';
 import { RPG_ACHIEVEMENTS, getAchievementProgressMap, getUnlockedAchievements, type TitleBonus } from './rpgAchievements.js';
 import { getGuildClans, getUserClan } from './rpgClansRepo.js';
 import { RPG_CLASSES, RPG_PETS, getPetUpgradeCost, getUserPetCollection } from './rpgClassesPets.js';
+import { getUpgradeCoinCost } from './rpgCraftService.js';
 import { getCurrencyEmoji, getPlainCurrencyLabel, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import { formatMarketItemStats, getActiveMarketListings } from './rpgMarketRepo.js';
 import { ensureDailyQuests, getQuestLabel } from './rpgQuestsService.js';
@@ -133,7 +134,7 @@ export function buildCraftView(guild: Guild, userId: string, settings: GuildSett
       const localName = localizeRpgItemName(def.name, locale);
       if (def.type !== 'potion' && entry.upgradeLevel < maxLv) {
         const nextLv = entry.upgradeLevel + 1;
-        const coins = baseCost * nextLv;
+        const coins = getUpgradeCoinCost(baseCost, entry.upgradeLevel, def.rarity);
         const shards = nextLv * 2;
         const safeShards = shards + 3;
         const rate = Math.max(20, baseRate - entry.upgradeLevel * 8);

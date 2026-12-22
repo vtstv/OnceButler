@@ -81,37 +81,67 @@ export function distributeBossRewardPool(
     return participants.map((p) => ({ ...p, share: 0 }));
   }
 
-  const totalDmg = valid.reduce((sum, p) => sum + p.damage, 0);
-  const allocations = valid.map((p) => {
-    const exact = (p.damage * pool) / totalDmg;
-    const base = Math.floor(exact);
-    return {
-      user_id: p.user_id,
-      damage: p.damage,
-      base,
-      remainder: exact - base,
-    };
-  });
+  // Anti-monopoly share cap (redistributed proportionally to remaining raiders):
+  //   1 player -> 100%, 2 players -> max 70%, 3+ players -> max 50%
+  const maxPct = valid.length >= 3 ? 0.5 : valid.length === 2 ? 0.7 : 1;
+  const cap = maxPct < 1 ? Math.max(Math.ceil(pool / valid.length), Math.floor(pool * maxPct)) : pool;
 
-  const distributed = allocations.reduce((sum, a) => sum + a.base, 0);
-  let remaining = pool - distributed;
+  const fixedShares = new Map<string, number>();
+  let remainingPool = pool;
+  let open = [...valid];
 
-  const byRemainder = [...allocations].sort((a, b) => {
-    if (Math.abs(b.remainder - a.remainder) > 1e-12) return b.remainder - a.remainder;
-    if (b.damage !== a.damage) return b.damage - a.damage;
-    return a.user_id.localeCompare(b.user_id);
-  });
-
-  const bonusMap = new Map<string, number>();
-  for (let i = 0; i < byRemainder.length && remaining > 0; i++) {
-    bonusMap.set(byRemainder[i].user_id, 1);
-    remaining -= 1;
+  while (open.length > 0 && maxPct < 1) {
+    const openDmg = open.reduce((sum, p) => sum + p.damage, 0);
+    if (openDmg <= 0) break;
+    const overflowing = open.filter((p) => (p.damage * remainingPool) / openDmg > cap + 1e-9);
+    if (overflowing.length === 0) break;
+    for (const p of overflowing) {
+      fixedShares.set(p.user_id, cap);
+      remainingPool -= cap;
+    }
+    const overflowIds = new Set(overflowing.map((p) => p.user_id));
+    open = open.filter((p) => !overflowIds.has(p.user_id));
   }
 
-  return allocations.map((a) => ({
-    user_id: a.user_id,
-    damage: a.damage,
-    share: a.base + (bonusMap.get(a.user_id) ?? 0),
+  if (open.length > 0 && remainingPool > 0) {
+    const openDmg = open.reduce((sum, p) => sum + p.damage, 0);
+    const allocations = open.map((p) => {
+      const exact = (p.damage * remainingPool) / openDmg;
+      const base = Math.floor(exact);
+      return {
+        user_id: p.user_id,
+        damage: p.damage,
+        base,
+        remainder: exact - base,
+      };
+    });
+
+    const distributed = allocations.reduce((sum, a) => sum + a.base, 0);
+    let remaining = remainingPool - distributed;
+
+    const byRemainder = [...allocations].sort((a, b) => {
+      if (Math.abs(b.remainder - a.remainder) > 1e-12) return b.remainder - a.remainder;
+      if (b.damage !== a.damage) return b.damage - a.damage;
+      return a.user_id.localeCompare(b.user_id);
+    });
+
+    for (let i = 0; i < byRemainder.length && remaining > 0; i++) {
+      const rec = allocations.find((a) => a.user_id === byRemainder[i].user_id);
+      if (rec) {
+        rec.base += 1;
+        remaining -= 1;
+      }
+    }
+
+    for (const a of allocations) {
+      fixedShares.set(a.user_id, a.base);
+    }
+  }
+
+  return valid.map((p) => ({
+    user_id: p.user_id,
+    damage: p.damage,
+    share: fixedShares.get(p.user_id) ?? 0,
   }));
 }
 

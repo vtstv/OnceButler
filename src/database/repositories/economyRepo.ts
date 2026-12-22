@@ -102,8 +102,13 @@ export interface EconomySummary {
   activeDrops: number;
 }
 
+export const MAX_DAILY_BANK_INTEREST = 1000;
+
 export function xpForNextRpgLevel(level: number): number {
-  return Math.max(50, Math.round(100 + (Math.max(1, level) - 1) * 75));
+  const lv = Math.max(1, Math.floor(level || 1));
+  const delta = lv - 1;
+  // Soft quadratic curve: Lv1=100, Lv5=560, Lv10=1585, Lv20=5135, Lv47=24710
+  return Math.max(50, Math.round(100 + delta * 75 + delta * delta * 10));
 }
 
 // ==================== WALLET CRUD ====================
@@ -627,7 +632,7 @@ export function awardBankInterestForGuild(
         continue;
       }
 
-      const interest = Math.floor(row.bank * rate);
+      const interest = Math.min(MAX_DAILY_BANK_INTEREST, Math.floor(row.bank * rate));
       if (interest <= 0) continue;
 
       updateStmt.run(interest, interest, nowIso, guildId, row.user_id);

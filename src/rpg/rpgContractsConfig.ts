@@ -356,7 +356,7 @@ export function evaluateContractApproach(
   isRepeat: boolean = false
 ): ContractApproachEval {
   const spec = target.approaches[approach];
-  const levelBonus = (Math.max(1, player.level) - 1) * 6;
+  const levelBonus = (Math.max(1, player.level) - 1) * 4; // aligned with POWER_WEIGHTS.levelBonus
   const basePower =
     30 +
     levelBonus +

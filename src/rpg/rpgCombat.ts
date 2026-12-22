@@ -82,7 +82,7 @@ export const HUNT_TIERS: Record<HuntDifficulty, DifficultySpec> = {
     rewardMult: 2.5,
     xpReward: 80,
     energyMult: 1.35,
-    lootBonus: 12,
+    lootBonus: 6,
     emoji: '🔴',
     get label() { return buildLocaleRecord('rpg.hunt.tier.hard.label'); },
     get enemies() { return buildEnemiesRecord('hard'); },
@@ -93,7 +93,7 @@ export const HUNT_TIERS: Record<HuntDifficulty, DifficultySpec> = {
     rewardMult: 4.0,
     xpReward: 140,
     energyMult: 1.75,
-    lootBonus: 25,
+    lootBonus: 12,
     emoji: '👑',
     get label() { return buildLocaleRecord('rpg.hunt.tier.boss.label'); },
     get enemies() { return buildEnemiesRecord('boss'); },
@@ -211,7 +211,7 @@ export function executeHunt(
     }
 
     const dropChance = Math.min(
-      100,
+      55,
       Math.max(0, (settings.economyHuntItemChance ?? 20) + tier.lootBonus + mods.lootBonus + (encounter === 'scout' ? 15 : 0))
     );
     if (randomInt(1, 100) <= dropChance) {

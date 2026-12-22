@@ -30,13 +30,13 @@ export const RPG_CLASSES: Record<RpgClassKey, {
     key: 'warrior', emoji: '⚔️',
     get label() { return buildLocaleRecord('rpg.class.warrior.label'); },
     get desc() { return buildLocaleRecord('rpg.class.warrior.desc'); },
-    atkMult: 1.15, defMult: 1, hpMult: 1, critBonus: 0, lootBonus: 0, xpMult: 1, bossDmgMult: 1.05,
+    atkMult: 1.12, defMult: 1, hpMult: 1, critBonus: 5, lootBonus: 0, xpMult: 1, bossDmgMult: 1.10,
   },
   rogue: {
     key: 'rogue', emoji: '🗡️',
     get label() { return buildLocaleRecord('rpg.class.rogue.label'); },
     get desc() { return buildLocaleRecord('rpg.class.rogue.desc'); },
-    atkMult: 1.05, defMult: 0.95, hpMult: 1, critBonus: 10, lootBonus: 10, xpMult: 1, bossDmgMult: 1.05,
+    atkMult: 1.05, defMult: 0.95, hpMult: 1, critBonus: 10, lootBonus: 5, xpMult: 1, bossDmgMult: 1.05,
   },
   mage: {
     key: 'mage', emoji: '🔮',
@@ -48,7 +48,7 @@ export const RPG_CLASSES: Record<RpgClassKey, {
     key: 'guardian', emoji: '🛡️',
     get label() { return buildLocaleRecord('rpg.class.guardian.label'); },
     get desc() { return buildLocaleRecord('rpg.class.guardian.desc'); },
-    atkMult: 1, defMult: 1.2, hpMult: 1.15, critBonus: 0, lootBonus: 0, xpMult: 1, bossDmgMult: 1,
+    atkMult: 1, defMult: 1.2, hpMult: 1.15, critBonus: 0, lootBonus: 0, xpMult: 1, bossDmgMult: 1.05,
   },
 };
 
@@ -66,25 +66,25 @@ export const RPG_PETS: Record<RpgPetKey, {
     key: 'fox', emoji: '🦊',
     get label() { return buildLocaleRecord('rpg.pet.fox.label'); },
     get desc() { return buildLocaleRecord('rpg.pet.fox.desc'); },
-    workBonusPct: 10, huntAtkPct: 0, xpBonusPct: 0, lootBonusPct: 0,
+    workBonusPct: 15, huntAtkPct: 0, xpBonusPct: 0, lootBonusPct: 0,
   },
   wolf: {
     key: 'wolf', emoji: '🐺',
     get label() { return buildLocaleRecord('rpg.pet.wolf.label'); },
     get desc() { return buildLocaleRecord('rpg.pet.wolf.desc'); },
-    workBonusPct: 0, huntAtkPct: 8, xpBonusPct: 0, lootBonusPct: 0,
+    workBonusPct: 0, huntAtkPct: 3, xpBonusPct: 0, lootBonusPct: 0,
   },
   owl: {
     key: 'owl', emoji: '🦉',
     get label() { return buildLocaleRecord('rpg.pet.owl.label'); },
     get desc() { return buildLocaleRecord('rpg.pet.owl.desc'); },
-    workBonusPct: 0, huntAtkPct: 0, xpBonusPct: 10, lootBonusPct: 0,
+    workBonusPct: 0, huntAtkPct: 0, xpBonusPct: 4, lootBonusPct: 0,
   },
   cat: {
     key: 'cat', emoji: '🐈',
     get label() { return buildLocaleRecord('rpg.pet.cat.label'); },
     get desc() { return buildLocaleRecord('rpg.pet.cat.desc'); },
-    workBonusPct: 0, huntAtkPct: 0, xpBonusPct: 0, lootBonusPct: 5,
+    workBonusPct: 0, huntAtkPct: 0, xpBonusPct: 0, lootBonusPct: 2,
   },
 };
 

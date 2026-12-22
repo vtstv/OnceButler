@@ -16,7 +16,7 @@ import { isValidMountKey, MOUNT_MAX_LEVEL } from './rpgMounts.js';
  */
 export const POWER_WEIGHTS = {
   baseHeroPower: 30,
-  levelBonus: 6,
+  levelBonus: 4,
   atkWeight: 1.4,
   defWeight: 0.9,
   hpWeight: 0.5,

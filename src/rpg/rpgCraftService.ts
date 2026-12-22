@@ -18,6 +18,21 @@ const RARITY_SHARDS: Record<ItemRarity, number> = {
   legendary: 16,
 };
 
+export const UPGRADE_RARITY_MULT: Record<ItemRarity, number> = {
+  common: 1,
+  uncommon: 1.25,
+  rare: 1.6,
+  epic: 2.2,
+  legendary: 3,
+};
+
+export function getUpgradeCoinCost(baseCost: number, currentLevel: number, rarity: ItemRarity): number {
+  const safeBase = Math.max(10, baseCost);
+  const nextLv = Math.max(1, Math.floor(currentLevel || 0) + 1);
+  const mult = UPGRADE_RARITY_MULT[rarity] ?? 1;
+  return Math.round(safeBase * nextLv * mult);
+}
+
 export function salvageItem(
   guildId: string,
   userId: string,
@@ -162,7 +177,7 @@ export function upgradeItem(
   if (curLv >= maxLv) return { ok: false, error: `Already at max level (+${maxLv}).` };
 
   const baseCost = Math.max(10, settings.economyUpgradeBaseCost ?? 75);
-  const costCoins = baseCost * (curLv + 1);
+  const costCoins = getUpgradeCoinCost(baseCost, curLv, def.rarity);
   const costShards = (curLv + 1) * 2 + (safeMode ? 3 : 0);
 
   const w = getWallet(guildId, userId);
