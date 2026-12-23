@@ -137,7 +137,7 @@ export function ensureDailyQuests(
   nowMs: number = Date.now(),
   options?: { hasActiveBoss?: boolean }
 ): DailyQuestRow[] {
-  const dateStr = getQuestDateKey(nowMs, settings.economyTimezone);
+  const dateStr = getQuestDateKey(nowMs, settings.timezone);
   const existing = readQuestRows(guildId, userId, dateStr);
   if (existing.length > 0) {
     return existing;
@@ -192,7 +192,7 @@ export function incrementQuestProgress(
   }
 
   const db = getDb();
-  const dateStr = getQuestDateKey(nowMs, cfg.economyTimezone);
+  const dateStr = getQuestDateKey(nowMs, cfg.timezone);
   const res = db
     .prepare(
       `UPDATE rpg_daily_quests
@@ -227,7 +227,7 @@ export function claimDailyQuest(
   }
 
   const db = getDb();
-  const dateStr = getQuestDateKey(nowMs, cfg.economyTimezone);
+  const dateStr = getQuestDateKey(nowMs, cfg.timezone);
   const tx = db.transaction(() => {
     const row = db
       .prepare(

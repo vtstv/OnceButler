@@ -53,6 +53,7 @@ export function registerGuildMetaRoutes(
       isBotAdmin: request.obGuildTier === 'bot_admin',
       setupComplete: settings.setupComplete,
       language: settings.language,
+      timezone: settings.timezone,
       rolePreset: settings.rolePreset,
       modules: {
         dynamicRoles: settings.enableDynamicRoles,

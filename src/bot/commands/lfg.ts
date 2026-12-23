@@ -66,10 +66,10 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
 
     let startsAt: number | null = null;
     if (dateInput) {
-      const parsed = parseLfgDateTime(dateInput, settings.lfgTimezone);
+      const parsed = parseLfgDateTime(dateInput, settings.timezone);
       if (!parsed.ok) {
         await interaction.reply({
-          content: t(lang, 'lfg.cmd.invalidDate', { tz: settings.lfgTimezone }),
+          content: t(lang, 'lfg.cmd.invalidDate', { tz: settings.timezone }),
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -78,7 +78,7 @@ export async function handleLfgCommand(interaction: ChatInputCommandInteraction)
     } else if (inMinutes) {
       startsAt = Date.now() + inMinutes * 60_000;
     } else if (tpl?.defaultTime) {
-      const parsed = parseLfgDateTime(tpl.defaultTime, settings.lfgTimezone);
+      const parsed = parseLfgDateTime(tpl.defaultTime, settings.timezone);
       if (parsed.ok) startsAt = parsed.timestampMs;
     }
 

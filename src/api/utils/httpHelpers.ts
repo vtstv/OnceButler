@@ -72,6 +72,9 @@ export function applyValidatedSettingsPatch(
 ): { ok: true; settings: ReturnType<typeof toMaskedGuildSettings> } | { ok: false; message: string } {
   const current = getGuildSettings(guildId);
 
+  if (patch.timezone !== undefined && !isValidTimezone(patch.timezone)) {
+    return { ok: false, message: 'Invalid timezone (expected IANA timezone, e.g. Europe/Berlin)' };
+  }
   if (patch.economyTimezone !== undefined && !isValidTimezone(patch.economyTimezone)) {
     return { ok: false, message: 'Invalid economyTimezone (expected IANA timezone, e.g. Europe/Berlin)' };
   }
@@ -89,6 +92,7 @@ export function applyValidatedSettingsPatch(
       : undefined;
 
   const bossScheduleChanged =
+    (patch.timezone !== undefined && patch.timezone.trim() !== current.timezone) ||
     (patch.economyTimezone !== undefined && patch.economyTimezone.trim() !== current.economyTimezone) ||
     (patch.economyBossSpawnMode !== undefined && patch.economyBossSpawnMode !== current.economyBossSpawnMode) ||
     (patch.economyBossWindowStartHour !== undefined && patch.economyBossWindowStartHour !== current.economyBossWindowStartHour) ||
@@ -121,6 +125,7 @@ export function applyValidatedSettingsPatch(
   const { economyBossFixedTimes: _rawFixedTimes, ...restPatch } = patch;
   const sanitized: Partial<GuildSettings> = {
     ...restPatch,
+    ...(patch.timezone !== undefined ? { timezone: patch.timezone.trim() } : {}),
     ...(patch.economyTimezone !== undefined ? { economyTimezone: patch.economyTimezone.trim() } : {}),
     ...(serializedFixedTimes !== undefined ? { economyBossFixedTimes: serializedFixedTimes } : {}),
     ...(bossScheduleChanged ? { economyBossNextSpawnAt: 0, economyBossLastSlotKey: null } : {}),

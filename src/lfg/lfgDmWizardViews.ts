@@ -173,7 +173,7 @@ export function buildEditPickPayload(s: WizardSession, events: LfgEventRecord[],
 
   const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
   if (events.length > 0) {
-    const tz = normalizeLfgTimezone(getGuildSettings(s.guildId!).lfgTimezone);
+    const tz = normalizeLfgTimezone(getGuildSettings(s.guildId!).timezone);
     const fmt = new Intl.DateTimeFormat(lang, {
       timeZone: tz,
       day: '2-digit',
@@ -213,7 +213,7 @@ export function buildEditPickPayload(s: WizardSession, events: LfgEventRecord[],
 }
 
 export function buildDateStepPayload(s: WizardSession) {
-  const tz = normalizeLfgTimezone(getGuildSettings(s.guildId!).lfgTimezone);
+  const tz = normalizeLfgTimezone(getGuildSettings(s.guildId!).timezone);
   const lang = s.lang;
 
   const embed = new EmbedBuilder()

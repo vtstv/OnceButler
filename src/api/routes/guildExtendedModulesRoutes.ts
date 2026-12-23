@@ -184,9 +184,9 @@ export function registerGuildExtendedModulesRoutes(
 
     let startsAt: number | null = d.startsAt ?? null;
     if (startsAt === null && d.startsAtText && d.startsAtText.trim()) {
-      const p = parseLfgDateTime(d.startsAtText, settings.lfgTimezone);
+      const p = parseLfgDateTime(d.startsAtText, settings.timezone);
       if (!p.ok) {
-        return sendError(reply, 400, 'VALIDATION_ERROR', `Invalid date/time format (timezone: ${settings.lfgTimezone})`);
+        return sendError(reply, 400, 'VALIDATION_ERROR', `Invalid date/time format (timezone: ${settings.timezone})`);
       }
       startsAt = p.timestampMs;
     }

@@ -13,6 +13,7 @@ import {
 export interface GuildSettings {
   guildId: string;
   language: string;
+  timezone: string;
   managerRoles: string[];
   rolePreset: string;
   setupComplete: boolean;
@@ -281,6 +282,7 @@ export interface GuildSettings {
 
 const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   language: 'en',
+  timezone: 'Europe/Berlin',
   managerRoles: [],
   rolePreset: 'en',
   setupComplete: false,
@@ -595,7 +597,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
   }
 
   const row = db.prepare(`
-    SELECT language, managerRoles, rolePreset, setupComplete, 
+    SELECT language, timezone, managerRoles, rolePreset, setupComplete, 
            enableRoleColors, enableChaosRoles, enableAchievements, maxRolesPerUser,
            enableAutoLeaderboard, leaderboardChannelId, leaderboardIntervalMinutes, leaderboardMessageId,
            statGainMultiplier, statDrainMultiplier,
@@ -653,6 +655,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
   const settings: GuildSettings = row ? {
     guildId,
     language: row.language,
+    timezone: (row.timezone && String(row.timezone).trim()) ? String(row.timezone).trim() : 'Europe/Berlin',
     managerRoles: row.managerRoles ? JSON.parse(row.managerRoles) : [],
     rolePreset: row.rolePreset ?? 'en',
     setupComplete: row.setupComplete === 1,
@@ -938,7 +941,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
   const merged = { ...current, ...updates };
   
   db.prepare(`
-    INSERT INTO guild_settings (guildId, language, managerRoles, rolePreset, setupComplete, 
+    INSERT INTO guild_settings (guildId, language, timezone, managerRoles, rolePreset, setupComplete, 
                                 enableRoleColors, enableChaosRoles, enableAchievements, maxRolesPerUser,
                                 enableAutoLeaderboard, leaderboardChannelId, leaderboardIntervalMinutes, leaderboardMessageId,
                                 statGainMultiplier, statDrainMultiplier,
@@ -990,9 +993,10 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(249).fill('?').join(', ')})
+    VALUES (${Array(250).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
+      timezone = excluded.timezone,
       rolePreset = excluded.rolePreset,
       setupComplete = excluded.setupComplete,
       enableRoleColors = excluded.enableRoleColors,
@@ -1242,6 +1246,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
   `).run(
     guildId,
     merged.language,
+    merged.timezone,
     JSON.stringify(merged.managerRoles),
     merged.rolePreset,
     merged.setupComplete ? 1 : 0,

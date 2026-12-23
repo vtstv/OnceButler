@@ -660,7 +660,7 @@ export async function triggerSyntheticBirthdayTest(
   targetUserId: string
 ): Promise<BirthdayCelebrationResult> {
   const settings = getGuildSettings(guild.id);
-  const { year, month, day } = getDatePartsInTimezone(settings.birthdaysTimezone);
+  const { year, month, day } = getDatePartsInTimezone(settings.timezone);
   const existing = getBirthday(guild.id, targetUserId);
   const zodiac = existing?.zodiac ?? computeZodiacSign(month, day);
 
@@ -790,7 +790,7 @@ export async function processGuildBirthdaysForDate(
   overrideNowParts?: { year: number; month: number; day: number }
 ): Promise<void> {
   const settings = getGuildSettings(guild.id);
-  const { year, month, day } = overrideNowParts ?? getDatePartsInTimezone(settings.birthdaysTimezone);
+  const { year, month, day } = overrideNowParts ?? getDatePartsInTimezone(settings.timezone);
 
   const dueRecords = getDueBirthdayRecordsForCalendarDay(guild.id, year, month, day);
   for (const rec of dueRecords) {

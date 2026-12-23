@@ -276,7 +276,7 @@ export async function handleLfgWizardDM(client: Client, message: Message): Promi
   const lang = existing.lang;
 
   if (existing.step === 'enter_date') {
-    const parsed = parseLfgDateTime(text, settings.lfgTimezone);
+    const parsed = parseLfgDateTime(text, settings.timezone);
     if (!parsed.ok) {
       await message.reply(t(lang, 'lfg.wiz.dateInvalid'));
       return true;
@@ -461,7 +461,7 @@ export async function handleLfgWizardComponent(
   if (id === 'lfg_wiz_quick_0' || id === 'lfg_wiz_quick_1') {
     const offset: 0 | 1 = id.endsWith('1') ? 1 : 0;
     const settings = getGuildSettings(s.guildId!);
-    s.startsAt = s.defaultTime ? resolveQuickDayTimestamp(offset, s.defaultTime, settings.lfgTimezone) : null;
+    s.startsAt = s.defaultTime ? resolveQuickDayTimestamp(offset, s.defaultTime, settings.timezone) : null;
     s.step = s.title ? 'confirm' : 'enter_title';
     await interaction.update(
       s.step === 'confirm'

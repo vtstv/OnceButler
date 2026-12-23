@@ -353,7 +353,7 @@ export function getContractsState(
   const targetMap = loadTargetRowsMap(guildId, userId);
   const playerInput = buildPlayerCombatInput(guildId, userId);
   const mods = getActiveModifiers(guildId, userId);
-  const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs, settings.economyTimezone);
+  const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs, settings.timezone);
   const stats = getMemberStats(guildId, userId);
   const unlockedAchs = getUnlockedAchievements(guildId, userId);
   const eliteUnlocked = Boolean(progress.elite_unlocked_at);
@@ -493,7 +493,7 @@ export function executeContractAttempt(params: {
 
     // 1b. Enforce shared cooldown & daily victory limit (checked after idempotency so safe retries succeed!)
     const mods = getActiveModifiers(guildId, userId);
-    const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs, settings.economyTimezone);
+    const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs, settings.timezone);
     if (limits.nextAttemptAtMs !== null) {
       return {
         ok: false,

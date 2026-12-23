@@ -4,6 +4,8 @@
 
 import type { Client } from 'discord.js';
 import { getEnabledEventNotifications } from '../database/repositories/eventNotificationsRepo.js';
+import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { getZonedParts, normalizeTimezone } from '../utils/timezone.js';
 import { postEventNotification } from './eventService.js';
 
 let schedulerInterval: NodeJS.Timeout | null = null;
@@ -43,9 +45,10 @@ export async function checkAndTriggerEvents(client: Client): Promise<void> {
 
   for (const guild of client.guilds.cache.values()) {
     const events = getEnabledEventNotifications(guild.id);
+    const guildTimezone = normalizeTimezone(getGuildSettings(guild.id).timezone);
 
     for (const event of events) {
-      if (shouldTriggerEvent(event, now)) {
+      if (shouldTriggerEvent(event, now, guildTimezone)) {
         try {
           // console.log(`[EVENT SCHEDULER] Triggering event ${event.id} (${event.eventName})`);
           await postEventNotification(client, event);
@@ -65,7 +68,7 @@ export function parseUtcDate(dateStr: string): Date {
   return new Date(iso);
 }
 
-export function shouldTriggerEvent(event: any, now: Date): boolean {
+export function shouldTriggerEvent(event: any, now: Date, guildTimezone?: string): boolean {
   const { schedule } = event;
   
   // For interval-based events
@@ -90,8 +93,10 @@ export function shouldTriggerEvent(event: any, now: Date): boolean {
   
   // For hourly events with specific times
   if (schedule.hours) {
-    const currentHour = getHourInTimezone(now, schedule.timezone);
-    const currentMinute = now.getUTCMinutes();
+    const effectiveTz = normalizeTimezone(guildTimezone || schedule.timezone);
+    const zoned = getZonedParts(now, effectiveTz);
+    const currentHour = zoned.hour;
+    const currentMinute = zoned.minute;
     const targetMinute = schedule.minutes ?? 0;
 
     // Check if current hour matches any scheduled hour
@@ -119,16 +124,6 @@ export function shouldTriggerEvent(event: any, now: Date): boolean {
   }
 
   return false;
-}
-
-function getHourInTimezone(date: Date, timezone: string): number {
-  if (timezone === 'GMT' || timezone === 'UTC') {
-    return date.getUTCHours();
-  }
-  
-  // For other timezones, you could use Intl.DateTimeFormat or a library
-  // For now, we only support GMT as specified in requirements
-  return date.getUTCHours();
 }
 
 // Manual trigger for testing

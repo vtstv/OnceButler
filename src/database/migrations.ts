@@ -1597,4 +1597,47 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
   `);
 
   runRpgUpdatesV2Migrations(db);
+
+  // Global per-guild timezone (replaces separate RPG / LFG / Birthdays timezones)
+  try {
+    db.exec("ALTER TABLE guild_settings ADD COLUMN timezone TEXT DEFAULT 'Europe/Berlin'");
+  } catch (e: any) {
+    if (!e?.message?.includes('duplicate column')) console.warn('Migration guild_settings.timezone:', e?.message);
+  }
+  const tzMigrated = db
+    .prepare(`SELECT value FROM bot_global_settings WHERE key = 'guild_timezone_migration_v1'`)
+    .get() as { value: string } | undefined;
+  if (!tzMigrated) {
+    const guilds = db
+      .prepare(`SELECT guildId, economyTimezone, lfgTimezone, birthdaysTimezone FROM guild_settings`)
+      .all() as Array<{
+        guildId: string;
+        economyTimezone?: string | null;
+        lfgTimezone?: string | null;
+        birthdaysTimezone?: string | null;
+      }>;
+    const updateTz = db.prepare(`UPDATE guild_settings SET timezone = ? WHERE guildId = ?`);
+    const backfill = db.transaction(() => {
+      for (const g of guilds) {
+        const econ = (g.economyTimezone ?? '').trim();
+        const bday = (g.birthdaysTimezone ?? '').trim();
+        const lfg = (g.lfgTimezone ?? '').trim();
+        let chosen = 'Europe/Berlin';
+        if (econ && econ !== 'Europe/Berlin') {
+          chosen = econ;
+        } else if (bday && bday !== 'UTC' && bday !== 'Europe/Berlin') {
+          chosen = bday;
+        } else if (lfg && lfg !== 'Europe/Berlin') {
+          chosen = lfg;
+        }
+        updateTz.run(chosen, g.guildId);
+      }
+      db.prepare(`
+        INSERT INTO bot_global_settings (key, value, updated_at)
+        VALUES ('guild_timezone_migration_v1', '1', ?)
+        ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at
+      `).run(Date.now());
+    });
+    backfill();
+  }
 }

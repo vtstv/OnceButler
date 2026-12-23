@@ -132,7 +132,7 @@ export type BossScheduleDecision = {
 
 export type BossScheduleSettings = Pick<
   GuildSettings,
-  | 'economyTimezone'
+  | 'timezone'
   | 'economyBossSpawnMode'
   | 'economyBossIntervalHours'
   | 'economyBossWindowStartHour'
@@ -150,7 +150,7 @@ export function evaluateBossSpawnSchedule(
   rng: () => number = Math.random
 ): BossScheduleDecision {
   const mode = normalizeBossSpawnMode(settings.economyBossSpawnMode);
-  const tz = normalizeTimezone(settings.economyTimezone);
+  const tz = normalizeTimezone(settings.timezone);
   const lastBossAt = settings.economyLastBossAt ?? 0;
 
   if (mode === 'interval') {
@@ -286,7 +286,7 @@ export function computeNextScheduledBossAt(
   nowMs: number
 ): number | null {
   const mode = normalizeBossSpawnMode(settings.economyBossSpawnMode);
-  const tz = normalizeTimezone(settings.economyTimezone);
+  const tz = normalizeTimezone(settings.timezone);
 
   if (mode === 'interval') {
     const intervalMs = Math.max(1, settings.economyBossIntervalHours ?? 24) * 3_600_000;

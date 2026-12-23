@@ -15,6 +15,7 @@ const moduleLocaleSchema = z.enum(['auto', 'en', 'ru', 'de']).optional();
 export const guildSettingsPatchSchema = z
   .object({
     language: z.enum(['en', 'ru', 'de']).optional(),
+    timezone: z.string().min(1).max(64).optional(),
     rolePreset: z.enum(['en', 'ru']).optional(),
     setupComplete: z.boolean().optional(),
     enableRoleColors: z.boolean().optional(),
