@@ -1170,5 +1170,9 @@
   "rpg.card.recommended": "RECOMMENDED",
   "rpg.card.victory": "VICTORY",
   "rpg.card.defeat": "DEFEAT",
-  "rpg.card.challengeShort": "CHALLENGE"
+  "rpg.card.challengeShort": "CHALLENGE",
+  "rpg.hero.switchToText": "Text mode",
+  "rpg.hero.switchToCards": "Card mode",
+  "rpg.v2.uiModeText": "📝 Switched to classic text mode (personal setting).",
+  "rpg.v2.uiModeCards": "🖼️ Switched to graphical card mode (personal setting)."
 }

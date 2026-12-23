@@ -1170,5 +1170,9 @@
   "rpg.card.recommended": "РЕКОМЕНДУЕТСЯ",
   "rpg.card.victory": "ПОБЕДА",
   "rpg.card.defeat": "ПОРАЖЕНИЕ",
-  "rpg.card.challengeShort": "ИСПЫТАНИЕ"
+  "rpg.card.challengeShort": "ИСПЫТАНИЕ",
+  "rpg.hero.switchToText": "Текстовый вид",
+  "rpg.hero.switchToCards": "Вид карточками",
+  "rpg.v2.uiModeText": "📝 Включён текстовый режим ответов (только для вас).",
+  "rpg.v2.uiModeCards": "🖼️ Включён режим графических карточек (только для вас)."
 }

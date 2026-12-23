@@ -1170,5 +1170,9 @@
   "rpg.card.recommended": "EMPFOHLEN",
   "rpg.card.victory": "SIEG",
   "rpg.card.defeat": "NIEDERLAGE",
-  "rpg.card.challengeShort": "HERAUSFORDERUNG"
+  "rpg.card.challengeShort": "HERAUSFORDERUNG",
+  "rpg.hero.switchToText": "Textmodus",
+  "rpg.hero.switchToCards": "Kartenmodus",
+  "rpg.v2.uiModeText": "📝 Klassischer Textmodus aktiviert (persönliche Einstellung).",
+  "rpg.v2.uiModeCards": "🖼️ Grafischer Kartenmodus aktiviert (persönliche Einstellung)."
 }

@@ -453,7 +453,7 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
       }),
     });
 
-  const components: ActionRowBuilder<StringSelectMenuBuilder>[] = [];
+  const components: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>> = [];
   if (settings.economyEnableClasses) {
     components.push(
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
@@ -578,6 +578,17 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
                 .setDescription(tRpg(locale, 'rpg.panel.mountAdoptDesc', { coins: mountBaseCost, emoji: plainCurrency, bonus: m.desc[locale] }).slice(0, 100));
             })
           )
+      )
+    );
+  }
+  if (components.length < 5) {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('rpg_hero:ui_mode:cards')
+          .setLabel(tRpg(locale, 'rpg.hero.switchToCards'))
+          .setEmoji('🖼️')
+          .setStyle(ButtonStyle.Secondary)
       )
     );
   }

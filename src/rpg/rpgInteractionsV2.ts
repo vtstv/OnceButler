@@ -26,7 +26,7 @@ import { buildMarketSellView } from './rpgMarketSellView.js';
 import { isValidMountKey, performMountAction } from './rpgMounts.js';
 import { buildClansView, buildCraftView, buildHeroView, buildMarketView, buildQuestsView } from './rpgPanelsV2.js';
 import { claimDailyQuest, type QuestKey } from './rpgQuestsService.js';
-import { isCardUiEnabled } from './cards/cardConfig.js';
+import { isCardUiEnabledForUser, setUserDiscordUiMode } from './cards/cardConfig.js';
 import { buildCraftCardView, type CardNotice } from './cards/forgeCardView.js';
 import { buildHeroCardView } from './cards/heroCardView.js';
 
@@ -37,7 +37,7 @@ async function buildCraftPayload(
   notice?: CardNotice,
   page = 0
 ) {
-  if (!isCardUiEnabled(settings)) {
+  if (!isCardUiEnabledForUser(guild.id, userId, settings)) {
     return { isCard: false as const, payload: buildCraftView(guild, userId, settings) };
   }
   try {
@@ -55,7 +55,7 @@ async function buildHeroPayload(
   displayName?: string,
   notice?: CardNotice
 ) {
-  if (!isCardUiEnabled(settings)) {
+  if (!isCardUiEnabledForUser(guild.id, userId, settings)) {
     return { isCard: false as const, payload: buildHeroView(guild, userId, settings) };
   }
   try {
@@ -123,6 +123,29 @@ export async function handleRpgV2Interaction(
     }
     if (id === 'rpg_v2:clans') {
       await interaction.reply({ ...buildClansView(guild, interaction.user.id, settings), flags: MessageFlags.Ephemeral });
+      return true;
+    }
+    if (id === 'rpg_hero:ui_mode:text' || id === 'rpg_hero:ui_mode:cards') {
+      const nextMode = id.endsWith(':text') ? 'text' : 'cards';
+      setUserDiscordUiMode(guild.id, interaction.user.id, nextMode);
+      const memberName = interaction.member && 'displayName' in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName;
+      const msg = tRpg(locale, nextMode === 'text' ? 'rpg.v2.uiModeText' : 'rpg.v2.uiModeCards');
+      const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, {
+        tone: 'success',
+        text: msg,
+      });
+      await interaction.update({
+        content: '',
+        embeds: 'embeds' in payload ? payload.embeds : [],
+        files: 'files' in payload ? payload.files : [],
+        attachments: [],
+        components: payload.components,
+      }).catch(() => {});
+      if (!isCard) {
+        await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
       return true;
     }
     if (id === 'rpg_v2:hero') {

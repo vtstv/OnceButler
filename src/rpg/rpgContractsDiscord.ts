@@ -30,7 +30,7 @@ import {
 } from './rpgContractsService.js';
 import { getCurrencyEmoji, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import type { Locale } from '../utils/i18n.js';
-import { isCardUiEnabled } from './cards/cardConfig.js';
+import { isCardUiEnabledForUser } from './cards/cardConfig.js';
 import {
   buildContractResultCard,
   buildContractTargetCard,
@@ -280,7 +280,7 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
   if (action === 'open') {
     const view = buildContractsOverviewView(guild, interaction.user.id, settings);
     let payload: Record<string, unknown> = { embeds: view.embeds, files: [], attachments: [], components: view.components };
-    if (isCardUiEnabled(settings)) {
+    if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
       try {
         const file = await buildContractsOverviewCard(guild, interaction.user.id, settings);
         payload = { content: '', embeds: [], files: [file], attachments: [], components: view.components };
@@ -302,7 +302,7 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
     const targetId = parts[2] ?? '';
     const view = buildContractTargetView(guild, interaction.user.id, targetId, settings);
     let payload: Record<string, unknown> = { embeds: view.embeds, files: [], attachments: [], components: view.components };
-    if (isCardUiEnabled(settings)) {
+    if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
       try {
         const file = await buildContractTargetCard(guild, interaction.user.id, targetId, settings);
         payload = { content: '', embeds: [], files: [file], attachments: [], components: view.components };
@@ -330,7 +330,7 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
         : tRpg(locale, 'rpg.contracts.rewardClaimedTokens', { tier, amount: res.tokensGranted ?? 0 })
       : `❌ ${res.error}`;
     const view = buildContractsOverviewView(guild, interaction.user.id, settings);
-    if (isCardUiEnabled(settings)) {
+    if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
       try {
         const file = await buildContractsOverviewCard(guild, interaction.user.id, settings, { tone: res.ok ? 'success' : 'error', text });
         await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: view.components }).catch(() => {});
@@ -356,7 +356,7 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
       ? tRpg(locale, 'rpg.contracts.exchanged', { tokens: res.tokensSpent ?? 0, shards: res.shardsGranted ?? 0 })
       : `❌ ${res.error}`;
     const view = buildContractsOverviewView(guild, interaction.user.id, settings);
-    if (isCardUiEnabled(settings)) {
+    if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
       try {
         const file = await buildContractsOverviewCard(guild, interaction.user.id, settings, { tone: res.ok ? 'success' : 'error', text });
         await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: view.components }).catch(() => {});
@@ -400,7 +400,7 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
               ? tRpg(locale, 'rpg.contracts.dailyLimit', { used: res.dailyWinsUsed ?? 0, limit: res.dailyWinLimit ?? 0 })
               : `❌ ${res.error}`;
       const view = buildContractTargetView(guild, interaction.user.id, targetId, settings, msg);
-      if (isCardUiEnabled(settings)) {
+      if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
         try {
           const file = await buildContractTargetCard(guild, interaction.user.id, targetId, settings, msg);
           await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: view.components }).catch(() => {});
@@ -470,7 +470,7 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
         .setStyle(ButtonStyle.Secondary)
     );
 
-    if (isCardUiEnabled(settings)) {
+    if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
       try {
         const file = await buildContractResultCard(guild, settings, a);
         await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: [row] }).catch(() => {});

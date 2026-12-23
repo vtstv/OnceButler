@@ -42,7 +42,7 @@ import {
   buildWalletView,
   normalizeShopTab,
 } from './rpgHubService.js';
-import { isCardUiEnabled } from './cards/cardConfig.js';
+import { isCardUiEnabledForUser } from './cards/cardConfig.js';
 import type { CardNotice } from './cards/forgeCardView.js';
 import { buildInventoryCardView } from './cards/inventoryCardView.js';
 import { buildShopCardView, type ShopCardTab } from './cards/shopCardView.js';
@@ -55,7 +55,7 @@ async function buildShopPayload(
   page = 0,
   notice?: CardNotice
 ) {
-  if (!isCardUiEnabled(settings)) {
+  if (!isCardUiEnabledForUser(guild.id, userId, settings)) {
     return { isCard: false as const, payload: buildShopMenuView(guild, userId, settings, tab, page) };
   }
   try {
@@ -73,7 +73,7 @@ async function buildInventoryPayload(
   page = 0,
   notice?: CardNotice
 ) {
-  if (!isCardUiEnabled(settings)) {
+  if (!isCardUiEnabledForUser(guild.id, userId, settings)) {
     return { isCard: false as const, payload: buildInventoryMenuView(guild, userId, settings) };
   }
   try {
@@ -356,7 +356,7 @@ export async function handleRpgInteraction(
             : res.code === 'DISCORD_UNAVAILABLE'
               ? tRpg(locale, 'rpg.int.roleDiscordUnavailable')
               : `❌ ${res.error}`;
-        if (isCardUiEnabled(settings)) {
+        if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
           const { payload } = await buildShopPayload(guild, interaction.user.id, settings, 'roles', page, { tone: 'error', text: errText });
           await interaction.update(payload).catch(() => {});
         } else {
@@ -392,7 +392,7 @@ export async function handleRpgInteraction(
       const res = purchaseItemDefinition(guild.id, interaction.user.id, itemId);
       if (!res.success || !res.item) {
         const errText = `❌ ${res.error}`;
-        if (isCardUiEnabled(settings)) {
+        if (isCardUiEnabledForUser(guild.id, interaction.user.id, settings)) {
           const { payload } = await buildShopPayload(guild, interaction.user.id, settings, tab, page, { tone: 'error', text: errText });
           await interaction.update(payload).catch(() => {});
         } else {

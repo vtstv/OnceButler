@@ -5,6 +5,8 @@
 import {
   ActionRowBuilder,
   AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   type Guild,
@@ -373,8 +375,8 @@ export async function buildHeroCardView(
   const rendered = await renderSvgToPng(parts.join('\n'), `hero:${guild.id}`, 870);
   const file = new AttachmentBuilder(rendered.buffer, { name: 'hero.png' });
 
-  // Exact same component order: [0] class, [1] pet, [2] title, [3] mount
-  const components: ActionRowBuilder<StringSelectMenuBuilder>[] = [];
+  // Exact same component order: [0] class, [1] pet, [2] title, [3] mount, [4] personal UI mode toggle
+  const components: Array<ActionRowBuilder<StringSelectMenuBuilder | ButtonBuilder>> = [];
   if (settings.economyEnableClasses) {
     components.push(
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
@@ -509,6 +511,18 @@ export async function buildHeroCardView(
                 .setDescription(stripMarkdownAndEmoji(tRpg(locale, 'rpg.panel.mountAdoptDesc', { coins: mountBaseCost, emoji: plainCurrency, bonus: m.desc[locale] })).slice(0, 100));
             })
           )
+      )
+    );
+  }
+
+  if (components.length < 5) {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId('rpg_hero:ui_mode:text')
+          .setLabel(tRpg(locale, 'rpg.hero.switchToText'))
+          .setEmoji('📝')
+          .setStyle(ButtonStyle.Secondary)
       )
     );
   }
