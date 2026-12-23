@@ -69,12 +69,12 @@ export async function warmUpCardRenderer(): Promise<void> {
   console.log(`[card-ui] Renderer warmed up in ${ms}ms with ${fontFiles.length} staged font file(s)`);
 }
 
-export async function renderSvgToPng(svg: string, tag: string): Promise<RenderedCard> {
+export async function renderSvgToPng(svg: string, tag: string, targetWidth?: number): Promise<RenderedCard> {
   const start = performance.now();
   const Resvg = await getResvg();
   const fontFiles = resolveFontFiles();
   const resvg = new Resvg(svg, {
-    fitTo: { mode: 'original' },
+    fitTo: targetWidth ? { mode: 'width', value: targetWidth } : { mode: 'original' },
     font: {
       fontFiles,
       loadSystemFonts: false,

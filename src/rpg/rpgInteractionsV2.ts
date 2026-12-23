@@ -34,13 +34,14 @@ async function buildCraftPayload(
   guild: NonNullable<ButtonInteraction['guild']>,
   userId: string,
   settings: ReturnType<typeof getGuildSettings>,
-  notice?: CardNotice
+  notice?: CardNotice,
+  page = 0
 ) {
-  if (!isCardUiEnabled(guild.id)) {
+  if (!isCardUiEnabled(settings)) {
     return { isCard: false as const, payload: buildCraftView(guild, userId, settings) };
   }
   try {
-    return { isCard: true as const, payload: await buildCraftCardView(guild, userId, settings, notice) };
+    return { isCard: true as const, payload: await buildCraftCardView(guild, userId, settings, notice, page) };
   } catch (err) {
     console.error('[card-ui] Forge render failed, falling back to embed:', err);
     return { isCard: false as const, payload: buildCraftView(guild, userId, settings) };
@@ -54,7 +55,7 @@ async function buildHeroPayload(
   displayName?: string,
   notice?: CardNotice
 ) {
-  if (!isCardUiEnabled(guild.id)) {
+  if (!isCardUiEnabled(settings)) {
     return { isCard: false as const, payload: buildHeroView(guild, userId, settings) };
   }
   try {
@@ -99,6 +100,14 @@ export async function handleRpgV2Interaction(
     }
     if (id === 'rpg_v2:quests') {
       await interaction.reply({ ...buildQuestsView(guild, interaction.user.id, settings), flags: MessageFlags.Ephemeral });
+      return true;
+    }
+    if (id.startsWith('rpg_craft:page:')) {
+      const t0 = performance.now();
+      const page = Number.parseInt(id.split(':')[2] ?? '0', 10) || 0;
+      const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings, undefined, page);
+      await interaction.update(payload).catch(() => {});
+      if (isCard) console.log(`[card-ui] ack forge page: ${Math.round(performance.now() - t0)}ms`);
       return true;
     }
     if (id === 'rpg_v2:craft') {
@@ -196,15 +205,16 @@ export async function handleRpgV2Interaction(
   if (interaction.isStringSelectMenu()) {
     if (id === 'rpg_craft:action') {
       const t0 = performance.now();
-      const [act, rawItem] = (interaction.values[0] ?? '').split(':');
+      const [act, rawItem, rawPage] = (interaction.values[0] ?? '').split(':');
       const itemId = Number.parseInt(rawItem ?? '', 10);
+      const page = Number.parseInt(rawPage ?? '0', 10) || 0;
       if (act === 'salvage') {
         const res = salvageItem(guild.id, interaction.user.id, itemId, settings);
         const msg = res.ok
           ? tRpg(locale, 'rpg.v2.salvaged', { item: localizeRpgItemName(res.itemName ?? '', locale), coins: res.coins ?? 0, emoji, shards: res.shards ?? 0 })
           : `❌ ${res.error}`;
         const notice: CardNotice = { tone: res.ok ? 'success' : 'error', text: msg };
-        const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings, notice);
+        const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings, notice, page);
         await interaction.update(payload).catch(() => {});
         if (isCard) {
           console.log(`[card-ui] ack forge salvage: ${Math.round(performance.now() - t0)}ms`);
@@ -219,7 +229,7 @@ export async function handleRpgV2Interaction(
             : tRpg(locale, 'rpg.v2.upgradeFailed', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })
           : `❌ ${res.error}`;
         const notice: CardNotice = { tone: res.ok ? (res.succeeded ? 'success' : 'warn') : 'error', text: msg };
-        const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings, notice);
+        const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings, notice, page);
         await interaction.update(payload).catch(() => {});
         if (isCard) {
           console.log(`[card-ui] ack forge upgrade: ${Math.round(performance.now() - t0)}ms`);

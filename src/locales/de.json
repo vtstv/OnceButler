@@ -1156,5 +1156,6 @@
   "rpg.card.rarity.uncommon": "Ungewöhnlich",
   "rpg.card.rarity.rare": "Selten",
   "rpg.card.rarity.epic": "Episch",
-  "rpg.card.rarity.legendary": "Legendär"
+  "rpg.card.rarity.legendary": "Legendär",
+  "rpg.card.mountShort": "Reittier"
 }

@@ -1156,5 +1156,6 @@
   "rpg.card.rarity.uncommon": "Необычный",
   "rpg.card.rarity.rare": "Редкий",
   "rpg.card.rarity.epic": "Эпический",
-  "rpg.card.rarity.legendary": "Легендарный"
+  "rpg.card.rarity.legendary": "Легендарный",
+  "rpg.card.mountShort": "Маунт"
 }

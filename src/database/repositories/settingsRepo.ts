@@ -131,6 +131,7 @@ export interface GuildSettings {
   economyDuelDmNotifications: boolean;
   economyMpDeleteExpired: boolean;
   economyDropDeleteExpired: boolean;
+  economyDiscordCardUi: boolean;
   economyBankCooldownMinutes: number;
   economyBankDailyLimit: number;
   economyBankWithdrawFeePct: number;
@@ -391,6 +392,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyDuelDmNotifications: false,
   economyMpDeleteExpired: false,
   economyDropDeleteExpired: true,
+  economyDiscordCardUi: true,
   economyBankCooldownMinutes: 0,
   economyBankDailyLimit: 0,
   economyBankWithdrawFeePct: 0,
@@ -604,7 +606,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyPassiveEnergyRegenEnabled, economyPassiveEnergyRegenHoursToFull, economyLastEnergyRegenAt,
            economyRestEnabled, economyRestEnergy, economyRestCooldownMinutes,
            economyDailyEnergyBonus, economyQuestEnergyBonus, economyCraftPotionShardCost,
-           economyDuelDmNotifications, economyMpDeleteExpired, economyDropDeleteExpired,
+           economyDuelDmNotifications, economyMpDeleteExpired, economyDropDeleteExpired, economyDiscordCardUi,
            economyBankCooldownMinutes, economyBankDailyLimit, economyBankWithdrawFeePct,
            economyVoiceEnergyRegenEnabled, economyVoiceEnergyPerMinute,
            enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
@@ -753,6 +755,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyDuelDmNotifications: row.economyDuelDmNotifications === 1,
     economyMpDeleteExpired: row.economyMpDeleteExpired === 1,
     economyDropDeleteExpired: row.economyDropDeleteExpired !== 0,
+    economyDiscordCardUi: row.economyDiscordCardUi !== 0,
     economyBankCooldownMinutes: Math.max(0, Number(row.economyBankCooldownMinutes ?? 0)),
     economyBankDailyLimit: Math.max(0, Number(row.economyBankDailyLimit ?? 0)),
     economyBankWithdrawFeePct: Math.max(0, Math.min(50, Number(row.economyBankWithdrawFeePct ?? 0))),
@@ -939,7 +942,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyPassiveEnergyRegenEnabled, economyPassiveEnergyRegenHoursToFull, economyLastEnergyRegenAt,
                                 economyRestEnabled, economyRestEnergy, economyRestCooldownMinutes,
                                 economyDailyEnergyBonus, economyQuestEnergyBonus, economyCraftPotionShardCost,
-                                economyDuelDmNotifications, economyMpDeleteExpired, economyDropDeleteExpired,
+                                economyDuelDmNotifications, economyMpDeleteExpired, economyDropDeleteExpired, economyDiscordCardUi,
                                 economyBankCooldownMinutes, economyBankDailyLimit, economyBankWithdrawFeePct,
                                 economyVoiceEnergyRegenEnabled, economyVoiceEnergyPerMinute,
                                 enableGiveaways, giveawayMinDuration, giveawayMaxDuration, giveawayMaxWinners, giveawayDmWinners,
@@ -966,7 +969,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(241).fill('?').join(', ')})
+    VALUES (${Array(242).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -1084,6 +1087,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyDuelDmNotifications = excluded.economyDuelDmNotifications,
       economyMpDeleteExpired = excluded.economyMpDeleteExpired,
       economyDropDeleteExpired = excluded.economyDropDeleteExpired,
+      economyDiscordCardUi = excluded.economyDiscordCardUi,
       economyBankCooldownMinutes = excluded.economyBankCooldownMinutes,
       economyBankDailyLimit = excluded.economyBankDailyLimit,
       economyBankWithdrawFeePct = excluded.economyBankWithdrawFeePct,
@@ -1326,6 +1330,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyDuelDmNotifications ? 1 : 0,
     merged.economyMpDeleteExpired ? 1 : 0,
     merged.economyDropDeleteExpired ? 1 : 0,
+    merged.economyDiscordCardUi ? 1 : 0,
     merged.economyBankCooldownMinutes,
     merged.economyBankDailyLimit,
     merged.economyBankWithdrawFeePct,
