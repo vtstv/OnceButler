@@ -10,6 +10,8 @@ import { closeDb } from './database/db.js';
 import { stopTickScheduler } from './scheduler/tickScheduler.js';
 import { initLocales } from './utils/i18n.js';
 import { startControlApi, stopControlApi } from './api/server.js';
+import { hasAnyCardUiGuild } from './rpg/cards/cardConfig.js';
+import { warmUpCardRenderer } from './rpg/cards/cardRenderer.js';
 
 async function main(): Promise<void> {
   console.log('Starting OnceButler...');
@@ -27,6 +29,12 @@ async function main(): Promise<void> {
 
   await startControlApi(client);
   await loginClient(client);
+
+  if (hasAnyCardUiGuild()) {
+    void warmUpCardRenderer().catch((err) => {
+      console.error('[card-ui] Renderer warm-up failed:', err);
+    });
+  }
 
   process.on('SIGINT', () => void shutdown(client));
   process.on('SIGTERM', () => void shutdown(client));

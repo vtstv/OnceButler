@@ -1144,5 +1144,18 @@
   "rpg.v2.mountSwitched": "🐎 Mount switched for free (Lv.{level})!",
   "rpg.v2.mountAlreadyActive": "🐎 This mount is already active (Lv.{level}).",
   "rpg.v2.mountActionRequired": "⚠️ Mount menu updated. Please choose an action again.",
-  "rpg.v2.mountStaleConfirm": "⚠️ Mount level or cost changed. Refresh the menu and confirm again."
+  "rpg.v2.mountStaleConfirm": "⚠️ Mount level or cost changed. Refresh the menu and confirm again.",
+  "rpg.card.equipped": "Equipped",
+  "rpg.card.consumable": "Consumable",
+  "rpg.card.safeLabel": "Safe",
+  "rpg.card.itemsShown": "Showing: {shown} of {total}",
+  "rpg.card.heroLabel": "Hero",
+  "rpg.card.active": "Active",
+  "rpg.card.next": "Next",
+  "rpg.card.rarity.common": "Common",
+  "rpg.card.rarity.uncommon": "Uncommon",
+  "rpg.card.rarity.rare": "Rare",
+  "rpg.card.rarity.epic": "Epic",
+  "rpg.card.rarity.legendary": "Legendary",
+  "rpg.card.mountShort": "Mount"
 }

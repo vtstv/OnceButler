@@ -25,6 +25,7 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY data ./data
+COPY assets ./assets
 COPY src/locales ./dist/locales
 
 ENV NODE_ENV=production
