@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getCachedCard, getCardCacheStats, makeCardCacheKey, setCachedCard } from './cardCache.js';
 
 type ResvgCtor = typeof import('@resvg/resvg-js').Resvg;
 
@@ -54,6 +55,7 @@ export interface RenderedCard {
   buffer: Buffer;
   renderMs: number;
   bytes: number;
+  cacheHit: boolean;
 }
 
 /** Preloads @resvg/resvg-js and stages static fonts in tmpfs so clicks stay fast. */
@@ -71,6 +73,15 @@ export async function warmUpCardRenderer(): Promise<void> {
 
 export async function renderSvgToPng(svg: string, tag: string, targetWidth?: number): Promise<RenderedCard> {
   const start = performance.now();
+  const cacheKey = makeCardCacheKey(svg, targetWidth);
+  const cached = getCachedCard(cacheKey);
+  if (cached) {
+    const ms = Math.round(performance.now() - start);
+    const stats = getCardCacheStats();
+    console.log(`[card-ui] ${tag}: CACHE HIT ${ms}ms, ${(cached.length / 1024).toFixed(1)}KB, cache=${stats.entries}/${stats.totalKb}KB`);
+    return { buffer: cached, renderMs: ms, bytes: cached.length, cacheHit: true };
+  }
+
   const Resvg = await getResvg();
   const fontFiles = resolveFontFiles();
   const resvg = new Resvg(svg, {
@@ -84,8 +95,10 @@ export async function renderSvgToPng(svg: string, tag: string, targetWidth?: num
   const rendered = resvg.render();
   const png = rendered.asPng();
   const buffer = Buffer.from(png);
+  setCachedCard(cacheKey, buffer);
   const renderMs = Math.round(performance.now() - start);
   const memRssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
-  console.log(`[card-ui] ${tag}: ${renderMs}ms, ${(buffer.length / 1024).toFixed(1)}KB, rss=${memRssMb}MB`);
-  return { buffer, renderMs, bytes: buffer.length };
+  const stats = getCardCacheStats();
+  console.log(`[card-ui] ${tag}: ${renderMs}ms, ${(buffer.length / 1024).toFixed(1)}KB, rss=${memRssMb}MB, cache=${stats.entries}/${stats.totalKb}KB`);
+  return { buffer, renderMs, bytes: buffer.length, cacheHit: false };
 }
