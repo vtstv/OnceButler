@@ -1158,9 +1158,5 @@
   "rpg.card.rarity.epic": "Epic",
   "rpg.card.rarity.legendary": "Legendary",
   "rpg.card.mountShort": "Mount",
-  "rpg.card.hubSeason": "Season {num}",
-  "rpg.card.hubPlayers": "Players",
-  "rpg.card.hubCirculation": "Circulation",
-  "rpg.card.hubClans": "Clans",
-  "rpg.card.hubMarket": "Market Lots"
+  "rpg.card.hubSeason": "Season {num}"
 }
