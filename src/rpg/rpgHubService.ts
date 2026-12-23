@@ -28,8 +28,98 @@ import { getCurrencyEmoji, getCurrencyName, localizeRpgItemName, parseEmbedColor
 import { getPowerEmojiString, getRpgItemEmojiString, getRpgItemSelectEmoji, RPG_POWER_EMOJI, stripLeadingEmoji } from './rpgItemEmojis.js';
 import { HUNT_TIERS } from './rpgCombat.js';
 import { getTopPower } from './rpgPowerService.js';
+import { isCardUiEnabled } from './cards/cardConfig.js';
+import { buildHubCardAttachment } from './cards/hubCardView.js';
 
 export type LeaderboardMode = 'power' | 'wealth';
+
+function buildHubButtonRows(guild: Guild, settings: GuildSettings): ActionRowBuilder<ButtonBuilder>[] {
+  const locale = resolveEconomyLocale(settings, guild.preferredLocale);
+  const globalCfg = getGlobalEconomyRpgConfig();
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+
+  // Row 1 — Play & Daily Actions
+  const playRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId('rpg_hub:daily').setLabel(tRpg(locale, 'rpg.hub.btnDaily')).setEmoji('🎁').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('rpg_hub:work').setLabel(tRpg(locale, 'rpg.hub.btnWork')).setEmoji('💼').setStyle(ButtonStyle.Secondary)
+  );
+  if (settings.economyEnableRpg && settings.economyEnablePve && globalCfg.allowPveGlobal) {
+    playRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_hub:hunt').setLabel(tRpg(locale, 'rpg.hub.btnHunt')).setEmoji('⚔️').setStyle(ButtonStyle.Danger)
+    );
+  }
+  if (settings.economyEnableRpg && settings.economyEnableContracts) {
+    playRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_contracts:open').setLabel(tRpg(locale, 'rpg.hub.btnContracts')).setEmoji('📜').setStyle(ButtonStyle.Primary)
+    );
+  }
+  if (settings.economyEnableRpg && settings.economyEnableQuests) {
+    playRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_v2:quests').setLabel(tRpg(locale, 'rpg.hub.btnQuests')).setEmoji('📋').setStyle(ButtonStyle.Success)
+    );
+  }
+  rows.push(playRow);
+
+  // Row 2 — Character & Gear
+  const charRow = new ActionRowBuilder<ButtonBuilder>();
+  if (settings.economyEnableRpg) {
+    charRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_v2:hero').setLabel(tRpg(locale, 'rpg.hub.btnHero')).setEmoji('🎭').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('rpg_hub:inventory').setLabel(tRpg(locale, 'rpg.hub.btnInventory')).setEmoji('🎒').setStyle(ButtonStyle.Secondary)
+    );
+    if (settings.economyEnableCrafting) {
+      charRow.addComponents(
+        new ButtonBuilder().setCustomId('rpg_v2:craft').setLabel(tRpg(locale, 'rpg.hub.btnForge')).setEmoji('⚒️').setStyle(ButtonStyle.Secondary)
+      );
+    }
+  }
+  charRow.addComponents(
+    new ButtonBuilder().setCustomId('rpg_hub:wallet').setLabel(tRpg(locale, 'rpg.hub.btnWallet')).setEmoji('💰').setStyle(ButtonStyle.Secondary)
+  );
+  rows.push(charRow);
+
+  // Row 3 — Town & Social
+  const townRow = new ActionRowBuilder<ButtonBuilder>();
+  if (settings.economyEnableShop) {
+    townRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_hub:shop').setLabel(tRpg(locale, 'rpg.hub.btnShop')).setEmoji('🏪').setStyle(ButtonStyle.Secondary)
+    );
+  }
+  if (settings.economyEnableRpg && settings.economyEnableMarket) {
+    townRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_v2:market').setLabel(tRpg(locale, 'rpg.hub.btnMarket')).setEmoji('🛒').setStyle(ButtonStyle.Secondary)
+    );
+  }
+  if (settings.economyEnableRpg && settings.economyEnableClans) {
+    townRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_v2:clans').setLabel(tRpg(locale, 'rpg.hub.btnClans')).setEmoji('🏰').setStyle(ButtonStyle.Secondary)
+    );
+  }
+  if (settings.economyEnableCasino) {
+    townRow.addComponents(
+      new ButtonBuilder().setCustomId('rpg_hub:casino').setLabel(tRpg(locale, 'rpg.hub.btnCasino')).setEmoji('🎲').setStyle(ButtonStyle.Secondary)
+    );
+  }
+  townRow.addComponents(
+    new ButtonBuilder().setCustomId('rpg_hub:leaderboard').setLabel(tRpg(locale, 'rpg.hub.btnTop')).setEmoji('🏆').setStyle(ButtonStyle.Secondary)
+  );
+  rows.push(townRow);
+
+  // Row 4 — Web Client
+  if (settings.economyEnableRpg) {
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel(tRpg(locale, 'rpg.hub.btnPlayWeb'))
+          .setEmoji('🌐')
+          .setStyle(ButtonStyle.Link)
+          .setURL(`https://rpg.murr.li/play/${guild.id}`)
+      )
+    );
+  }
+
+  return rows;
+}
 
 export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
   embeds: EmbedBuilder[];
@@ -38,7 +128,6 @@ export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
   const locale = resolveEconomyLocale(settings, guild.preferredLocale);
   const emoji = getCurrencyEmoji(settings);
   const name = getCurrencyName(settings);
-  const globalCfg = getGlobalEconomyRpgConfig();
 
   const title = settings.economyHubTitle?.trim() || tRpg(locale, 'rpg.hub.defaultTitle', { emoji });
   const description = settings.economyHubDescription?.trim() || tRpg(locale, 'rpg.hub.defaultDesc', { name });
@@ -63,77 +152,7 @@ export function buildHubPanelMessage(guild: Guild, settings: GuildSettings): {
       }
     );
 
-  const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId('rpg_hub:wallet').setLabel(tRpg(locale, 'rpg.hub.btnWallet')).setEmoji('💰').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('rpg_hub:daily').setLabel(tRpg(locale, 'rpg.hub.btnDaily')).setEmoji('🎁').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId('rpg_hub:work').setLabel(tRpg(locale, 'rpg.hub.btnWork')).setEmoji('💼').setStyle(ButtonStyle.Secondary)
-  );
-
-  if (settings.economyEnableRpg && settings.economyEnablePve && globalCfg.allowPveGlobal) {
-    row1.addComponents(
-      new ButtonBuilder().setCustomId('rpg_hub:hunt').setLabel(tRpg(locale, 'rpg.hub.btnHunt')).setEmoji('⚔️').setStyle(ButtonStyle.Danger)
-    );
-  }
-
-  const row2 = new ActionRowBuilder<ButtonBuilder>();
-  if (settings.economyEnableShop) {
-    row2.addComponents(
-      new ButtonBuilder().setCustomId('rpg_hub:shop').setLabel(tRpg(locale, 'rpg.hub.btnShop')).setEmoji('🏪').setStyle(ButtonStyle.Primary)
-    );
-  }
-  if (settings.economyEnableRpg) {
-    row2.addComponents(
-      new ButtonBuilder().setCustomId('rpg_hub:inventory').setLabel(tRpg(locale, 'rpg.hub.btnInventory')).setEmoji('🎒').setStyle(ButtonStyle.Secondary)
-    );
-  }
-  if (settings.economyEnableCasino) {
-    row2.addComponents(
-      new ButtonBuilder().setCustomId('rpg_hub:casino').setLabel(tRpg(locale, 'rpg.hub.btnCasino')).setEmoji('🎲').setStyle(ButtonStyle.Secondary)
-    );
-  }
-  row2.addComponents(
-    new ButtonBuilder().setCustomId('rpg_hub:leaderboard').setLabel(tRpg(locale, 'rpg.hub.btnTop')).setEmoji('🏆').setStyle(ButtonStyle.Secondary)
-  );
-
-  const components: ActionRowBuilder<ButtonBuilder>[] = [row1, row2];
-  if (settings.economyEnableRpg) {
-    const row3 = new ActionRowBuilder<ButtonBuilder>();
-    if (settings.economyEnableQuests) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:quests').setLabel(tRpg(locale, 'rpg.hub.btnQuests')).setEmoji('📋').setStyle(ButtonStyle.Success));
-    }
-    if (settings.economyEnableCrafting) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:craft').setLabel(tRpg(locale, 'rpg.hub.btnForge')).setEmoji('⚒️').setStyle(ButtonStyle.Secondary));
-    }
-    if (settings.economyEnableMarket) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:market').setLabel(tRpg(locale, 'rpg.hub.btnMarket')).setEmoji('🛒').setStyle(ButtonStyle.Secondary));
-    }
-    if (settings.economyEnableClans) {
-      row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:clans').setLabel(tRpg(locale, 'rpg.hub.btnClans')).setEmoji('🏰').setStyle(ButtonStyle.Secondary));
-    }
-    row3.addComponents(new ButtonBuilder().setCustomId('rpg_v2:hero').setLabel(tRpg(locale, 'rpg.hub.btnHero')).setEmoji('🎭').setStyle(ButtonStyle.Primary));
-    components.push(row3);
-
-    const row4 = new ActionRowBuilder<ButtonBuilder>();
-    if (settings.economyEnableContracts) {
-      row4.addComponents(
-        new ButtonBuilder()
-          .setCustomId('rpg_contracts:open')
-          .setLabel(tRpg(locale, 'rpg.hub.btnContracts'))
-          .setEmoji('📜')
-          .setStyle(ButtonStyle.Primary)
-      );
-    }
-    row4.addComponents(
-      new ButtonBuilder()
-        .setLabel(tRpg(locale, 'rpg.hub.btnPlayWeb'))
-        .setEmoji('🌐')
-        .setStyle(ButtonStyle.Link)
-        .setURL(`https://rpg.murr.li/play/${guild.id}`)
-    );
-    components.push(row4);
-  }
-
-  return { embeds: [embed], components };
+  return { embeds: [embed], components: buildHubButtonRows(guild, settings) };
 }
 
 export async function publishRpgHub(
@@ -153,7 +172,33 @@ export async function publishRpgHub(
     return { ok: false, error: 'Target channel must be a text channel' };
   }
 
-  const payload = buildHubPanelMessage(guild, settings);
+  let payload: {
+    content?: string;
+    embeds: EmbedBuilder[];
+    files: Awaited<ReturnType<typeof buildHubCardAttachment>>[];
+    attachments: [];
+    components: ActionRowBuilder<ButtonBuilder>[];
+  };
+
+  if (isCardUiEnabled(settings)) {
+    try {
+      const file = await buildHubCardAttachment(guild, settings);
+      payload = {
+        content: '',
+        embeds: [],
+        files: [file],
+        attachments: [],
+        components: buildHubButtonRows(guild, settings),
+      };
+    } catch (err) {
+      console.error('[card-ui] Hub banner render failed, falling back to embed:', err);
+      const classic = buildHubPanelMessage(guild, settings);
+      payload = { content: '', embeds: classic.embeds, files: [], attachments: [], components: classic.components };
+    }
+  } else {
+    const classic = buildHubPanelMessage(guild, settings);
+    payload = { content: '', embeds: classic.embeds, files: [], attachments: [], components: classic.components };
+  }
 
   if (settings.economyHubMessageId && settings.economyHubChannelId === targetChannelId) {
     const existing = await channel.messages.fetch(settings.economyHubMessageId).catch(() => null);

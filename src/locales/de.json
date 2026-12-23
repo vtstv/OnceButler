@@ -1157,5 +1157,10 @@
   "rpg.card.rarity.rare": "Selten",
   "rpg.card.rarity.epic": "Episch",
   "rpg.card.rarity.legendary": "Legendär",
-  "rpg.card.mountShort": "Reittier"
+  "rpg.card.mountShort": "Reittier",
+  "rpg.card.hubSeason": "Saison {num}",
+  "rpg.card.hubPlayers": "Spieler",
+  "rpg.card.hubCirculation": "Im Umlauf",
+  "rpg.card.hubClans": "Clans",
+  "rpg.card.hubMarket": "Markt-Lose"
 }
