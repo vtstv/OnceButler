@@ -1144,5 +1144,17 @@
   "rpg.v2.mountSwitched": "🐎 Reittier kostenlos gewechselt (St.{level})!",
   "rpg.v2.mountAlreadyActive": "🐎 Dieses Reittier ist bereits aktiv (St.{level}).",
   "rpg.v2.mountActionRequired": "⚠️ Reittier-Menü aktualisiert. Bitte wähle erneut.",
-  "rpg.v2.mountStaleConfirm": "⚠️ Stufe oder Preis geändert. Bitte Menü aktualisieren und erneut bestätigen."
+  "rpg.v2.mountStaleConfirm": "⚠️ Stufe oder Preis geändert. Bitte Menü aktualisieren und erneut bestätigen.",
+  "rpg.card.equipped": "Angelegt",
+  "rpg.card.consumable": "Verbrauchbar",
+  "rpg.card.safeLabel": "Sicher",
+  "rpg.card.itemsShown": "Angezeigt: {shown} von {total}",
+  "rpg.card.heroLabel": "Held",
+  "rpg.card.active": "Aktiv",
+  "rpg.card.next": "Nächste",
+  "rpg.card.rarity.common": "Gewöhnlich",
+  "rpg.card.rarity.uncommon": "Ungewöhnlich",
+  "rpg.card.rarity.rare": "Selten",
+  "rpg.card.rarity.epic": "Episch",
+  "rpg.card.rarity.legendary": "Legendär"
 }

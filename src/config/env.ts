@@ -43,4 +43,12 @@ export const env = {
     .map(o => o.trim())
     .filter(Boolean),
   disableSchedulers: process.env.DISABLE_SCHEDULERS === 'true',
+  // Experimental Discord PNG Card UI (default OFF; comma-separated guild IDs or '*')
+  rpgCardUiAll: process.env.RPG_CARD_UI_GUILD_IDS?.trim() === '*',
+  rpgCardUiGuildIds: new Set(
+    (process.env.RPG_CARD_UI_GUILD_IDS || '')
+      .split(',')
+      .map(id => id.trim())
+      .filter(id => /^\d{17,20}$/.test(id))
+  ),
 };

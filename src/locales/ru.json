@@ -1144,5 +1144,17 @@
   "rpg.v2.mountSwitched": "🐎 Маунт переключён бесплатно (Ур.{level})!",
   "rpg.v2.mountAlreadyActive": "🐎 Этот маунт уже активен (Ур.{level}).",
   "rpg.v2.mountActionRequired": "⚠️ Меню маунтов обновилось. Пожалуйста, выберите действие заново.",
-  "rpg.v2.mountStaleConfirm": "⚠️ Уровень или цена маунта изменились. Обновите меню и подтвердите действие заново."
+  "rpg.v2.mountStaleConfirm": "⚠️ Уровень или цена маунта изменились. Обновите меню и подтвердите действие заново.",
+  "rpg.card.equipped": "Надето",
+  "rpg.card.consumable": "Расходник",
+  "rpg.card.safeLabel": "Безоп.",
+  "rpg.card.itemsShown": "Показано: {shown} из {total}",
+  "rpg.card.heroLabel": "Герой",
+  "rpg.card.active": "Активен",
+  "rpg.card.next": "След. ур.",
+  "rpg.card.rarity.common": "Обычный",
+  "rpg.card.rarity.uncommon": "Необычный",
+  "rpg.card.rarity.rare": "Редкий",
+  "rpg.card.rarity.epic": "Эпический",
+  "rpg.card.rarity.legendary": "Легендарный"
 }

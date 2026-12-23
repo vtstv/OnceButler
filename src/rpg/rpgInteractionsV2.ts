@@ -26,6 +26,44 @@ import { buildMarketSellView } from './rpgMarketSellView.js';
 import { isValidMountKey, performMountAction } from './rpgMounts.js';
 import { buildClansView, buildCraftView, buildHeroView, buildMarketView, buildQuestsView } from './rpgPanelsV2.js';
 import { claimDailyQuest, type QuestKey } from './rpgQuestsService.js';
+import { isCardUiEnabled } from './cards/cardConfig.js';
+import { buildCraftCardView, type CardNotice } from './cards/forgeCardView.js';
+import { buildHeroCardView } from './cards/heroCardView.js';
+
+async function buildCraftPayload(
+  guild: NonNullable<ButtonInteraction['guild']>,
+  userId: string,
+  settings: ReturnType<typeof getGuildSettings>,
+  notice?: CardNotice
+) {
+  if (!isCardUiEnabled(guild.id)) {
+    return { isCard: false as const, payload: buildCraftView(guild, userId, settings) };
+  }
+  try {
+    return { isCard: true as const, payload: await buildCraftCardView(guild, userId, settings, notice) };
+  } catch (err) {
+    console.error('[card-ui] Forge render failed, falling back to embed:', err);
+    return { isCard: false as const, payload: buildCraftView(guild, userId, settings) };
+  }
+}
+
+async function buildHeroPayload(
+  guild: NonNullable<ButtonInteraction['guild']>,
+  userId: string,
+  settings: ReturnType<typeof getGuildSettings>,
+  displayName?: string,
+  notice?: CardNotice
+) {
+  if (!isCardUiEnabled(guild.id)) {
+    return { isCard: false as const, payload: buildHeroView(guild, userId, settings) };
+  }
+  try {
+    return { isCard: true as const, payload: await buildHeroCardView(guild, userId, settings, displayName, notice) };
+  } catch (err) {
+    console.error('[card-ui] Hero render failed, falling back to embed:', err);
+    return { isCard: false as const, payload: buildHeroView(guild, userId, settings) };
+  }
+}
 
 function formatTitleBonusInline(b: TitleBonus): string {
   const parts: string[] = [];
@@ -64,7 +102,10 @@ export async function handleRpgV2Interaction(
       return true;
     }
     if (id === 'rpg_v2:craft') {
-      await interaction.reply({ ...buildCraftView(guild, interaction.user.id, settings), flags: MessageFlags.Ephemeral });
+      const t0 = performance.now();
+      const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings);
+      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+      if (isCard) console.log(`[card-ui] ack forge reply: ${Math.round(performance.now() - t0)}ms`);
       return true;
     }
     if (id === 'rpg_v2:market') {
@@ -76,7 +117,13 @@ export async function handleRpgV2Interaction(
       return true;
     }
     if (id === 'rpg_v2:hero') {
-      await interaction.reply({ ...buildHeroView(guild, interaction.user.id, settings), flags: MessageFlags.Ephemeral });
+      const t0 = performance.now();
+      const memberName = interaction.member && 'displayName' in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName;
+      const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName);
+      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+      if (isCard) console.log(`[card-ui] ack hero reply: ${Math.round(performance.now() - t0)}ms`);
       return true;
     }
     if (id.startsWith('rpg_quest:claim:')) {
@@ -148,28 +195,37 @@ export async function handleRpgV2Interaction(
 
   if (interaction.isStringSelectMenu()) {
     if (id === 'rpg_craft:action') {
+      const t0 = performance.now();
       const [act, rawItem] = (interaction.values[0] ?? '').split(':');
       const itemId = Number.parseInt(rawItem ?? '', 10);
       if (act === 'salvage') {
         const res = salvageItem(guild.id, interaction.user.id, itemId, settings);
-        await interaction.update(buildCraftView(guild, interaction.user.id, settings)).catch(() => {});
-        await interaction.followUp({
-          content: res.ok
-            ? tRpg(locale, 'rpg.v2.salvaged', { item: localizeRpgItemName(res.itemName ?? '', locale), coins: res.coins ?? 0, emoji, shards: res.shards ?? 0 })
-            : `❌ ${res.error}`,
-          flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
+        const msg = res.ok
+          ? tRpg(locale, 'rpg.v2.salvaged', { item: localizeRpgItemName(res.itemName ?? '', locale), coins: res.coins ?? 0, emoji, shards: res.shards ?? 0 })
+          : `❌ ${res.error}`;
+        const notice: CardNotice = { tone: res.ok ? 'success' : 'error', text: msg };
+        const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings, notice);
+        await interaction.update(payload).catch(() => {});
+        if (isCard) {
+          console.log(`[card-ui] ack forge salvage: ${Math.round(performance.now() - t0)}ms`);
+        } else {
+          await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
       } else {
         const res = upgradeItem(guild.id, interaction.user.id, itemId, act === 'safe', settings);
-        await interaction.update(buildCraftView(guild, interaction.user.id, settings)).catch(() => {});
-        await interaction.followUp({
-          content: res.ok
-            ? res.succeeded
-              ? tRpg(locale, 'rpg.v2.upgraded', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })
-              : tRpg(locale, 'rpg.v2.upgradeFailed', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })
-            : `❌ ${res.error}`,
-          flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
+        const msg = res.ok
+          ? res.succeeded
+            ? tRpg(locale, 'rpg.v2.upgraded', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })
+            : tRpg(locale, 'rpg.v2.upgradeFailed', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })
+          : `❌ ${res.error}`;
+        const notice: CardNotice = { tone: res.ok ? (res.succeeded ? 'success' : 'warn') : 'error', text: msg };
+        const { isCard, payload } = await buildCraftPayload(guild, interaction.user.id, settings, notice);
+        await interaction.update(payload).catch(() => {});
+        if (isCard) {
+          console.log(`[card-ui] ack forge upgrade: ${Math.round(performance.now() - t0)}ms`);
+        } else {
+          await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
       }
       return true;
     }
@@ -205,28 +261,36 @@ export async function handleRpgV2Interaction(
       return true;
     }
     if (id === 'rpg_title:select') {
+      const t0 = performance.now();
       const selected = interaction.values[0] ?? 'none';
       const nextTitle = selected === 'none' ? null : selected;
       const res = selectActiveTitle(guild.id, interaction.user.id, nextTitle);
-      await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
+      const memberName = interaction.member && 'displayName' in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName;
+      let msg: string;
+      let tone: CardNotice['tone'] = 'success';
       if (!res.ok) {
-        await interaction.followUp({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral }).catch(() => {});
-        return true;
-      }
-      if (!res.activeTitle) {
-        await interaction.followUp({ content: tRpg(locale, 'rpg.v2.titleUnequipped'), flags: MessageFlags.Ephemeral }).catch(() => {});
-        return true;
-      }
-      const ach = getAchievementDef(res.activeTitle);
-      const bonus = ach ? formatTitleBonusInline(ach.titleBonus) : '';
-      await interaction.followUp({
-        content: tRpg(locale, 'rpg.v2.titleEquipped', {
+        msg = `❌ ${res.error}`;
+        tone = 'error';
+      } else if (!res.activeTitle) {
+        msg = tRpg(locale, 'rpg.v2.titleUnequipped');
+      } else {
+        const ach = getAchievementDef(res.activeTitle);
+        const bonus = ach ? formatTitleBonusInline(ach.titleBonus) : '';
+        msg = tRpg(locale, 'rpg.v2.titleEquipped', {
           emoji: ach?.emoji ?? '🏷️',
           title: ach?.title[locale] ?? res.activeTitle,
           bonusPart: bonus ? ` (\`${bonus}\`)` : '',
-        }),
-        flags: MessageFlags.Ephemeral,
-      }).catch(() => {});
+        });
+      }
+      const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone, text: msg });
+      await interaction.update(payload).catch(() => {});
+      if (isCard) {
+        console.log(`[card-ui] ack hero title: ${Math.round(performance.now() - t0)}ms`);
+      } else {
+        await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
       return true;
     }
     if (id === 'rpg_market:buy') {
@@ -254,15 +318,26 @@ export async function handleRpgV2Interaction(
       return true;
     }
     if (id === 'rpg_class:select') {
+      const t0 = performance.now();
       const res = selectRpgClass(guild.id, interaction.user.id, interaction.values[0] as RpgClassKey, settings);
-      await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
-      await interaction.followUp({
-        content: res.ok ? tRpg(locale, 'rpg.v2.classUpdated', { costPart: res.cost ? ` (-${res.cost} ${emoji})` : '' }) : `❌ ${res.error}`,
-        flags: MessageFlags.Ephemeral,
-      }).catch(() => {});
+      const msg = res.ok ? tRpg(locale, 'rpg.v2.classUpdated', { costPart: res.cost ? ` (-${res.cost} ${emoji})` : '' }) : `❌ ${res.error}`;
+      const memberName = interaction.member && 'displayName' in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName;
+      const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone: res.ok ? 'success' : 'error', text: msg });
+      await interaction.update(payload).catch(() => {});
+      if (isCard) {
+        console.log(`[card-ui] ack hero class: ${Math.round(performance.now() - t0)}ms`);
+      } else {
+        await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
       return true;
     }
     if (id === 'rpg_pet:select') {
+      const t0 = performance.now();
+      const memberName = interaction.member && 'displayName' in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName;
       const raw = interaction.values[0] ?? '';
       const parts = raw.split(':');
       const act = parts[0];
@@ -271,11 +346,10 @@ export async function handleRpgV2Interaction(
 
       if (!petKey || !validPets.has(petKey) || (act !== 'buy' && act !== 'select' && act !== 'upgrade')) {
         // Reject legacy menu values that lack an explicit action — never silently upgrade!
-        await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
-        await interaction.followUp({
-          content: tRpg(locale, 'rpg.v2.petActionRequired'),
-          flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
+        const msg = tRpg(locale, 'rpg.v2.petActionRequired');
+        const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone: 'warn', text: msg });
+        await interaction.update(payload).catch(() => {});
+        if (!isCard) await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
         return true;
       }
 
@@ -285,11 +359,10 @@ export async function handleRpgV2Interaction(
         const expectedCostCoins = Number.parseInt(parts[3] ?? '', 10);
         const expectedCostShards = Number.parseInt(parts[4] ?? '', 10);
         if (!Number.isInteger(expectedLevel) || !Number.isInteger(expectedCostCoins) || !Number.isInteger(expectedCostShards)) {
-          await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
-          await interaction.followUp({
-            content: tRpg(locale, 'rpg.v2.petActionRequired'),
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
+          const msg = tRpg(locale, 'rpg.v2.petActionRequired');
+          const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone: 'warn', text: msg });
+          await interaction.update(payload).catch(() => {});
+          if (!isCard) await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
           return true;
         }
         res = performPetAction(
@@ -303,7 +376,6 @@ export async function handleRpgV2Interaction(
         res = performPetAction(guild.id, interaction.user.id, petKey, { action: act }, settings);
       }
 
-      await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
       const message = res.ok
         ? res.action === 'equipped'
           ? tRpg(locale, 'rpg.v2.petSwitched', { level: res.level ?? 1 })
@@ -315,24 +387,31 @@ export async function handleRpgV2Interaction(
           : res.code === 'ACTION_REQUIRED'
             ? tRpg(locale, 'rpg.v2.petActionRequired')
             : `❌ ${res.error}`;
-      await interaction.followUp({
-        content: message,
-        flags: MessageFlags.Ephemeral,
-      }).catch(() => {});
+      const tone: CardNotice['tone'] = res.ok ? 'success' : (res.code === 'STALE_STATE' || res.code === 'COST_CHANGED' || res.code === 'ACTION_REQUIRED') ? 'warn' : 'error';
+      const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone, text: message });
+      await interaction.update(payload).catch(() => {});
+      if (isCard) {
+        console.log(`[card-ui] ack hero pet: ${Math.round(performance.now() - t0)}ms`);
+      } else {
+        await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
       return true;
     }
     if (id === 'rpg_mount:select') {
+      const t0 = performance.now();
+      const memberName = interaction.member && 'displayName' in interaction.member
+        ? interaction.member.displayName
+        : interaction.user.displayName;
       const raw = interaction.values[0] ?? '';
       const parts = raw.split(':');
       const act = parts[0];
       const mountKey = parts[1];
 
       if (!isValidMountKey(mountKey) || (act !== 'buy' && act !== 'select' && act !== 'upgrade')) {
-        await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
-        await interaction.followUp({
-          content: tRpg(locale, 'rpg.v2.mountActionRequired'),
-          flags: MessageFlags.Ephemeral,
-        }).catch(() => {});
+        const msg = tRpg(locale, 'rpg.v2.mountActionRequired');
+        const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone: 'warn', text: msg });
+        await interaction.update(payload).catch(() => {});
+        if (!isCard) await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
         return true;
       }
 
@@ -342,11 +421,10 @@ export async function handleRpgV2Interaction(
         const expectedCostCoins = Number.parseInt(parts[3] ?? '', 10);
         const expectedCostShards = Number.parseInt(parts[4] ?? '', 10);
         if (!Number.isInteger(expectedLevel) || !Number.isInteger(expectedCostCoins) || !Number.isInteger(expectedCostShards)) {
-          await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
-          await interaction.followUp({
-            content: tRpg(locale, 'rpg.v2.mountActionRequired'),
-            flags: MessageFlags.Ephemeral,
-          }).catch(() => {});
+          const msg = tRpg(locale, 'rpg.v2.mountActionRequired');
+          const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone: 'warn', text: msg });
+          await interaction.update(payload).catch(() => {});
+          if (!isCard) await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
           return true;
         }
         res = performMountAction(
@@ -360,7 +438,6 @@ export async function handleRpgV2Interaction(
         res = performMountAction(guild.id, interaction.user.id, mountKey, { action: act }, settings);
       }
 
-      await interaction.update(buildHeroView(guild, interaction.user.id, settings)).catch(() => {});
       const message = res.ok
         ? res.action === 'equipped'
           ? tRpg(locale, 'rpg.v2.mountSwitched', { level: res.level ?? 1 })
@@ -372,10 +449,14 @@ export async function handleRpgV2Interaction(
           : res.code === 'ACTION_REQUIRED'
             ? tRpg(locale, 'rpg.v2.mountActionRequired')
             : `❌ ${res.error}`;
-      await interaction.followUp({
-        content: message,
-        flags: MessageFlags.Ephemeral,
-      }).catch(() => {});
+      const tone: CardNotice['tone'] = res.ok ? 'success' : (res.code === 'STALE_STATE' || res.code === 'COST_CHANGED' || res.code === 'ACTION_REQUIRED') ? 'warn' : 'error';
+      const { isCard, payload } = await buildHeroPayload(guild, interaction.user.id, settings, memberName, { tone, text: message });
+      await interaction.update(payload).catch(() => {});
+      if (isCard) {
+        console.log(`[card-ui] ack hero mount: ${Math.round(performance.now() - t0)}ms`);
+      } else {
+        await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
       return true;
     }
   }
