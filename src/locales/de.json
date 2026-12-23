@@ -1158,5 +1158,17 @@
   "rpg.card.rarity.epic": "Episch",
   "rpg.card.rarity.legendary": "Legendär",
   "rpg.card.mountShort": "Reittier",
-  "rpg.card.hubSeason": "Saison {num}"
+  "rpg.card.hubSeason": "Saison {num}",
+  "rpg.card.shopTitle": "Shop",
+  "rpg.card.invTitle": "Inventar",
+  "rpg.card.roleReward": "Discord-Rolle",
+  "rpg.card.stockInf": "∞",
+  "rpg.card.stockLeft": "Vorrat: {n}",
+  "rpg.card.cantAfford": "Zu wenig Münzen",
+  "rpg.card.contractsTitle": "Aufträge",
+  "rpg.card.dailyWins": "Siege heute",
+  "rpg.card.recommended": "EMPFOHLEN",
+  "rpg.card.victory": "SIEG",
+  "rpg.card.defeat": "NIEDERLAGE",
+  "rpg.card.challengeShort": "HERAUSFORDERUNG"
 }

@@ -1158,5 +1158,17 @@
   "rpg.card.rarity.epic": "Эпический",
   "rpg.card.rarity.legendary": "Легендарный",
   "rpg.card.mountShort": "Маунт",
-  "rpg.card.hubSeason": "Сезон {num}"
+  "rpg.card.hubSeason": "Сезон {num}",
+  "rpg.card.shopTitle": "Магазин",
+  "rpg.card.invTitle": "Инвентарь",
+  "rpg.card.roleReward": "Discord-роль",
+  "rpg.card.stockInf": "∞",
+  "rpg.card.stockLeft": "Осталось: {n}",
+  "rpg.card.cantAfford": "Не хватает монет",
+  "rpg.card.contractsTitle": "Контракты",
+  "rpg.card.dailyWins": "Побед сегодня",
+  "rpg.card.recommended": "РЕКОМЕНДУЕТСЯ",
+  "rpg.card.victory": "ПОБЕДА",
+  "rpg.card.defeat": "ПОРАЖЕНИЕ",
+  "rpg.card.challengeShort": "ИСПЫТАНИЕ"
 }

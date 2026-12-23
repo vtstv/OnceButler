@@ -1158,5 +1158,17 @@
   "rpg.card.rarity.epic": "Epic",
   "rpg.card.rarity.legendary": "Legendary",
   "rpg.card.mountShort": "Mount",
-  "rpg.card.hubSeason": "Season {num}"
+  "rpg.card.hubSeason": "Season {num}",
+  "rpg.card.shopTitle": "Shop",
+  "rpg.card.invTitle": "Inventory",
+  "rpg.card.roleReward": "Discord Role",
+  "rpg.card.stockInf": "∞",
+  "rpg.card.stockLeft": "Stock: {n}",
+  "rpg.card.cantAfford": "Not enough coins",
+  "rpg.card.contractsTitle": "Contracts",
+  "rpg.card.dailyWins": "Daily wins",
+  "rpg.card.recommended": "RECOMMENDED",
+  "rpg.card.victory": "VICTORY",
+  "rpg.card.defeat": "DEFEAT",
+  "rpg.card.challengeShort": "CHALLENGE"
 }

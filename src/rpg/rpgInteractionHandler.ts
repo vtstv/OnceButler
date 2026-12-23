@@ -42,6 +42,47 @@ import {
   buildWalletView,
   normalizeShopTab,
 } from './rpgHubService.js';
+import { isCardUiEnabled } from './cards/cardConfig.js';
+import type { CardNotice } from './cards/forgeCardView.js';
+import { buildInventoryCardView } from './cards/inventoryCardView.js';
+import { buildShopCardView, type ShopCardTab } from './cards/shopCardView.js';
+
+async function buildShopPayload(
+  guild: NonNullable<ButtonInteraction['guild']>,
+  userId: string,
+  settings: ReturnType<typeof getGuildSettings>,
+  tab: ShopCardTab,
+  page = 0,
+  notice?: CardNotice
+) {
+  if (!isCardUiEnabled(settings)) {
+    return { isCard: false as const, payload: buildShopMenuView(guild, userId, settings, tab, page) };
+  }
+  try {
+    return { isCard: true as const, payload: await buildShopCardView(guild, userId, settings, tab, page, notice) };
+  } catch (err) {
+    console.error('[card-ui] Shop render failed, falling back to embed:', err);
+    return { isCard: false as const, payload: buildShopMenuView(guild, userId, settings, tab, page) };
+  }
+}
+
+async function buildInventoryPayload(
+  guild: NonNullable<ButtonInteraction['guild']>,
+  userId: string,
+  settings: ReturnType<typeof getGuildSettings>,
+  page = 0,
+  notice?: CardNotice
+) {
+  if (!isCardUiEnabled(settings)) {
+    return { isCard: false as const, payload: buildInventoryMenuView(guild, userId, settings) };
+  }
+  try {
+    return { isCard: true as const, payload: await buildInventoryCardView(guild, userId, settings, page, notice) };
+  } catch (err) {
+    console.error('[card-ui] Inventory render failed, falling back to embed:', err);
+    return { isCard: false as const, payload: buildInventoryMenuView(guild, userId, settings) };
+  }
+}
 
 export async function handleRpgInteraction(
   interaction: ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction
@@ -194,16 +235,16 @@ export async function handleRpgInteraction(
 
     if (id === 'rpg_hub:shop') {
       const defaultTab = normalizeShopTab(undefined, settings.economyEnableRpg);
-      const view = buildShopMenuView(guild, interaction.user.id, settings, defaultTab, 0);
-      await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
+      const { payload } = await buildShopPayload(guild, interaction.user.id, settings, defaultTab, 0);
+      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
       return;
     }
 
     if (id.startsWith('rpg_hub:shop_tab:')) {
       const rawTab = id.slice('rpg_hub:shop_tab:'.length);
       const tab = normalizeShopTab(rawTab, settings.economyEnableRpg);
-      const view = buildShopMenuView(guild, interaction.user.id, settings, tab, 0);
-      await interaction.update(view).catch(() => {});
+      const { payload } = await buildShopPayload(guild, interaction.user.id, settings, tab, 0);
+      await interaction.update(payload).catch(() => {});
       return;
     }
 
@@ -211,14 +252,21 @@ export async function handleRpgInteraction(
       const parts = id.split(':');
       const tab = normalizeShopTab(parts[2], settings.economyEnableRpg);
       const page = Number.parseInt(parts[3] ?? '0', 10) || 0;
-      const view = buildShopMenuView(guild, interaction.user.id, settings, tab, page);
-      await interaction.update(view).catch(() => {});
+      const { payload } = await buildShopPayload(guild, interaction.user.id, settings, tab, page);
+      await interaction.update(payload).catch(() => {});
       return;
     }
 
     if (id === 'rpg_hub:inventory') {
-      const view = buildInventoryMenuView(guild, interaction.user.id, settings);
-      await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
+      const { payload } = await buildInventoryPayload(guild, interaction.user.id, settings, 0);
+      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+      return;
+    }
+
+    if (id.startsWith('rpg_hub:inv_page:')) {
+      const page = Number.parseInt(id.split(':')[2] ?? '0', 10) || 0;
+      const { payload } = await buildInventoryPayload(guild, interaction.user.id, settings, page);
+      await interaction.update(payload).catch(() => {});
       return;
     }
 
@@ -308,25 +356,31 @@ export async function handleRpgInteraction(
             : res.code === 'DISCORD_UNAVAILABLE'
               ? tRpg(locale, 'rpg.int.roleDiscordUnavailable')
               : `❌ ${res.error}`;
-        await interaction.reply({ content: errText, flags: MessageFlags.Ephemeral });
+        if (isCardUiEnabled(settings)) {
+          const { payload } = await buildShopPayload(guild, interaction.user.id, settings, 'roles', page, { tone: 'error', text: errText });
+          await interaction.update(payload).catch(() => {});
+        } else {
+          await interaction.reply({ content: errText, flags: MessageFlags.Ephemeral });
+        }
         return;
       }
-      const next = buildShopMenuView(guild, interaction.user.id, settings, 'roles', page);
-      await interaction.update(next).catch(() => {});
       const messageKey =
         res.status === 'granted'
           ? 'rpg.int.bought'
           : res.status === 'pending_role'
             ? 'rpg.int.rolePending'
             : 'rpg.int.roleRefunded';
-      await interaction.followUp({
-        content: tRpg(locale, messageKey, {
-          item: res.purchase.itemName,
-          price: res.purchase.price.toLocaleString(),
-          emoji,
-        }),
-        flags: MessageFlags.Ephemeral,
-      }).catch(() => {});
+      const msg = tRpg(locale, messageKey, {
+        item: res.purchase.itemName,
+        price: res.purchase.price.toLocaleString(),
+        emoji,
+      });
+      const tone: CardNotice['tone'] = res.status === 'granted' ? 'success' : 'warn';
+      const { isCard, payload } = await buildShopPayload(guild, interaction.user.id, settings, 'roles', page, { tone, text: msg });
+      await interaction.update(payload).catch(() => {});
+      if (!isCard) {
+        await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
       return;
     }
 
@@ -337,33 +391,41 @@ export async function handleRpgInteraction(
       const itemId = Number.parseInt(interaction.values[0] ?? '', 10);
       const res = purchaseItemDefinition(guild.id, interaction.user.id, itemId);
       if (!res.success || !res.item) {
-        await interaction.reply({ content: `❌ ${res.error}`, flags: MessageFlags.Ephemeral });
+        const errText = `❌ ${res.error}`;
+        if (isCardUiEnabled(settings)) {
+          const { payload } = await buildShopPayload(guild, interaction.user.id, settings, tab, page, { tone: 'error', text: errText });
+          await interaction.update(payload).catch(() => {});
+        } else {
+          await interaction.reply({ content: errText, flags: MessageFlags.Ephemeral });
+        }
         return;
       }
-      const next = buildShopMenuView(guild, interaction.user.id, settings, tab, page);
-      await interaction.update(next).catch(() => {});
-      await interaction.followUp({
-        content: tRpg(locale, 'rpg.int.bought', {
-          item: localizeRpgItemName(res.item.name, locale),
-          price: res.item.price.toLocaleString(),
-          emoji,
-        }),
-        flags: MessageFlags.Ephemeral,
-      }).catch(() => {});
+      const msg = tRpg(locale, 'rpg.int.bought', {
+        item: localizeRpgItemName(res.item.name, locale),
+        price: res.item.price.toLocaleString(),
+        emoji,
+      });
+      const { isCard, payload } = await buildShopPayload(guild, interaction.user.id, settings, tab, page, { tone: 'success', text: msg });
+      await interaction.update(payload).catch(() => {});
+      if (!isCard) {
+        await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
       return;
     }
 
     if (interaction.customId === 'rpg_inv_action') {
-      const [action, rawId] = (interaction.values[0] ?? '').split(':');
+      const [action, rawId, rawPage] = (interaction.values[0] ?? '').split(':');
       const itemId = Number.parseInt(rawId ?? '', 10);
+      const page = Number.parseInt(rawPage ?? '0', 10) || 0;
       let ok = false;
       if (action === 'equip') ok = equipItem(guild.id, interaction.user.id, itemId).success;
       else if (action === 'unequip') ok = unequipItem(guild.id, interaction.user.id, itemId);
       else if (action === 'use') ok = await doUse(guild.id, interaction.user.id, itemId);
 
-      const next = buildInventoryMenuView(guild, interaction.user.id, settings);
-      await interaction.update(next).catch(() => {});
-      if (!ok) {
+      const notice: CardNotice | undefined = ok ? undefined : { tone: 'error', text: tRpg(locale, 'rpg.int.actionFailed') };
+      const { isCard, payload } = await buildInventoryPayload(guild, interaction.user.id, settings, page, notice);
+      await interaction.update(payload).catch(() => {});
+      if (!ok && !isCard) {
         await interaction.followUp({
           content: tRpg(locale, 'rpg.int.actionFailed'),
           flags: MessageFlags.Ephemeral,

@@ -30,6 +30,12 @@ import {
 } from './rpgContractsService.js';
 import { getCurrencyEmoji, resolveEconomyLocale, tRpg } from './rpgFormat.js';
 import type { Locale } from '../utils/i18n.js';
+import { isCardUiEnabled } from './cards/cardConfig.js';
+import {
+  buildContractResultCard,
+  buildContractTargetCard,
+  buildContractsOverviewCard,
+} from './cards/contractsCardView.js';
 
 function getApproachLabel(locale: Locale, approach: ContractApproach): string {
   return tRpg(locale, `rpg.contracts.approach.${approach}`);
@@ -273,19 +279,38 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
 
   if (action === 'open') {
     const view = buildContractsOverviewView(guild, interaction.user.id, settings);
+    let payload: Record<string, unknown> = { embeds: view.embeds, files: [], attachments: [], components: view.components };
+    if (isCardUiEnabled(settings)) {
+      try {
+        const file = await buildContractsOverviewCard(guild, interaction.user.id, settings);
+        payload = { content: '', embeds: [], files: [file], attachments: [], components: view.components };
+      } catch (err) {
+        console.error('[card-ui] Contracts overview render failed:', err);
+      }
+    }
     if (interaction.message?.flags?.has?.(MessageFlags.Ephemeral)) {
-      await interaction.update(view).catch(async () => {
-        await interaction.reply({ ...view, flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.update(payload).catch(async () => {
+        await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});
       });
     } else {
-      await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
+      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
     }
     return true;
   }
 
   if (action === 'target') {
     const targetId = parts[2] ?? '';
-    await interaction.update(buildContractTargetView(guild, interaction.user.id, targetId, settings)).catch(() => {});
+    const view = buildContractTargetView(guild, interaction.user.id, targetId, settings);
+    let payload: Record<string, unknown> = { embeds: view.embeds, files: [], attachments: [], components: view.components };
+    if (isCardUiEnabled(settings)) {
+      try {
+        const file = await buildContractTargetCard(guild, interaction.user.id, targetId, settings);
+        payload = { content: '', embeds: [], files: [file], attachments: [], components: view.components };
+      } catch (err) {
+        console.error('[card-ui] Contracts target render failed:', err);
+      }
+    }
+    await interaction.update(payload).catch(() => {});
     return true;
   }
 
@@ -299,12 +324,22 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
       choice,
       settings,
     });
-    await interaction.update(buildContractsOverviewView(guild, interaction.user.id, settings)).catch(() => {});
     const text = res.ok
       ? res.choice === 'shards'
         ? tRpg(locale, 'rpg.contracts.rewardClaimedShards', { tier, amount: res.shardsGranted ?? 0 })
         : tRpg(locale, 'rpg.contracts.rewardClaimedTokens', { tier, amount: res.tokensGranted ?? 0 })
       : `❌ ${res.error}`;
+    const view = buildContractsOverviewView(guild, interaction.user.id, settings);
+    if (isCardUiEnabled(settings)) {
+      try {
+        const file = await buildContractsOverviewCard(guild, interaction.user.id, settings, { tone: res.ok ? 'success' : 'error', text });
+        await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: view.components }).catch(() => {});
+        return true;
+      } catch (err) {
+        console.error('[card-ui] Contracts reward render failed:', err);
+      }
+    }
+    await interaction.update(view).catch(() => {});
     await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
@@ -317,10 +352,20 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
       offerId,
       settings,
     });
-    await interaction.update(buildContractsOverviewView(guild, interaction.user.id, settings)).catch(() => {});
     const text = res.ok
       ? tRpg(locale, 'rpg.contracts.exchanged', { tokens: res.tokensSpent ?? 0, shards: res.shardsGranted ?? 0 })
       : `❌ ${res.error}`;
+    const view = buildContractsOverviewView(guild, interaction.user.id, settings);
+    if (isCardUiEnabled(settings)) {
+      try {
+        const file = await buildContractsOverviewCard(guild, interaction.user.id, settings, { tone: res.ok ? 'success' : 'error', text });
+        await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: view.components }).catch(() => {});
+        return true;
+      } catch (err) {
+        console.error('[card-ui] Contracts exchange render failed:', err);
+      }
+    }
+    await interaction.update(view).catch(() => {});
     await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
@@ -354,7 +399,17 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
             : res.code === 'DAILY_LIMIT'
               ? tRpg(locale, 'rpg.contracts.dailyLimit', { used: res.dailyWinsUsed ?? 0, limit: res.dailyWinLimit ?? 0 })
               : `❌ ${res.error}`;
-      await interaction.update(buildContractTargetView(guild, interaction.user.id, targetId, settings, msg)).catch(() => {});
+      const view = buildContractTargetView(guild, interaction.user.id, targetId, settings, msg);
+      if (isCardUiEnabled(settings)) {
+        try {
+          const file = await buildContractTargetCard(guild, interaction.user.id, targetId, settings, msg);
+          await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: view.components }).catch(() => {});
+          return true;
+        } catch (err) {
+          console.error('[card-ui] Contracts target error render failed:', err);
+        }
+      }
+      await interaction.update(view).catch(() => {});
       return true;
     }
 
@@ -415,6 +470,15 @@ export async function handleContractsButton(interaction: ButtonInteraction): Pro
         .setStyle(ButtonStyle.Secondary)
     );
 
+    if (isCardUiEnabled(settings)) {
+      try {
+        const file = await buildContractResultCard(guild, settings, a);
+        await interaction.update({ content: '', embeds: [], files: [file], attachments: [], components: [row] }).catch(() => {});
+        return true;
+      } catch (err) {
+        console.error('[card-ui] Contracts result render failed:', err);
+      }
+    }
     await interaction.update({ embeds: [embed], components: [row] }).catch(() => {});
     return true;
   }
