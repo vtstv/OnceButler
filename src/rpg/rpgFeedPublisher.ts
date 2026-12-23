@@ -20,6 +20,7 @@ export function setRpgFeedClient(client: Client | null): void {
 
 const EVENT_COLORS: Record<RpgEventType, number> = {
   loot: 0x3b82f6,
+  boss_spawn: 0xdc2626,
   boss_defeat: 0xd9a441,
   duel_win: 0xef4444,
   rob: 0xf97316,
@@ -43,6 +44,10 @@ export async function publishRpgEventToDiscordAsync(data: {
 }): Promise<PublishRpgEventResult> {
   // Rare item drop notifications are intentionally suppressed from Discord & web feed
   if (data.eventType === 'loot') {
+    return { delivered: false, permanent: true };
+  }
+  // Raid boss spawn is already announced as its interactive card in the dedicated boss channel
+  if (data.eventType === 'boss_spawn' || data.meta?.skipDiscordLog === true) {
     return { delivered: false, permanent: true };
   }
   if (!clientRef) {

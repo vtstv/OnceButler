@@ -2,88 +2,20 @@
 // OnceButler Discord Bot - Timezone-aware LFG Date/Time Parser
 // Licensed under MIT License
 
+import {
+  addCalendarDays,
+  getZonedParts,
+  normalizeTimezone,
+  zonedToUtcMs,
+  type ZonedDateParts as DateParts,
+} from '../utils/timezone.js';
+
 export type LfgDateParseResult =
   | { ok: true; timestampMs: number; timezone: string }
   | { ok: false; error: 'empty' | 'invalid_format' | 'invalid_date' };
 
 export function normalizeLfgTimezone(tz: string | null | undefined): string {
-  const candidate = (tz ?? '').trim() || 'Europe/Berlin';
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
-    return candidate;
-  } catch {
-    return 'Europe/Berlin';
-  }
-}
-
-interface DateParts {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-}
-
-function getZonedParts(date: Date, timeZone: string): DateParts {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  const map: Record<string, number> = {};
-  for (const part of fmt.formatToParts(date)) {
-    if (part.type !== 'literal') {
-      map[part.type] = Number.parseInt(part.value, 10);
-    }
-  }
-  return {
-    year: map.year,
-    month: map.month,
-    day: map.day,
-    hour: map.hour === 24 ? 0 : map.hour,
-    minute: map.minute,
-  };
-}
-
-function getTzOffsetMs(utcMs: number, timeZone: string): number {
-  const p = getZonedParts(new Date(utcMs), timeZone);
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0, 0);
-  return asUtc - utcMs;
-}
-
-function zonedToUtcMs(parts: DateParts, timeZone: string): number | null {
-  if (
-    parts.month < 1 || parts.month > 12 ||
-    parts.day < 1 || parts.day > 31 ||
-    parts.hour < 0 || parts.hour > 23 ||
-    parts.minute < 0 || parts.minute > 59
-  ) {
-    return null;
-  }
-  // Reject invalid calendar dates like 31.02
-  const check = new Date(Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, 0, 0));
-  if (
-    check.getUTCFullYear() !== parts.year ||
-    check.getUTCMonth() !== parts.month - 1 ||
-    check.getUTCDate() !== parts.day
-  ) {
-    return null;
-  }
-  const naiveUtc = check.getTime();
-  // Two-pass offset lookup handles DST boundaries accurately
-  const off1 = getTzOffsetMs(naiveUtc, timeZone);
-  const candidate1 = naiveUtc - off1;
-  const off2 = getTzOffsetMs(candidate1, timeZone);
-  return naiveUtc - off2;
-}
-
-function addCalendarDays(year: number, month: number, day: number, days: number): { year: number; month: number; day: number } {
-  const d = new Date(Date.UTC(year, month - 1, day + days));
-  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+  return normalizeTimezone(tz);
 }
 
 /**

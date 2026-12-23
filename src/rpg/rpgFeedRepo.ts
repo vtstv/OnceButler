@@ -7,6 +7,7 @@ import { publishRpgEventToDiscord } from './rpgFeedPublisher.js';
 
 export type RpgEventType =
   | 'loot'
+  | 'boss_spawn'
   | 'boss_defeat'
   | 'duel_win'
   | 'rob'

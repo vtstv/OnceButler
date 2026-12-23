@@ -90,7 +90,14 @@ export interface GuildSettings {
   economyEnableBoss: boolean;
   economyEnableContracts: boolean;
   economyBossChannelId: string | null;
+  economyTimezone: string;
+  economyBossSpawnMode: 'interval' | 'daily_random' | 'window' | 'fixed';
   economyBossIntervalHours: number;
+  economyBossWindowStartHour: number;
+  economyBossWindowEndHour: number;
+  economyBossFixedTimes: string;
+  economyBossNextSpawnAt: number;
+  economyBossLastSlotKey: string | null;
   economyBossBaseHp: number;
   economyBossRewardPool: number;
   economyBossHitCooldownSec: number;
@@ -351,7 +358,14 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyEnableBoss: true,
   economyEnableContracts: true,
   economyBossChannelId: null,
+  economyTimezone: 'Europe/Berlin',
+  economyBossSpawnMode: 'interval',
   economyBossIntervalHours: 24,
+  economyBossWindowStartHour: 10,
+  economyBossWindowEndHour: 22,
+  economyBossFixedTimes: '[]',
+  economyBossNextSpawnAt: 0,
+  economyBossLastSlotKey: null,
   economyBossBaseHp: 1200,
   economyBossRewardPool: 1500,
   economyBossHitCooldownSec: 30,
@@ -597,7 +611,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyHubTitle, economyHubDescription, economyHubColor,
            economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
            economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
-           economyEnableBoss, economyEnableContracts, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+           economyEnableBoss, economyEnableContracts, economyBossChannelId, economyTimezone, economyBossSpawnMode, economyBossIntervalHours, economyBossWindowStartHour, economyBossWindowEndHour, economyBossFixedTimes, economyBossNextSpawnAt, economyBossLastSlotKey, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
            economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
            economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
            economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
@@ -714,7 +728,14 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyEnableBoss: row.economyEnableBoss !== 0,
     economyEnableContracts: row.economyEnableContracts !== 0,
     economyBossChannelId: row.economyBossChannelId ?? null,
+    economyTimezone: row.economyTimezone ?? 'Europe/Berlin',
+    economyBossSpawnMode: (['interval', 'daily_random', 'window', 'fixed'].includes(row.economyBossSpawnMode) ? row.economyBossSpawnMode : 'interval') as GuildSettings['economyBossSpawnMode'],
     economyBossIntervalHours: row.economyBossIntervalHours ?? 24,
+    economyBossWindowStartHour: row.economyBossWindowStartHour ?? 10,
+    economyBossWindowEndHour: row.economyBossWindowEndHour ?? 22,
+    economyBossFixedTimes: row.economyBossFixedTimes ?? '[]',
+    economyBossNextSpawnAt: row.economyBossNextSpawnAt ?? 0,
+    economyBossLastSlotKey: row.economyBossLastSlotKey ?? null,
     economyBossBaseHp: row.economyBossBaseHp ?? 1200,
     economyBossRewardPool: row.economyBossRewardPool ?? 1500,
     economyBossHitCooldownSec: row.economyBossHitCooldownSec ?? 30,
@@ -933,7 +954,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyHubTitle, economyHubDescription, economyHubColor,
                                 economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
                                 economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
-                                economyEnableBoss, economyEnableContracts, economyBossChannelId, economyBossIntervalHours, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+                                economyEnableBoss, economyEnableContracts, economyBossChannelId, economyTimezone, economyBossSpawnMode, economyBossIntervalHours, economyBossWindowStartHour, economyBossWindowEndHour, economyBossFixedTimes, economyBossNextSpawnAt, economyBossLastSlotKey, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
                                 economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
                                 economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
                                 economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
@@ -969,7 +990,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(242).fill('?').join(', ')})
+    VALUES (${Array(249).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       rolePreset = excluded.rolePreset,
@@ -1046,7 +1067,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyEnableBoss = excluded.economyEnableBoss,
       economyEnableContracts = excluded.economyEnableContracts,
       economyBossChannelId = excluded.economyBossChannelId,
+      economyTimezone = excluded.economyTimezone,
+      economyBossSpawnMode = excluded.economyBossSpawnMode,
       economyBossIntervalHours = excluded.economyBossIntervalHours,
+      economyBossWindowStartHour = excluded.economyBossWindowStartHour,
+      economyBossWindowEndHour = excluded.economyBossWindowEndHour,
+      economyBossFixedTimes = excluded.economyBossFixedTimes,
+      economyBossNextSpawnAt = excluded.economyBossNextSpawnAt,
+      economyBossLastSlotKey = excluded.economyBossLastSlotKey,
       economyBossBaseHp = excluded.economyBossBaseHp,
       economyBossRewardPool = excluded.economyBossRewardPool,
       economyBossHitCooldownSec = excluded.economyBossHitCooldownSec,
@@ -1289,7 +1317,14 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyEnableBoss ? 1 : 0,
     merged.economyEnableContracts ? 1 : 0,
     merged.economyBossChannelId,
+    merged.economyTimezone,
+    merged.economyBossSpawnMode,
     merged.economyBossIntervalHours,
+    merged.economyBossWindowStartHour,
+    merged.economyBossWindowEndHour,
+    merged.economyBossFixedTimes,
+    merged.economyBossNextSpawnAt,
+    merged.economyBossLastSlotKey,
     merged.economyBossBaseHp,
     merged.economyBossRewardPool,
     merged.economyBossHitCooldownSec,

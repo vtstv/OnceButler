@@ -42,7 +42,7 @@ import {
   buildWalletView,
   normalizeShopTab,
 } from './rpgHubService.js';
-import { isCardUiEnabledForUser } from './cards/cardConfig.js';
+import { isCardUiEnabledForUser, setUserDiscordUiMode } from './cards/cardConfig.js';
 import type { CardNotice } from './cards/forgeCardView.js';
 import { buildInventoryCardView } from './cards/inventoryCardView.js';
 import { buildShopCardView, type ShopCardTab } from './cards/shopCardView.js';
@@ -123,6 +123,17 @@ export async function handleRpgInteraction(
     }
 
     const id = interaction.customId;
+    if (id === 'rpg_hub:ui_mode:toggle') {
+      const currentlyCards = isCardUiEnabledForUser(guild.id, interaction.user.id, settings);
+      const nextMode = currentlyCards ? 'text' : 'cards';
+      setUserDiscordUiMode(guild.id, interaction.user.id, nextMode);
+      await interaction.reply({
+        content: tRpg(locale, nextMode === 'text' ? 'rpg.v2.uiModeText' : 'rpg.v2.uiModeCards'),
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     if (id === 'rpg_hub:wallet') {
       const view = buildWalletView(guild, interaction.user.id, interaction.user.username, interaction.user.displayAvatarURL(), settings);
       await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });

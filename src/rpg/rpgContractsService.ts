@@ -11,7 +11,7 @@ import { randomInt } from '../utils/random.js';
 import { getUnlockedAchievements, unlockAchievement } from './rpgAchievements.js';
 import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
-import { getNextQuestResetAt, getQuestDateKey } from './rpgQuestsService.js';
+import { getCurrentDayStartMs, getNextDayStartMs, normalizeTimezone } from '../utils/timezone.js';
 import {
   CONTRACT_APPROACHES,
   CONTRACT_CHALLENGE_ACHIEVEMENT_ID,
@@ -299,26 +299,12 @@ function resolveNextTargetId(
   return firstUnclearedUnlocked?.id ?? targetViews.find((t) => t.unlocked)?.id ?? null;
 }
 
-function getCurrentQuestDayStartMs(nowMs: number): number {
-  const curKey = getQuestDateKey(nowMs);
-  let lo = nowMs - 28 * 3_600_000;
-  let hi = nowMs;
-  while (hi - lo > 1) {
-    const mid = Math.floor((lo + hi) / 2);
-    if (getQuestDateKey(mid) === curKey) {
-      hi = mid;
-    } else {
-      lo = mid;
-    }
-  }
-  return hi;
-}
-
 function getContractActivityLimits(
   guildId: string,
   userId: string,
   mountCooldownReductionPct: number,
-  nowMs: number
+  nowMs: number,
+  timeZone?: string
 ): {
   cooldownMs: number;
   nextAttemptAtMs: number | null;
@@ -337,8 +323,9 @@ function getContractActivityLimits(
   const lastAt = lastRow?.last_at ?? null;
   const nextAttemptAtMs = lastAt && nowMs < lastAt + cooldownMs ? lastAt + cooldownMs : null;
 
-  const dayStartMs = getCurrentQuestDayStartMs(nowMs);
-  const dailyResetAtMs = getNextQuestResetAt(nowMs);
+  const tz = normalizeTimezone(timeZone);
+  const dayStartMs = getCurrentDayStartMs(nowMs, tz);
+  const dailyResetAtMs = getNextDayStartMs(nowMs, tz);
   const winRow = db
     .prepare(
       `SELECT COUNT(*) AS cnt FROM rpg_contract_attempts
@@ -366,7 +353,7 @@ export function getContractsState(
   const targetMap = loadTargetRowsMap(guildId, userId);
   const playerInput = buildPlayerCombatInput(guildId, userId);
   const mods = getActiveModifiers(guildId, userId);
-  const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs);
+  const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs, settings.economyTimezone);
   const stats = getMemberStats(guildId, userId);
   const unlockedAchs = getUnlockedAchievements(guildId, userId);
   const eliteUnlocked = Boolean(progress.elite_unlocked_at);
@@ -506,7 +493,7 @@ export function executeContractAttempt(params: {
 
     // 1b. Enforce shared cooldown & daily victory limit (checked after idempotency so safe retries succeed!)
     const mods = getActiveModifiers(guildId, userId);
-    const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs);
+    const limits = getContractActivityLimits(guildId, userId, mods.huntCdReductionPct, nowMs, settings.economyTimezone);
     if (limits.nextAttemptAtMs !== null) {
       return {
         ok: false,

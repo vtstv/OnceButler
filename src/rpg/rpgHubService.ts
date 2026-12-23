@@ -105,7 +105,7 @@ function buildHubButtonRows(guild: Guild, settings: GuildSettings): ActionRowBui
   );
   rows.push(townRow);
 
-  // Row 4 — Web Client
+  // Row 4 — Web Client & personal UI mode toggle
   if (settings.economyEnableRpg) {
     rows.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -113,7 +113,12 @@ function buildHubButtonRows(guild: Guild, settings: GuildSettings): ActionRowBui
           .setLabel(tRpg(locale, 'rpg.hub.btnPlayWeb'))
           .setEmoji('🌐')
           .setStyle(ButtonStyle.Link)
-          .setURL(`https://rpg.murr.li/play/${guild.id}`)
+          .setURL(`https://rpg.murr.li/play/${guild.id}`),
+        new ButtonBuilder()
+          .setCustomId('rpg_hub:ui_mode:toggle')
+          .setLabel(tRpg(locale, 'rpg.hub.btnToggleUiMode'))
+          .setEmoji('📝')
+          .setStyle(ButtonStyle.Secondary)
       )
     );
   }

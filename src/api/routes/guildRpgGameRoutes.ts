@@ -39,6 +39,7 @@ import {
   syncMpChallengeDiscordMessage,
 } from '../../rpg/rpgMpRepo.js';
 import { getPlayerPowerScore, getTopPower } from '../../rpg/rpgPowerService.js';
+import { normalizeTimezone } from '../../utils/timezone.js';
 import { QUEST_TIMEZONE, ensureDailyQuests, getNextQuestResetAt } from '../../rpg/rpgQuestsService.js';
 import { getRolePurchasesForUser } from '../../rpg/rpgRolePurchaseService.js';
 import { getSeasonArchive } from '../../rpg/rpgSeasonsRepo.js';
@@ -346,8 +347,9 @@ export function registerGuildRpgGameRoutes(
         enableDrops: settings.economyEnableDrops && globalCfg.allowDropsGlobal,
         enableQuests: settings.economyEnableQuests,
         questQuietMode: settings.economyQuestQuietMode,
-        questTimezone: QUEST_TIMEZONE,
-        questResetAt: getNextQuestResetAt(),
+        questTimezone: normalizeTimezone(settings.economyTimezone, QUEST_TIMEZONE),
+        questResetAt: getNextQuestResetAt(Date.now(), settings.economyTimezone),
+        timezone: normalizeTimezone(settings.economyTimezone, QUEST_TIMEZONE),
         enableCrafting: settings.economyEnableCrafting,
         upgradeMaxLevel: settings.economyUpgradeMaxLevel,
         upgradeSuccessRate: settings.economyUpgradeSuccessRate,

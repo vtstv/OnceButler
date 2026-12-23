@@ -7,6 +7,8 @@ import { getDb } from '../../database/db.js';
 import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettingsRepo.js';
 import { getGuildSettings, updateGuildSettings } from '../../database/repositories/settingsRepo.js';
 import type { GuildSettings } from '../../database/repositories/settingsRepo.js';
+import { serializeBossFixedTimes } from '../../rpg/rpgBossSchedule.js';
+import { isValidTimezone } from '../../utils/timezone.js';
 import { isSafeExternalHttpUrl, parsePositiveIntId } from './validators.js';
 import { resolveSecretUpdate, toMaskedGuildSettings } from './secretMask.js';
 import type { GuildAccessRole, RbacTier } from '../types.js';
@@ -66,9 +68,32 @@ export function countSqliteTables(): boolean {
 
 export function applyValidatedSettingsPatch(
   guildId: string,
-  patch: Partial<GuildSettings>
+  patch: Partial<Omit<GuildSettings, 'economyBossFixedTimes'>> & { economyBossFixedTimes?: string | string[] }
 ): { ok: true; settings: ReturnType<typeof toMaskedGuildSettings> } | { ok: false; message: string } {
   const current = getGuildSettings(guildId);
+
+  if (patch.economyTimezone !== undefined && !isValidTimezone(patch.economyTimezone)) {
+    return { ok: false, message: 'Invalid economyTimezone (expected IANA timezone, e.g. Europe/Berlin)' };
+  }
+
+  const nextWinStart = patch.economyBossWindowStartHour ?? current.economyBossWindowStartHour;
+  const nextWinEnd = patch.economyBossWindowEndHour ?? current.economyBossWindowEndHour;
+  const nextBossMode = patch.economyBossSpawnMode ?? current.economyBossSpawnMode;
+  if (nextBossMode === 'window' && nextWinStart === nextWinEnd) {
+    return { ok: false, message: 'economyBossWindowStartHour and economyBossWindowEndHour must differ' };
+  }
+
+  const serializedFixedTimes =
+    patch.economyBossFixedTimes !== undefined
+      ? serializeBossFixedTimes(patch.economyBossFixedTimes)
+      : undefined;
+
+  const bossScheduleChanged =
+    (patch.economyTimezone !== undefined && patch.economyTimezone.trim() !== current.economyTimezone) ||
+    (patch.economyBossSpawnMode !== undefined && patch.economyBossSpawnMode !== current.economyBossSpawnMode) ||
+    (patch.economyBossWindowStartHour !== undefined && patch.economyBossWindowStartHour !== current.economyBossWindowStartHour) ||
+    (patch.economyBossWindowEndHour !== undefined && patch.economyBossWindowEndHour !== current.economyBossWindowEndHour) ||
+    (serializedFixedTimes !== undefined && serializedFixedTimes !== current.economyBossFixedTimes);
 
   for (const field of ['welcomeImageUrl', 'leaveImageUrl', 'birthdaysGreetingImageUrl', 'streamAlertsDefaultImageUrl'] as const) {
     const urlVal = patch[field];
@@ -93,8 +118,12 @@ export function applyValidatedSettingsPatch(
   const safeHuntMin = Math.max(1, nextHuntMin);
   const safeHuntMax = Math.max(safeHuntMin, nextHuntMax);
 
+  const { economyBossFixedTimes: _rawFixedTimes, ...restPatch } = patch;
   const sanitized: Partial<GuildSettings> = {
-    ...patch,
+    ...restPatch,
+    ...(patch.economyTimezone !== undefined ? { economyTimezone: patch.economyTimezone.trim() } : {}),
+    ...(serializedFixedTimes !== undefined ? { economyBossFixedTimes: serializedFixedTimes } : {}),
+    ...(bossScheduleChanged ? { economyBossNextSpawnAt: 0, economyBossLastSlotKey: null } : {}),
     ...(clampedDaily !== undefined
       ? { economyDailyAmount: clampedDaily, economyDailyReward: clampedDaily }
       : {}),

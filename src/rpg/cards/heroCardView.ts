@@ -515,18 +515,6 @@ export async function buildHeroCardView(
     );
   }
 
-  if (components.length < 5) {
-    components.push(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setCustomId('rpg_hero:ui_mode:text')
-          .setLabel(tRpg(locale, 'rpg.hero.switchToText'))
-          .setEmoji('📝')
-          .setStyle(ButtonStyle.Secondary)
-      )
-    );
-  }
-
   return {
     content: '',
     embeds: [],

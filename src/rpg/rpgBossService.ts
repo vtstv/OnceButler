@@ -428,6 +428,13 @@ export async function spawnRaidBoss(
     }
 
     updateGuildSettings(guildId, { economyLastBossAt: nowMs });
+    // Record in the web RPG feed without duplicating the Discord boss post in the log channel
+    recordRpgEvent({
+      guildId,
+      eventType: 'boss_spawn',
+      summary: name,
+      meta: { bossId, bossName: name, maxHp, rewardPool, channelId: channel.id, skipDiscordLog: true },
+    });
     return { ok: true, bossId };
   } finally {
     activeSpawns.delete(guildId);

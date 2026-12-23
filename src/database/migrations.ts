@@ -1193,6 +1193,13 @@ export function runMigrations(): void {
     'ALTER TABLE guild_settings ADD COLUMN economyDuelDmNotifications INTEGER DEFAULT 0',
     'ALTER TABLE guild_settings ADD COLUMN economyMpDeleteExpired INTEGER DEFAULT 0',
     'ALTER TABLE guild_settings ADD COLUMN economyDropDeleteExpired INTEGER DEFAULT 1',
+    "ALTER TABLE guild_settings ADD COLUMN economyTimezone TEXT DEFAULT 'Europe/Berlin'",
+    "ALTER TABLE guild_settings ADD COLUMN economyBossSpawnMode TEXT DEFAULT 'interval'",
+    'ALTER TABLE guild_settings ADD COLUMN economyBossWindowStartHour INTEGER DEFAULT 10',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossWindowEndHour INTEGER DEFAULT 22',
+    "ALTER TABLE guild_settings ADD COLUMN economyBossFixedTimes TEXT DEFAULT '[]'",
+    'ALTER TABLE guild_settings ADD COLUMN economyBossNextSpawnAt INTEGER DEFAULT 0',
+    'ALTER TABLE guild_settings ADD COLUMN economyBossLastSlotKey TEXT DEFAULT NULL',
   ];
   for (const sql of rpgGuildV2Cols) {
     try {

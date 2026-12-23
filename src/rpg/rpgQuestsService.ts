@@ -7,6 +7,7 @@ import { getGlobalEconomyRpgConfig } from '../database/repositories/botSettingsR
 import { addBalance, addRpgXp, addShards, logTransaction } from '../database/repositories/economyRepo.js';
 import { getGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
 import { t, type Locale } from '../utils/i18n.js';
+import { getDateKeyInTimezone, getNextDayStartMs, normalizeTimezone } from '../utils/timezone.js';
 import { restoreEnergy } from './rpgEnergyService.js';
 
 export type QuestKey = 'hunt' | 'work' | 'messages' | 'duel' | 'casino' | 'boss';
@@ -38,36 +39,16 @@ const QUEST_POOL: QuestDefinition[] = [
   { key: 'boss', target: 2, baseCoins: 110, baseXp: 50 },
 ];
 
-const berlinDateFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: QUEST_TIMEZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
 export function getQuestLabel(key: QuestKey, locale: Locale): string {
   return t(locale, `rpg.quest.${key}`);
 }
 
-export function getQuestDateKey(nowMs: number = Date.now()): string {
-  // en-CA formats deterministically as YYYY-MM-DD in Europe/Berlin
-  return berlinDateFormatter.format(new Date(nowMs));
+export function getQuestDateKey(nowMs: number = Date.now(), timeZone: string = QUEST_TIMEZONE): string {
+  return getDateKeyInTimezone(nowMs, normalizeTimezone(timeZone, QUEST_TIMEZONE));
 }
 
-export function getNextQuestResetAt(nowMs: number = Date.now()): number {
-  const curKey = getQuestDateKey(nowMs);
-  let lo = nowMs;
-  let hi = nowMs + 28 * 3_600_000;
-  // Binary search to exact millisecond boundary handles CET/CEST DST transitions (23h / 25h days)
-  while (hi - lo > 1) {
-    const mid = Math.floor((lo + hi) / 2);
-    if (getQuestDateKey(mid) === curKey) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  return hi;
+export function getNextQuestResetAt(nowMs: number = Date.now(), timeZone: string = QUEST_TIMEZONE): number {
+  return getNextDayStartMs(nowMs, normalizeTimezone(timeZone, QUEST_TIMEZONE));
 }
 
 function hashSeed(input: string): number {
@@ -156,7 +137,7 @@ export function ensureDailyQuests(
   nowMs: number = Date.now(),
   options?: { hasActiveBoss?: boolean }
 ): DailyQuestRow[] {
-  const dateStr = getQuestDateKey(nowMs);
+  const dateStr = getQuestDateKey(nowMs, settings.economyTimezone);
   const existing = readQuestRows(guildId, userId, dateStr);
   if (existing.length > 0) {
     return existing;
@@ -211,7 +192,7 @@ export function incrementQuestProgress(
   }
 
   const db = getDb();
-  const dateStr = getQuestDateKey(nowMs);
+  const dateStr = getQuestDateKey(nowMs, cfg.economyTimezone);
   const res = db
     .prepare(
       `UPDATE rpg_daily_quests
@@ -246,7 +227,7 @@ export function claimDailyQuest(
   }
 
   const db = getDb();
-  const dateStr = getQuestDateKey(nowMs);
+  const dateStr = getQuestDateKey(nowMs, cfg.economyTimezone);
   const tx = db.transaction(() => {
     const row = db
       .prepare(

@@ -581,16 +581,5 @@ export function buildHeroView(guild: Guild, userId: string, settings: GuildSetti
       )
     );
   }
-  if (components.length < 5) {
-    components.push(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setCustomId('rpg_hero:ui_mode:cards')
-          .setLabel(tRpg(locale, 'rpg.hero.switchToCards'))
-          .setEmoji('🖼️')
-          .setStyle(ButtonStyle.Secondary)
-      )
-    );
-  }
   return { embeds: [embed], components };
 }

@@ -30,6 +30,7 @@ import {
 } from './rpgDropsRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, resolveNonHubChannelId, tRpg } from './rpgFormat.js';
 import { flushPendingRpgEvents, flushRpgEventById } from './rpgFeedPublisher.js';
+import { evaluateBossSpawnSchedule } from './rpgBossSchedule.js';
 import { expireDueBosses, getActiveBoss, getPendingBossCloseSyncs, spawnRaidBoss, syncBossDiscordMessage } from './rpgBossService.js';
 import { processPassiveEnergyRegenForGuild } from './rpgEnergyService.js';
 import { expireOldMarketListings } from './rpgMarketRepo.js';
@@ -234,15 +235,21 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
     if (
       globalCfg.allowPveGlobal &&
       settings.economyEnableBoss &&
-      bossChannelId &&
-      !getActiveBoss(guild.id, now)
+      bossChannelId
     ) {
-      const bossIntervalMs = Math.max(1, settings.economyBossIntervalHours ?? 24) * 60 * 60 * 1000;
-      const lastBossAt = settings.economyLastBossAt ?? 0;
-      if (now - lastBossAt >= bossIntervalMs) {
-        await spawnRaidBoss(client, guild.id, bossChannelId, now).catch(err => {
+      const hasActive = Boolean(getActiveBoss(guild.id, now));
+      const decision = evaluateBossSpawnSchedule(settings, now, hasActive);
+      if (decision.patch) {
+        updateGuildSettings(guild.id, decision.patch);
+      }
+      if (decision.shouldSpawn && !hasActive) {
+        const res = await spawnRaidBoss(client, guild.id, bossChannelId, now).catch(err => {
           console.error(`[RPG BOSS] Failed in ${guild.name}:`, err);
+          return { ok: false };
         });
+        if (res.ok && decision.onSpawnSuccessPatch) {
+          updateGuildSettings(guild.id, decision.onSpawnSuccessPatch);
+        }
       }
     }
   }
