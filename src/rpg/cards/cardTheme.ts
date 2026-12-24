@@ -171,3 +171,60 @@ export function svgIcon(name: string, x: number, y: number, color: string, size 
   }
   return `<g transform="translate(${x},${y}) scale(${s})">${path}</g>`;
 }
+
+const CLASS_WEAPON_RELIC_SVGS: Record<string, string> = {
+  thronebreaker_greatsword:
+    `<path d="M21 3l2.5 3.5L28 5l-2 4.5L29 13l-4.5 1" stroke="#ef4444" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.6" fill="none"/>` +
+    `<path d="M9.5 19.5L22.5 3.2l6.2-0.7-1.4 6.2L13.5 23.2z" fill="#1e1b2e" stroke="#f59e0b" stroke-width="1.3" stroke-linejoin="round"/>` +
+    `<path d="M12.2 20.5L17.2 14l1.5 0.6 2-3.4 1.3 0.5 4.2-6" stroke="#fb923c" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+    `<path d="M12.6 20.2L25.8 6.1" stroke="#fef08a" stroke-width="0.9" stroke-linecap="round" opacity="0.9" fill="none"/>` +
+    `<path d="M5.5 16.5l4.2 1.2 1.5-2.2 2.2 2.5 2.5 2.2-2.2 1.5 1.2 4.2-3.2-1.8-4.4-4.4z" fill="#b45309" stroke="#fbbf24" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<circle cx="11.2" cy="20.8" r="2" fill="#ef4444" stroke="#fef08a" stroke-width="0.9"/>` +
+    `<path d="M5.2 26.8L9.2 22.8" stroke="#450a0a" stroke-width="3.2" stroke-linecap="round" fill="none"/>` +
+    `<path d="M6.2 25.8L8.4 23.6" stroke="#d97706" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="1.2 1.6" fill="none"/>` +
+    `<path d="M4.2 25.2l2.6 2.6-1.8 2.2-2.6-2.6z" fill="#dc2626" stroke="#fbbf24" stroke-width="1" stroke-linejoin="round"/>`,
+  venomfang_daggers:
+    `<circle cx="16" cy="14.5" r="8.5" fill="#22c55e" opacity="0.2"/>` +
+    `<path d="M10.5 21.5L4.5 10.5c-0.8-2.2 0.2-5 2.2-6.5 0.5 2.6 2.2 4.6 4.8 6.8l4 8.5z" fill="#14532d" stroke="#4ade80" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M6.4 6.5c0.8 3.2 2.6 5.6 5.6 10.8" stroke="#bef264" stroke-width="1.3" stroke-linecap="round" fill="none"/>` +
+    `<path d="M21.5 21.5L27.5 10.5c0.8-2.2-0.2-5-2.2-6.5-0.5 2.6-2.2 4.6-4.8 6.8l-4 8.5z" fill="#14532d" stroke="#4ade80" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M25.6 6.5c-0.8 3.2-2.6 5.6-5.6 10.8" stroke="#bef264" stroke-width="1.3" stroke-linecap="round" fill="none"/>` +
+    `<path d="M7.5 20l6-2M24.5 20l-6-2" stroke="#52525b" stroke-width="2.6" stroke-linecap="round" fill="none"/>` +
+    `<path d="M10.5 21l2.8 5.2M21.5 21l-2.8 5.2" stroke="#27272a" stroke-width="2.8" stroke-linecap="round" fill="none"/>` +
+    `<circle cx="13.8" cy="27" r="1.7" fill="#84cc16" stroke="#14532d" stroke-width="0.9"/>` +
+    `<circle cx="18.2" cy="27" r="1.7" fill="#84cc16" stroke="#14532d" stroke-width="0.9"/>` +
+    `<path d="M9 12.5c0 1.4-1.1 2.5-1.1 2.5s-1.1-1.1-1.1-2.5c0-0.6 0.5-1.1 1.1-1.1s1.1 0.5 1.1 1.1z" fill="#a3e635"/>` +
+    `<circle cx="16" cy="11.5" r="1.3" fill="#bef264"/>` +
+    `<circle cx="24" cy="14.2" r="1.2" fill="#4ade80"/>`,
+  tempest_archstaff:
+    `<circle cx="21.5" cy="9.5" r="7.2" fill="#38bdf8" opacity="0.24"/>` +
+    `<path d="M4.5 27.5L18.2 13.8" stroke="#475569" stroke-width="3.2" stroke-linecap="round" fill="none"/>` +
+    `<path d="M5.5 26.5L17.4 14.6" stroke="#cbd5e1" stroke-width="1.2" stroke-linecap="round" fill="none"/>` +
+    `<path d="M8.5 23.5l2.2 2.2M13 19l2.2 2.2" stroke="#fbbf24" stroke-width="1.4" stroke-linecap="round" fill="none"/>` +
+    `<path d="M16.2 15.8c-2.5-4.5-0.8-9.6 3.5-11.8-0.6 2.8 0.4 5.2 2.5 6.8" fill="none" stroke="#fbbf24" stroke-width="2.1" stroke-linecap="round"/>` +
+    `<path d="M17.2 16.5c4.5 2.2 9.4 0.4 11.4-4-2.8 0.6-5.2-0.4-6.8-2.4" fill="none" stroke="#f59e0b" stroke-width="2.1" stroke-linecap="round"/>` +
+    `<polygon points="21.5,4.2 25.2,9.2 21.5,14.2 17.8,9.2" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<polygon points="21.5,6 23.5,9.2 21.5,12.4 19.5,9.2" fill="#bae6fd"/>` +
+    `<path d="M14.5 6.8l2.2 1.2-1 2.2 2 1" stroke="#fef08a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+    `<path d="M26.2 4.5l-1.4 2.6 2.4 0.8-1.8 2.4" stroke="#fef08a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+    `<polygon points="4.2,27.8 2.2,29.8 5.2,29.2" fill="#7dd3fc"/>`,
+  dawnbreak_aegisblade:
+    `<circle cx="16" cy="14" r="9.5" fill="#fbbf24" opacity="0.2"/>` +
+    `<path d="M16 3L6.5 7.2v6.6c0 5.4 3.8 9.8 9.5 12.2 5.7-2.4 9.5-6.8 9.5-12.2V7.2L16 3z" fill="#1e293b" stroke="#fbbf24" stroke-width="1.8" stroke-linejoin="round"/>` +
+    `<path d="M16 5.6l-7 3.1v5.1c0 4 2.8 7.5 7 9.4 4.2-1.9 7-5.4 7-9.4V8.7L16 5.6z" fill="#334155" stroke="#fde68a" stroke-width="0.9" opacity="0.95"/>` +
+    `<path d="M16 2.2l2.6 4.8v11.5h-5.2V7z" fill="#e2e8f0" stroke="#38bdf8" stroke-width="1.1" stroke-linejoin="round"/>` +
+    `<path d="M16 3.5v14.2" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" fill="none"/>` +
+    `<path d="M7.5 16.5l4.8-1.2h7.4l4.8 1.2-3 2.8h-11z" fill="#f59e0b" stroke="#fef08a" stroke-width="1" stroke-linejoin="round"/>` +
+    `<circle cx="16" cy="17.2" r="2.2" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1"/>` +
+    `<path d="M16 19.6v7.2" stroke="#1e3a8a" stroke-width="3.2" stroke-linecap="round" fill="none"/>` +
+    `<circle cx="16" cy="28" r="2" fill="#fbbf24" stroke="#fef08a" stroke-width="0.9"/>` +
+    `<path d="M5 5l2 2M27 5l-2 2M3.5 12H5.5M26.5 12h2" stroke="#fde047" stroke-width="1.3" stroke-linecap="round" fill="none"/>`,
+};
+
+/** Renders a detailed multi-color vector icon for class raid relics, or null if not a relic slug. */
+export function svgItemRelicIcon(slug: string, x: number, y: number, size = 30): string | null {
+  const inner = CLASS_WEAPON_RELIC_SVGS[slug];
+  if (!inner) return null;
+  const s = (size / 32).toFixed(3);
+  return `<g transform="translate(${x},${y}) scale(${s})">${inner}</g>`;
+}

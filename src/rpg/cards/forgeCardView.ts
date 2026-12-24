@@ -16,7 +16,7 @@ import { getInventory, getItemDefinition, scaleCritStat, scaleItemStat } from '.
 import type { GuildSettings } from '../../database/repositories/settingsRepo.js';
 import { getUpgradeCoinCost } from '../rpgCraftService.js';
 import { getPlainCurrencyLabel, localizeRpgItemName, resolveEconomyLocale, tRpg } from '../rpgFormat.js';
-import { getRpgItemSelectEmoji, stripLeadingEmoji } from '../rpgItemEmojis.js';
+import { getRpgItemSelectEmoji, getRpgItemSlug, stripLeadingEmoji } from '../rpgItemEmojis.js';
 import { renderSvgToPng } from './cardRenderer.js';
 import {
   CARD_THEME,
@@ -26,6 +26,7 @@ import {
   stripMarkdownAndEmoji,
   svgDefs,
   svgIcon,
+  svgItemRelicIcon,
 } from './cardTheme.js';
 
 export interface CardNotice {
@@ -173,7 +174,7 @@ export async function buildCraftCardView(
         `<rect x="${padX}" y="${curY}" width="${innerW}" height="${rowH}" rx="11" fill="${CARD_THEME.surface}" stroke="${CARD_THEME.border}" stroke-width="1" />`,
         `<rect x="${padX}" y="${curY + 8}" width="4" height="${rowH - 16}" rx="2" fill="${r.accent}" />`,
         `<rect x="${padX + 12}" y="${curY + 13}" width="42" height="42" rx="10" fill="${r.bg}" stroke="${r.border}" stroke-width="1" />`,
-        svgIcon(def.type, padX + 22, curY + 23, r.text, 22)
+        svgItemRelicIcon(getRpgItemSlug(def.name), padX + 17, curY + 18, 32) ?? svgIcon(def.type, padX + 22, curY + 23, r.text, 22)
       );
 
       const leftX = padX + 64;

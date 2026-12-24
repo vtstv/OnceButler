@@ -16,7 +16,7 @@ import { getMemberStats } from '../../database/repositories/memberStatsRepo.js';
 import type { GuildSettings } from '../../database/repositories/settingsRepo.js';
 import { TYPE_EMOJI } from '../../bot/commands/inventory/types.js';
 import { localizeRpgItemName, resolveEconomyLocale, tRpg } from '../rpgFormat.js';
-import { getRpgItemSelectEmoji, stripLeadingEmoji } from '../rpgItemEmojis.js';
+import { getRpgItemSelectEmoji, getRpgItemSlug, stripLeadingEmoji } from '../rpgItemEmojis.js';
 import { renderSvgToPng } from './cardRenderer.js';
 import {
   CARD_THEME,
@@ -26,6 +26,7 @@ import {
   stripMarkdownAndEmoji,
   svgDefs,
   svgIcon,
+  svgItemRelicIcon,
 } from './cardTheme.js';
 import type { CardNotice } from './forgeCardView.js';
 
@@ -151,7 +152,7 @@ export async function buildInventoryCardView(
         `<rect x="${padX}" y="${curY}" width="${innerW}" height="${rowH}" rx="11" fill="${CARD_THEME.surface}" stroke="${CARD_THEME.border}" stroke-width="1" />`,
         `<rect x="${padX}" y="${curY + 8}" width="4" height="${rowH - 16}" rx="2" fill="${r.accent}" />`,
         `<rect x="${padX + 12}" y="${curY + 10}" width="38" height="38" rx="10" fill="${r.bg}" stroke="${r.border}" stroke-width="1" />`,
-        svgIcon(def.type, padX + 21, curY + 19, r.text, 20),
+        svgItemRelicIcon(getRpgItemSlug(def.name), padX + 16, curY + 14, 30) ?? svgIcon(def.type, padX + 21, curY + 19, r.text, 20),
         `<text x="${leftX}" y="${curY + 25}" font-family="Inter" font-size="15" font-weight="700" fill="${CARD_THEME.parchment}">${escapeXml(cleanName)}</text>`
       );
 
