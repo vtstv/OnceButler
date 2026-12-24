@@ -24,7 +24,8 @@ import { getActiveModifiers } from './rpgClassesPets.js';
 import { rollBossClassWeaponDrops, type BossClassWeaponDropAward } from './rpgClassWeapons.js';
 import { pickRandomLootItem } from './rpgCombat.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
-import { getCurrencyEmoji, resolveEconomyLocale, resolveNonHubChannelId, tRpg } from './rpgFormat.js';
+import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, resolveNonHubChannelId, tRpg } from './rpgFormat.js';
+import { getRpgItemEmojiString, stripLeadingEmoji } from './rpgItemEmojis.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
 
 const BOSS_NAME_KEYS = [
@@ -781,7 +782,7 @@ export async function handleBossInteraction(interaction: ButtonInteraction): Pro
           .map((d) =>
             tRpg(locale, 'rpg.boss.classWeaponDrop', {
               user: `<@${d.user_id}>`,
-              item: d.itemName,
+              item: `${getRpgItemEmojiString(d.itemName)} ${stripLeadingEmoji(localizeRpgItemName(d.itemName, locale))}`,
               cls: tRpg(locale, `rpg.class.${d.requiredClass}.label`),
             })
           )

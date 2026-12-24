@@ -11,6 +11,7 @@ import {
   type RpgEventType,
 } from './rpgFeedRepo.js';
 import { getCurrencyEmoji, localizeRpgItemName, resolveEconomyLocale, tRpg } from './rpgFormat.js';
+import { getRpgItemEmojiString, stripLeadingEmoji } from './rpgItemEmojis.js';
 
 let clientRef: Client | null = null;
 
@@ -85,7 +86,11 @@ export async function publishRpgEventToDiscordAsync(data: {
   const target = data.targetId ? `<@${data.targetId}>` : '—';
   const meta = data.meta ?? {};
   const rawItem = typeof meta.itemName === 'string' ? meta.itemName : '';
-  const item = rawItem ? localizeRpgItemName(rawItem, locale) : data.summary;
+  const item = rawItem
+    ? data.eventType === 'boss_class_drop'
+      ? `${getRpgItemEmojiString(rawItem)} ${stripLeadingEmoji(localizeRpgItemName(rawItem, locale))}`
+      : localizeRpgItemName(rawItem, locale)
+    : data.summary;
   const amount = typeof meta.amount === 'number'
     ? meta.amount.toLocaleString()
     : typeof meta.coins === 'number'
