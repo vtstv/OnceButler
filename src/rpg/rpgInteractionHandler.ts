@@ -429,16 +429,26 @@ export async function handleRpgInteraction(
       const itemId = Number.parseInt(rawId ?? '', 10);
       const page = Number.parseInt(rawPage ?? '0', 10) || 0;
       let ok = false;
-      if (action === 'equip') ok = equipItem(guild.id, interaction.user.id, itemId).success;
-      else if (action === 'unequip') ok = unequipItem(guild.id, interaction.user.id, itemId);
+      let errCode: string | undefined;
+      if (action === 'equip') {
+        const res = equipItem(guild.id, interaction.user.id, itemId);
+        ok = res.success;
+        errCode = res.error;
+      } else if (action === 'unequip') ok = unequipItem(guild.id, interaction.user.id, itemId);
       else if (action === 'use') ok = await doUse(guild.id, interaction.user.id, itemId);
 
-      const notice: CardNotice | undefined = ok ? undefined : { tone: 'error', text: tRpg(locale, 'rpg.int.actionFailed') };
+      const errText =
+        errCode && errCode.startsWith('CLASS_RESTRICTED:')
+          ? tRpg(locale, 'rpg.weapon.classRestricted', {
+              cls: tRpg(locale, `rpg.class.${errCode.split(':')[1]}.label`),
+            })
+          : tRpg(locale, 'rpg.int.actionFailed');
+      const notice: CardNotice | undefined = ok ? undefined : { tone: 'error', text: errText };
       const { isCard, payload } = await buildInventoryPayload(guild, interaction.user.id, settings, page, notice);
       await interaction.update(payload).catch(() => {});
       if (!ok && !isCard) {
         await interaction.followUp({
-          content: tRpg(locale, 'rpg.int.actionFailed'),
+          content: errText,
           flags: MessageFlags.Ephemeral,
         }).catch(() => {});
       }

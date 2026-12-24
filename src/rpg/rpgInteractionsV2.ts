@@ -353,7 +353,11 @@ export async function handleRpgV2Interaction(
     if (id === 'rpg_class:select') {
       const t0 = performance.now();
       const res = selectRpgClass(guild.id, interaction.user.id, interaction.values[0] as RpgClassKey, settings);
-      const msg = res.ok ? tRpg(locale, 'rpg.v2.classUpdated', { costPart: res.cost ? ` (-${res.cost} ${emoji})` : '' }) : `❌ ${res.error}`;
+      let msg = res.ok ? tRpg(locale, 'rpg.v2.classUpdated', { costPart: res.cost ? ` (-${res.cost} ${emoji})` : '' }) : `❌ ${res.error}`;
+      if (res.ok && res.unequippedItems && res.unequippedItems.length > 0) {
+        const names = res.unequippedItems.map((n) => localizeRpgItemName(n, locale)).join(', ');
+        msg += ` ${tRpg(locale, 'rpg.weapon.autoUnequipped', { items: names })}`;
+      }
       const memberName = interaction.member && 'displayName' in interaction.member
         ? interaction.member.displayName
         : interaction.user.displayName;

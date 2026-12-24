@@ -24,9 +24,10 @@ import { randomInt } from '../utils/random.js';
 import { checkWalletAchievements } from './rpgAchievements.js';
 import { getUserClanHuntBonusPct } from './rpgClansRepo.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
+import { ITEM_RARITIES, parseLootWeightsTable } from './rpgClassWeapons.js';
 import { buildLocaleRecord, localizeRpgItemName, tRpg } from './rpgFormat.js';
 import { incrementQuestProgress } from './rpgQuestsService.js';
-import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
+import { generateBattleLog, resolveWeaponPerk, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 import { markContractsEliteUnlocked } from './rpgContractsService.js';
 import { POWER_WEIGHTS } from './rpgPowerService.js';
 
@@ -215,7 +216,7 @@ export function executeHunt(
       Math.max(0, (settings.economyHuntItemChance ?? 20) + tier.lootBonus + mods.lootBonus + (encounter === 'scout' ? 15 : 0))
     );
     if (randomInt(1, 100) <= dropChance) {
-      lootItem = pickRandomLootItem(guildId, difficulty);
+      lootItem = pickRandomLootItem(guildId, difficulty, settings.economyLootWeightsJson);
       if (lootItem) {
         addToInventory(guildId, userId, lootItem.id, 1);
       }
@@ -236,6 +237,7 @@ export function executeHunt(
     enemyClass: encounter === 'scout' ? 'rogue' : 'enemy',
     playerPet: wallet.petKey,
     playerWeaponRarity: resolveWeaponRarity(equipped),
+    playerWeaponPerk: resolveWeaponPerk(equipped, wallet.rpgClass),
     enemyWeaponRarity: difficulty === 'boss' ? 'legendary' : difficulty === 'hard' ? 'epic' : difficulty === 'normal' ? 'rare' : 'common',
     playerPower,
     enemyPower,
@@ -264,38 +266,19 @@ export function executeHunt(
   };
 }
 
-export function pickRandomLootItem(guildId: string, tier: HuntDifficulty = 'normal'): ItemDefinition | null {
+export function pickRandomLootItem(
+  guildId: string,
+  tier: HuntDifficulty = 'normal',
+  lootWeightsJson?: string | null
+): ItemDefinition | null {
   const items = getShopItemDefinitions(guildId).filter(i => i.enabled);
   if (items.length === 0) return null;
 
-  // Weighted rarity table so high-tier hunts do not flood players with legendaries
-  const weights: Array<{ rarity: ItemDefinition['rarity']; weight: number }> =
-    tier === 'boss'
-      ? [
-          { rarity: 'rare', weight: 65 },
-          { rarity: 'epic', weight: 27 },
-          { rarity: 'legendary', weight: 8 },
-        ]
-      : tier === 'hard'
-        ? [
-            { rarity: 'uncommon', weight: 60 },
-            { rarity: 'rare', weight: 32 },
-            { rarity: 'epic', weight: 8 },
-          ]
-        : tier === 'normal'
-          ? [
-              { rarity: 'common', weight: 60 },
-              { rarity: 'uncommon', weight: 32 },
-              { rarity: 'rare', weight: 8 },
-            ]
-          : [
-              { rarity: 'common', weight: 80 },
-              { rarity: 'uncommon', weight: 20 },
-            ];
-
-  const available = weights
-    .map((w) => ({ weight: w.weight, pool: items.filter((i) => i.rarity === w.rarity) }))
-    .filter((entry) => entry.pool.length > 0);
+  const table = parseLootWeightsTable(lootWeightsJson);
+  const tierWeights = table[tier] ?? table.normal;
+  const available = ITEM_RARITIES
+    .map((rarity) => ({ weight: Math.max(0, tierWeights[rarity] ?? 0), pool: items.filter((i) => i.rarity === rarity) }))
+    .filter((entry) => entry.weight > 0 && entry.pool.length > 0);
 
   if (available.length === 0) {
     return items[randomInt(0, items.length - 1)] ?? null;

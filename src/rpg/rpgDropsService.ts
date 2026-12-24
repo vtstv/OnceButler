@@ -70,7 +70,7 @@ export async function spawnChestDrop(
   const itemChance = Math.min(100, Math.max(0, settings.economyDropItemChance ?? 15));
   const rewardItem =
     settings.economyEnableRpg && randomInt(1, 100) <= itemChance
-      ? pickRandomLootItem(guildId, 'normal')
+      ? pickRandomLootItem(guildId, 'normal', settings.economyLootWeightsJson)
       : null;
 
   const itemPart = rewardItem ? ` + **${localizeRpgItemName(rewardItem.name, locale)}**` : '';

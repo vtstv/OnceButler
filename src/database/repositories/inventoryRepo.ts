@@ -115,6 +115,8 @@ export interface ItemDefinition {
   // Metadata
   isDefault: boolean;
   enabled: boolean;
+  requiredClass: string | null;
+  weaponPerk: string | null;
   createdAt: string;
 }
 
@@ -165,7 +167,7 @@ export function getShopItemDefinitions(guildId: string): ItemDefinition[] {
   const db = getDb();
   const rows = db.prepare(`
     SELECT * FROM item_definitions 
-    WHERE (guild_id = ? OR is_default = 1) AND enabled = 1
+    WHERE (guild_id = ? OR is_default = 1) AND enabled = 1 AND required_class IS NULL
     ORDER BY type, price ASC
   `).all(guildId) as any[];
   return rows.map(mapRowToItemDef);
@@ -446,6 +448,16 @@ export function equipItem(
     return { success: false, error: 'Potions cannot be equipped, use /inventory use' };
   }
 
+  if (itemDef.requiredClass) {
+    const walletRow = db
+      .prepare(`SELECT rpg_class FROM economy_wallets WHERE guild_id = ? AND user_id = ?`)
+      .get(guildId, userId) as { rpg_class?: string } | undefined;
+    const currentClass = walletRow?.rpg_class ?? 'none';
+    if (currentClass !== itemDef.requiredClass) {
+      return { success: false, error: `CLASS_RESTRICTED:${itemDef.requiredClass}` };
+    }
+  }
+
   const allowedSlots = getAllowedSlotsForType(itemDef.type);
   if (allowedSlots.length === 0) {
     return { success: false, error: 'Item cannot be equipped' };
@@ -517,7 +529,8 @@ export function getEquippedItems(guildId: string, userId: string): (InventoryIte
   const rows = db.prepare(`
     SELECT ui.*, id.name, id.description, id.type, id.rarity, id.price,
            id.attack_bonus, id.defense_bonus, id.health_bonus, id.crit_chance_bonus,
-           id.energy_restore, id.mood_restore, id.is_default, id.enabled, id.created_at as def_created_at
+           id.energy_restore, id.mood_restore, id.is_default, id.enabled,
+           id.required_class, id.weapon_perk, id.created_at as def_created_at
     FROM user_inventory ui
     JOIN item_definitions id ON ui.item_id = id.id
     WHERE ui.guild_id = ? AND ui.user_id = ? AND ui.equipped = 1
@@ -541,6 +554,8 @@ export function getEquippedItems(guildId: string, userId: string): (InventoryIte
       moodRestore: row.mood_restore,
       isDefault: row.is_default === 1,
       enabled: row.enabled === 1,
+      requiredClass: row.required_class ?? null,
+      weaponPerk: row.weapon_perk ?? null,
       createdAt: row.def_created_at,
     }
   }));
@@ -683,8 +698,8 @@ export const DEFAULT_RPG_ITEMS: DefaultItemSeed[] = [
 export function seedDefaultItems(_guildId: string = 'global'): void {
   const db = getDb();
 
-  // Check if already seeded
-  const existing = db.prepare(`SELECT COUNT(*) as count FROM item_definitions WHERE is_default = 1`).get() as any;
+  // Check if regular default shop/loot items are already seeded (ignore class-bound raid relics)
+  const existing = db.prepare(`SELECT COUNT(*) as count FROM item_definitions WHERE is_default = 1 AND required_class IS NULL`).get() as any;
   if (existing.count > 0) return;
 
   for (const item of DEFAULT_RPG_ITEMS) {
@@ -711,6 +726,8 @@ function mapRowToItemDef(row: any): ItemDefinition {
     moodRestore: row.mood_restore,
     isDefault: row.is_default === 1,
     enabled: row.enabled === 1,
+    requiredClass: row.required_class ?? null,
+    weaponPerk: row.weapon_perk ?? null,
     createdAt: row.created_at,
   };
 }

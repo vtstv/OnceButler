@@ -8,6 +8,7 @@ import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettin
 import { getGuildSettings, updateGuildSettings } from '../../database/repositories/settingsRepo.js';
 import type { GuildSettings } from '../../database/repositories/settingsRepo.js';
 import { serializeBossFixedTimes } from '../../rpg/rpgBossSchedule.js';
+import { serializeLootWeightsTable } from '../../rpg/rpgClassWeapons.js';
 import { isValidTimezone } from '../../utils/timezone.js';
 import { isSafeExternalHttpUrl, parsePositiveIntId } from './validators.js';
 import { resolveSecretUpdate, toMaskedGuildSettings } from './secretMask.js';
@@ -68,7 +69,10 @@ export function countSqliteTables(): boolean {
 
 export function applyValidatedSettingsPatch(
   guildId: string,
-  patch: Partial<Omit<GuildSettings, 'economyBossFixedTimes'>> & { economyBossFixedTimes?: string | string[] }
+  patch: Partial<Omit<GuildSettings, 'economyBossFixedTimes' | 'economyLootWeightsJson'>> & {
+    economyBossFixedTimes?: string | string[];
+    economyLootWeightsJson?: string | Record<string, Record<string, number>> | null;
+  }
 ): { ok: true; settings: ReturnType<typeof toMaskedGuildSettings> } | { ok: false; message: string } {
   const current = getGuildSettings(guildId);
 
@@ -122,12 +126,19 @@ export function applyValidatedSettingsPatch(
   const safeHuntMin = Math.max(1, nextHuntMin);
   const safeHuntMax = Math.max(safeHuntMin, nextHuntMax);
 
-  const { economyBossFixedTimes: _rawFixedTimes, ...restPatch } = patch;
+  const { economyBossFixedTimes: _rawFixedTimes, economyLootWeightsJson: _rawLootWeights, ...restPatch } = patch;
+  const serializedLootWeights =
+    patch.economyLootWeightsJson === undefined
+      ? undefined
+      : patch.economyLootWeightsJson === null
+        ? null
+        : serializeLootWeightsTable(patch.economyLootWeightsJson);
   const sanitized: Partial<GuildSettings> = {
     ...restPatch,
     ...(patch.timezone !== undefined ? { timezone: patch.timezone.trim() } : {}),
     ...(patch.economyTimezone !== undefined ? { economyTimezone: patch.economyTimezone.trim() } : {}),
     ...(serializedFixedTimes !== undefined ? { economyBossFixedTimes: serializedFixedTimes } : {}),
+    ...(serializedLootWeights !== undefined ? { economyLootWeightsJson: serializedLootWeights } : {}),
     ...(bossScheduleChanged ? { economyBossNextSpawnAt: 0, economyBossLastSlotKey: null } : {}),
     ...(clampedDaily !== undefined
       ? { economyDailyAmount: clampedDaily, economyDailyReward: clampedDaily }

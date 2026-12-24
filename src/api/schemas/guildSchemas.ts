@@ -119,6 +119,28 @@ export const guildSettingsPatchSchema = z
     economyBossRewardPool: z.number().int().min(100).max(1_000_000).optional(),
     economyBossHitCooldownSec: z.number().int().min(5).max(3600).optional(),
     economyBossEnergyCost: z.number().int().min(1).max(100).optional(),
+    economyBossClassWeaponEnabled: z.boolean().optional(),
+    economyBossClassWeaponChance: z.number().int().min(0).max(100).optional(),
+    economyBossClassWeaponMode: z.enum(['top_n_random', 'top_n_class', 'single_raid_roll']).optional(),
+    economyBossClassWeaponTopN: z.number().int().min(1).max(20).optional(),
+    economyBossClassWeaponMinDmgPct: z.number().int().min(0).max(50).optional(),
+    economyBossLootTopN: z.number().int().min(1).max(10).optional(),
+    economyBossLootChance: z.number().int().min(0).max(100).optional(),
+    economyBossLootTier: z.enum(['normal', 'hard', 'boss']).optional(),
+    economyLootWeightsJson: z.union([
+      z.string().max(2000),
+      z.record(
+        z.enum(['easy', 'normal', 'hard', 'boss']),
+        z.object({
+          common: z.number().int().min(0).max(1000),
+          uncommon: z.number().int().min(0).max(1000),
+          rare: z.number().int().min(0).max(1000),
+          epic: z.number().int().min(0).max(1000),
+          legendary: z.number().int().min(0).max(1000),
+        })
+      ),
+      z.null(),
+    ]).optional(),
     economyEnableClans: z.boolean().optional(),
     economyClanCreateCost: z.number().int().min(0).max(1_000_000).optional(),
     economyClanMaxMembers: z.number().int().min(2).max(200).optional(),

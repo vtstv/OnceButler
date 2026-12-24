@@ -9,6 +9,7 @@ export type RpgEventType =
   | 'loot'
   | 'boss_spawn'
   | 'boss_defeat'
+  | 'boss_class_drop'
   | 'duel_win'
   | 'rob'
   | 'upgrade'

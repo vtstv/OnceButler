@@ -19,6 +19,7 @@ import { t, type Locale } from '../utils/i18n.js';
 import {
   generateBattleLog,
   parseBattleLog,
+  resolveWeaponPerk,
   resolveWeaponRarity,
   type BattleChoreography,
 } from './rpgBattleChoreography.js';
@@ -257,6 +258,8 @@ export function resolveDiscordDuelAtomic(params: ResolveDiscordDuelParams): Reso
       enemyPet: opponentWallet.petKey,
       playerWeaponRarity: resolveWeaponRarity(challengerItems),
       enemyWeaponRarity: resolveWeaponRarity(opponentItems),
+      playerWeaponPerk: resolveWeaponPerk(challengerItems, challengerWallet.rpgClass),
+      enemyWeaponPerk: resolveWeaponPerk(opponentItems, opponentWallet.rpgClass),
       playerPower: challengerPower,
       enemyPower: opponentPower,
       playerDefense: challengerCombat.defenseBonus,
@@ -568,6 +571,8 @@ export function acceptWebDuel(
       enemyPet: oWallet.petKey,
       playerWeaponRarity: resolveWeaponRarity(cEquipped),
       enemyWeaponRarity: resolveWeaponRarity(oEquipped),
+      playerWeaponPerk: resolveWeaponPerk(cEquipped, cWallet.rpgClass),
+      enemyWeaponPerk: resolveWeaponPerk(oEquipped, oWallet.rpgClass),
       playerPower: cPower,
       enemyPower: oPower,
       playerDefense: cCombat.defenseBonus,

@@ -21,6 +21,7 @@ import type { Locale } from '../utils/i18n.js';
 import { randomInt } from '../utils/random.js';
 import { unlockAchievement } from './rpgAchievements.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
+import { rollBossClassWeaponDrops, type BossClassWeaponDropAward } from './rpgClassWeapons.js';
 import { pickRandomLootItem } from './rpgCombat.js';
 import { recordRpgEvent } from './rpgFeedRepo.js';
 import { getCurrencyEmoji, resolveEconomyLocale, resolveNonHubChannelId, tRpg } from './rpgFormat.js';
@@ -470,6 +471,7 @@ export interface BossHitResult {
   status?: 'active' | 'defeated' | 'expired';
   topDamagers?: Array<{ user_id: string; damage: number; hits?: number }>;
   payouts?: Array<{ user_id: string; damage: number; share: number }>;
+  classWeaponDrops?: BossClassWeaponDropAward[];
 }
 
 export function getBossLeaderboard(bossId: number, limit = 10): Array<{ user_id: string; damage: number; hits: number }> {
@@ -612,6 +614,7 @@ export function executeBossHit(
 
     let defeated = false;
     let payouts: Array<{ user_id: string; damage: number; share: number }> | undefined;
+    let classWeaponDrops: BossClassWeaponDropAward[] | undefined;
 
     if (newHp <= 0) {
       const closed = db
@@ -624,6 +627,10 @@ export function executeBossHit(
           .all(bossId) as Array<{ user_id: string; damage: number }>;
         payouts = distributeBossRewardPool(allDmg, boss.reward_pool);
 
+        const regularLootTopN = Math.max(0, Math.min(10, settings.economyBossLootTopN ?? 3));
+        const regularLootChance = Math.max(0, Math.min(100, settings.economyBossLootChance ?? 100));
+        const regularLootTier = settings.economyBossLootTier ?? 'hard';
+
         for (let i = 0; i < payouts.length; i++) {
           const p = payouts[i];
           if (p.share > 0) {
@@ -633,17 +640,54 @@ export function executeBossHit(
           addRpgXp(guildId, p.user_id, i < 3 ? 120 : 60);
           addShards(guildId, p.user_id, i < 3 ? 5 : 2);
           unlockAchievement(guildId, p.user_id, 'boss_slayer');
-          if (i < 3) {
-            const loot = pickRandomLootItem(guildId, 'hard');
+          if (i < regularLootTopN && randomInt(1, 100) <= regularLootChance) {
+            const loot = pickRandomLootItem(guildId, regularLootTier, settings.economyLootWeightsJson);
             if (loot) addToInventory(guildId, p.user_id, loot.id, 1);
           }
         }
+
+        // Configurable class weapon drops from raid boss
+        classWeaponDrops = rollBossClassWeaponDrops({
+          enabled: settings.economyBossClassWeaponEnabled !== false,
+          chancePct: settings.economyBossClassWeaponChance ?? 8,
+          mode: settings.economyBossClassWeaponMode ?? 'top_n_random',
+          topN: settings.economyBossClassWeaponTopN ?? 3,
+          minDmgPct: settings.economyBossClassWeaponMinDmgPct ?? 5,
+          participants: allDmg,
+          getPlayerClass: (uid) => getWallet(guildId, uid).rpgClass,
+        });
+        for (const drop of classWeaponDrops) {
+          addToInventory(guildId, drop.user_id, drop.itemId, 1);
+          recordRpgEvent({
+            guildId,
+            eventType: 'boss_class_drop',
+            actorId: drop.user_id,
+            summary: drop.itemName,
+            meta: {
+              bossName: boss.name,
+              itemId: drop.itemId,
+              itemName: drop.itemName,
+              requiredClass: drop.requiredClass,
+              weaponPerk: drop.weaponPerk,
+            },
+          });
+        }
+
         recordRpgEvent({
           guildId,
           eventType: 'boss_defeat',
           actorId: userId,
           summary: boss.name,
-          meta: { bossName: boss.name, rewardPool: boss.reward_pool, participants: payouts.length },
+          meta: {
+            bossName: boss.name,
+            rewardPool: boss.reward_pool,
+            participants: payouts.length,
+            classWeaponDrops: classWeaponDrops.map((d) => ({
+              userId: d.user_id,
+              itemName: d.itemName,
+              requiredClass: d.requiredClass,
+            })),
+          },
         });
       }
     }
@@ -665,6 +709,7 @@ export function executeBossHit(
       status: defeated ? 'defeated' : 'active',
       topDamagers,
       payouts,
+      classWeaponDrops,
     };
   });
 
@@ -730,13 +775,25 @@ export async function handleBossInteraction(interaction: ButtonInteraction): Pro
       }
     }).catch(() => {});
   }
+  const dropLines =
+    result.classWeaponDrops && result.classWeaponDrops.length > 0
+      ? `\n${result.classWeaponDrops
+          .map((d) =>
+            tRpg(locale, 'rpg.boss.classWeaponDrop', {
+              user: `<@${d.user_id}>`,
+              item: d.itemName,
+              cls: tRpg(locale, `rpg.class.${d.requiredClass}.label`),
+            })
+          )
+          .join('\n')}`
+      : '';
   await interaction
     .followUp({
       content: `${result.crit ? '💥 **CRIT!** ' : '⚔️ '}${tRpg(locale, 'rpg.boss.hitReply', {
         damage: result.damage ?? 0,
         name: result.bossName ?? '',
         energy: result.energySpent ?? 0,
-      })}`,
+      })}${dropLines}`,
       flags: MessageFlags.Ephemeral,
     })
     .catch(() => {});

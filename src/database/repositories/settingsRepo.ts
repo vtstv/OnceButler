@@ -104,6 +104,15 @@ export interface GuildSettings {
   economyBossHitCooldownSec: number;
   economyBossEnergyCost: number;
   economyLastBossAt: number;
+  economyBossClassWeaponEnabled: boolean;
+  economyBossClassWeaponChance: number;
+  economyBossClassWeaponMode: 'top_n_random' | 'top_n_class' | 'single_raid_roll';
+  economyBossClassWeaponTopN: number;
+  economyBossClassWeaponMinDmgPct: number;
+  economyBossLootTopN: number;
+  economyBossLootChance: number;
+  economyBossLootTier: 'normal' | 'hard' | 'boss';
+  economyLootWeightsJson: string | null;
   economyEnableClans: boolean;
   economyClanCreateCost: number;
   economyClanMaxMembers: number;
@@ -373,6 +382,15 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   economyBossHitCooldownSec: 30,
   economyBossEnergyCost: 10,
   economyLastBossAt: 0,
+  economyBossClassWeaponEnabled: true,
+  economyBossClassWeaponChance: 8,
+  economyBossClassWeaponMode: 'top_n_random',
+  economyBossClassWeaponTopN: 3,
+  economyBossClassWeaponMinDmgPct: 5,
+  economyBossLootTopN: 3,
+  economyBossLootChance: 100,
+  economyBossLootTier: 'hard',
+  economyLootWeightsJson: null,
   economyEnableClans: true,
   economyClanCreateCost: 1000,
   economyClanMaxMembers: 20,
@@ -613,7 +631,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            economyHubTitle, economyHubDescription, economyHubColor,
            economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
            economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
-           economyEnableBoss, economyEnableContracts, economyBossChannelId, economyTimezone, economyBossSpawnMode, economyBossIntervalHours, economyBossWindowStartHour, economyBossWindowEndHour, economyBossFixedTimes, economyBossNextSpawnAt, economyBossLastSlotKey, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+           economyEnableBoss, economyEnableContracts, economyBossChannelId, economyTimezone, economyBossSpawnMode, economyBossIntervalHours, economyBossWindowStartHour, economyBossWindowEndHour, economyBossFixedTimes, economyBossNextSpawnAt, economyBossLastSlotKey, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt, economyBossClassWeaponEnabled, economyBossClassWeaponChance, economyBossClassWeaponMode, economyBossClassWeaponTopN, economyBossClassWeaponMinDmgPct, economyBossLootTopN, economyBossLootChance, economyBossLootTier, economyLootWeightsJson,
            economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
            economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
            economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
@@ -744,6 +762,15 @@ export function getGuildSettings(guildId: string): GuildSettings {
     economyBossHitCooldownSec: row.economyBossHitCooldownSec ?? 30,
     economyBossEnergyCost: row.economyBossEnergyCost ?? 10,
     economyLastBossAt: row.economyLastBossAt ?? 0,
+    economyBossClassWeaponEnabled: row.economyBossClassWeaponEnabled !== 0,
+    economyBossClassWeaponChance: row.economyBossClassWeaponChance ?? 8,
+    economyBossClassWeaponMode: (['top_n_random', 'top_n_class', 'single_raid_roll'].includes(row.economyBossClassWeaponMode) ? row.economyBossClassWeaponMode : 'top_n_random') as GuildSettings['economyBossClassWeaponMode'],
+    economyBossClassWeaponTopN: row.economyBossClassWeaponTopN ?? 3,
+    economyBossClassWeaponMinDmgPct: row.economyBossClassWeaponMinDmgPct ?? 5,
+    economyBossLootTopN: row.economyBossLootTopN ?? 3,
+    economyBossLootChance: row.economyBossLootChance ?? 100,
+    economyBossLootTier: (['normal', 'hard', 'boss'].includes(row.economyBossLootTier) ? row.economyBossLootTier : 'hard') as GuildSettings['economyBossLootTier'],
+    economyLootWeightsJson: row.economyLootWeightsJson ?? null,
     economyEnableClans: row.economyEnableClans !== 0,
     economyClanCreateCost: row.economyClanCreateCost ?? 1000,
     economyClanMaxMembers: row.economyClanMaxMembers ?? 20,
@@ -957,7 +984,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 economyHubTitle, economyHubDescription, economyHubColor,
                                 economyEnableQuests, economyQuestRewardMult, economyQuestQuietMode, economyEnableCrafting, economyUpgradeMaxLevel, economyUpgradeSuccessRate, economyUpgradeBaseCost, economySalvageCoinPct,
                                 economyEnableMarket, economyMarketMaxListings, economyMarketTtlHours,
-                                economyEnableBoss, economyEnableContracts, economyBossChannelId, economyTimezone, economyBossSpawnMode, economyBossIntervalHours, economyBossWindowStartHour, economyBossWindowEndHour, economyBossFixedTimes, economyBossNextSpawnAt, economyBossLastSlotKey, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt,
+                                economyEnableBoss, economyEnableContracts, economyBossChannelId, economyTimezone, economyBossSpawnMode, economyBossIntervalHours, economyBossWindowStartHour, economyBossWindowEndHour, economyBossFixedTimes, economyBossNextSpawnAt, economyBossLastSlotKey, economyBossBaseHp, economyBossRewardPool, economyBossHitCooldownSec, economyBossEnergyCost, economyLastBossAt, economyBossClassWeaponEnabled, economyBossClassWeaponChance, economyBossClassWeaponMode, economyBossClassWeaponTopN, economyBossClassWeaponMinDmgPct, economyBossLootTopN, economyBossLootChance, economyBossLootTier, economyLootWeightsJson,
                                 economyEnableClans, economyClanCreateCost, economyClanMaxMembers, economyClanMaxLevel,
                                 economyEnableClasses, economyClassSwitchCost, economyEnablePets, economyPetUnlockCost,
                                 economyEnableRob, economyRobSuccessChance, economyRobMaxStealPct, economyRobFinePct, economyRobCooldownMinutes, economyRobMinTargetCash,
@@ -993,7 +1020,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
            birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(250).fill('?').join(', ')})
+    VALUES (${Array(259).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       timezone = excluded.timezone,
@@ -1084,6 +1111,15 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       economyBossHitCooldownSec = excluded.economyBossHitCooldownSec,
       economyBossEnergyCost = excluded.economyBossEnergyCost,
       economyLastBossAt = excluded.economyLastBossAt,
+      economyBossClassWeaponEnabled = excluded.economyBossClassWeaponEnabled,
+      economyBossClassWeaponChance = excluded.economyBossClassWeaponChance,
+      economyBossClassWeaponMode = excluded.economyBossClassWeaponMode,
+      economyBossClassWeaponTopN = excluded.economyBossClassWeaponTopN,
+      economyBossClassWeaponMinDmgPct = excluded.economyBossClassWeaponMinDmgPct,
+      economyBossLootTopN = excluded.economyBossLootTopN,
+      economyBossLootChance = excluded.economyBossLootChance,
+      economyBossLootTier = excluded.economyBossLootTier,
+      economyLootWeightsJson = excluded.economyLootWeightsJson,
       economyEnableClans = excluded.economyEnableClans,
       economyClanCreateCost = excluded.economyClanCreateCost,
       economyClanMaxMembers = excluded.economyClanMaxMembers,
@@ -1335,6 +1371,15 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.economyBossHitCooldownSec,
     merged.economyBossEnergyCost,
     merged.economyLastBossAt,
+    merged.economyBossClassWeaponEnabled ? 1 : 0,
+    merged.economyBossClassWeaponChance,
+    merged.economyBossClassWeaponMode,
+    merged.economyBossClassWeaponTopN,
+    merged.economyBossClassWeaponMinDmgPct,
+    merged.economyBossLootTopN,
+    merged.economyBossLootChance,
+    merged.economyBossLootTier,
+    merged.economyLootWeightsJson,
     merged.economyEnableClans ? 1 : 0,
     merged.economyClanCreateCost,
     merged.economyClanMaxMembers,

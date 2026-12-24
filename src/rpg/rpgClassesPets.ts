@@ -8,6 +8,7 @@ import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import type { Locale } from '../utils/i18n.js';
 import { buildLocaleRecord } from './rpgFormat.js';
 import { getActiveTitleBonus } from './rpgAchievements.js';
+import { getClassWeaponSpecByPerk, type WeaponPerkKey } from './rpgClassWeapons.js';
 import { getMountBonusModifiers } from './rpgMounts.js';
 
 export type RpgClassKey = 'warrior' | 'rogue' | 'mage' | 'guardian';
@@ -102,6 +103,7 @@ export function getActiveModifiers(guildId: string, userId: string): {
   titleAtkFlat: number;
   titleDefFlat: number;
   titleHpFlat: number;
+  weaponPerk: WeaponPerkKey | null;
 } {
   const w = getWallet(guildId, userId);
   const cls = w.rpgClass !== 'none' ? RPG_CLASSES[w.rpgClass] : null;
@@ -110,20 +112,38 @@ export function getActiveModifiers(guildId: string, userId: string): {
   const mount = getMountBonusModifiers(w.mountKey, w.mountLevel);
   const title = getActiveTitleBonus(guildId, userId);
 
+  // Check if equipped weapon has a matching class-bound perk
+  const db = getDb();
+  const weaponRow = db
+    .prepare(
+      `SELECT id.required_class, id.weapon_perk
+       FROM user_inventory ui
+       JOIN item_definitions id ON id.id = ui.item_id
+       WHERE ui.guild_id = ? AND ui.user_id = ? AND ui.equipped = 1 AND ui.equip_slot = 'weapon'
+         AND id.weapon_perk IS NOT NULL
+       LIMIT 1`
+    )
+    .get(guildId, userId) as { required_class: string | null; weapon_perk: string | null } | undefined;
+  const perkSpec =
+    weaponRow && weaponRow.weapon_perk && (!weaponRow.required_class || weaponRow.required_class === w.rpgClass)
+      ? getClassWeaponSpecByPerk(weaponRow.weapon_perk)
+      : null;
+
   return {
-    atkMult: (cls?.atkMult ?? 1) + (pet ? (pet.huntAtkPct * petLv) / 100 : 0),
-    defMult: cls?.defMult ?? 1,
+    atkMult: (cls?.atkMult ?? 1) + (pet ? (pet.huntAtkPct * petLv) / 100 : 0) + (perkSpec ? perkSpec.passiveAtkPct / 100 : 0),
+    defMult: (cls?.defMult ?? 1) + (perkSpec ? perkSpec.passiveDefPct / 100 : 0),
     hpMult: cls?.hpMult ?? 1,
-    critBonus: (cls?.critBonus ?? 0) + mount.critBonus + (title.critFlat ?? 0),
+    critBonus: (cls?.critBonus ?? 0) + mount.critBonus + (title.critFlat ?? 0) + (perkSpec?.passiveCritFlat ?? 0),
     lootBonus: (cls?.lootBonus ?? 0) + (pet ? pet.lootBonusPct * petLv : 0) + mount.lootBonus + (title.lootBonusPct ?? 0),
     xpMult: (cls?.xpMult ?? 1) + (pet ? (pet.xpBonusPct * petLv) / 100 : 0) + mount.xpBonusPct / 100 + (title.xpPct ?? 0) / 100,
     workMult: 1 + (pet ? (pet.workBonusPct * petLv) / 100 : 0) + (title.workPct ?? 0) / 100,
-    bossDmgMult: (cls?.bossDmgMult ?? 1) + (title.bossDmgPct ?? 0) / 100,
+    bossDmgMult: (cls?.bossDmgMult ?? 1) + (title.bossDmgPct ?? 0) / 100 + (perkSpec ? perkSpec.passiveBossDmgPct / 100 : 0),
     huntCoinsPct: mount.huntCoinsPct + (title.huntCoinsPct ?? 0),
     huntCdReductionPct: mount.huntCdReductionPct,
     titleAtkFlat: title.atkFlat ?? 0,
     titleDefFlat: title.defFlat ?? 0,
     titleHpFlat: title.hpFlat ?? 0,
+    weaponPerk: perkSpec?.perk ?? null,
   };
 }
 
@@ -132,7 +152,7 @@ export function selectRpgClass(
   userId: string,
   cls: RpgClassKey,
   settings: GuildSettings
-): { ok: boolean; error?: string; cost?: number } {
+): { ok: boolean; error?: string; cost?: number; unequippedItems?: string[] } {
   if (!settings.economyEnableRpg || !settings.economyEnableClasses) {
     return { ok: false, error: 'Classes are disabled on this server.' };
   }
@@ -147,7 +167,27 @@ export function selectRpgClass(
     }
     updateWallet(guildId, userId, { rpgClass: cls, lastClassChange: Date.now() });
     if (cost > 0) logTransaction(guildId, userId, 'class', -cost, `Switched class to ${cls}`);
-    return { ok: true, cost };
+
+    // Strictly enforce class-bound gear: auto-unequip any item bound to another class
+    const incompatible = db
+      .prepare(
+        `SELECT ui.id AS inv_id, id.name
+         FROM user_inventory ui
+         JOIN item_definitions id ON id.id = ui.item_id
+         WHERE ui.guild_id = ? AND ui.user_id = ? AND ui.equipped = 1
+           AND id.required_class IS NOT NULL AND id.required_class != ?`
+      )
+      .all(guildId, userId, cls) as Array<{ inv_id: number; name: string }>;
+    const unequippedItems: string[] = [];
+    if (incompatible.length > 0) {
+      const unequipStmt = db.prepare(`UPDATE user_inventory SET equipped = 0, equip_slot = NULL WHERE id = ?`);
+      for (const row of incompatible) {
+        unequipStmt.run(row.inv_id);
+        unequippedItems.push(row.name);
+      }
+    }
+
+    return { ok: true, cost, unequippedItems };
   });
   return tx();
 }

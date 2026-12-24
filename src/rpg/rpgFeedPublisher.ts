@@ -22,6 +22,7 @@ const EVENT_COLORS: Record<RpgEventType, number> = {
   loot: 0x3b82f6,
   boss_spawn: 0xdc2626,
   boss_defeat: 0xd9a441,
+  boss_class_drop: 0xf59e0b,
   duel_win: 0xef4444,
   rob: 0xf97316,
   upgrade: 0xa855f7,

@@ -3,6 +3,7 @@
 // Licensed under MIT License
 
 import { getDb } from './db.js';
+import { seedDefaultClassWeapons } from '../rpg/rpgClassWeapons.js';
 import { migrateRpgNineSlots } from './migrateRpgNineSlots.js';
 import { runRpgUpdatesV2Migrations } from './migrateRpgUpdatesV2.js';
 
@@ -638,15 +639,27 @@ export function runMigrations(): void {
     if (!e.message.includes('duplicate column')) throw e;
   }
 
-  // Seamless migration for existing production guilds:
-  // Pre-populate guild_steam_games with Once Human so current channels keep working seamlessly
+  // One-time seamless migration for legacy production guilds (before per-guild customization existed):
+  // Only runs ONCE and never re-adds Once Human for guilds that customized their games list.
   try {
-    db.exec(`
-      INSERT OR IGNORE INTO guild_steam_games (guild_id, app_id, game_name, channel_id, is_active, created_at)
-      SELECT guildId, 2139460, 'Once Human', steamNewsChannelId, 1, strftime('%s', 'now') * 1000
-      FROM guild_settings
-      WHERE enableSteamNews = 1 AND steamNewsChannelId IS NOT NULL;
-    `);
+    const steamLegacyMigrated = db
+      .prepare(`SELECT value FROM bot_global_settings WHERE key = 'steam_news_once_human_migration_v1'`)
+      .get() as { value: string } | undefined;
+    if (!steamLegacyMigrated) {
+      db.exec(`
+        INSERT OR IGNORE INTO guild_steam_games (guild_id, app_id, game_name, channel_id, is_active, created_at)
+        SELECT guildId, 2139460, 'Once Human', steamNewsChannelId, 1, strftime('%s', 'now') * 1000
+        FROM guild_settings
+        WHERE enableSteamNews = 1
+          AND steamNewsChannelId IS NOT NULL
+          AND COALESCE(steamNewsCustomized, 0) = 0;
+      `);
+      db.prepare(`
+        INSERT INTO bot_global_settings (key, value, updated_at)
+        VALUES ('steam_news_once_human_migration_v1', '1', ?)
+        ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at
+      `).run(Date.now());
+    }
   } catch (e: any) {
     console.error('[MIGRATION] Error migrating existing Once Human channels to guild_steam_games:', e);
   }
@@ -1639,5 +1652,32 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       `).run(Date.now());
     });
     backfill();
+  }
+
+  // Class weapons & configurable loot balance tables
+  const classWeaponCols = [
+    `ALTER TABLE item_definitions ADD COLUMN required_class TEXT DEFAULT NULL`,
+    `ALTER TABLE item_definitions ADD COLUMN weapon_perk TEXT DEFAULT NULL`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossClassWeaponEnabled INTEGER DEFAULT 1`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossClassWeaponChance INTEGER DEFAULT 8`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossClassWeaponMode TEXT DEFAULT 'top_n_random'`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossClassWeaponTopN INTEGER DEFAULT 3`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossClassWeaponMinDmgPct INTEGER DEFAULT 5`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossLootTopN INTEGER DEFAULT 3`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossLootChance INTEGER DEFAULT 100`,
+    `ALTER TABLE guild_settings ADD COLUMN economyBossLootTier TEXT DEFAULT 'hard'`,
+    `ALTER TABLE guild_settings ADD COLUMN economyLootWeightsJson TEXT DEFAULT NULL`,
+  ];
+  for (const sql of classWeaponCols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e?.message?.includes('duplicate column')) console.warn('Migration class weapons:', e?.message);
+    }
+  }
+  try {
+    seedDefaultClassWeapons(db);
+  } catch (e: any) {
+    console.warn('Migration seed class weapons:', e?.message);
   }
 }

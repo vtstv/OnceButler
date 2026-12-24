@@ -9,7 +9,7 @@ import { getMemberStats, upsertMemberStats } from '../database/repositories/memb
 import type { GuildSettings } from '../database/repositories/settingsRepo.js';
 import { randomInt } from '../utils/random.js';
 import { getUnlockedAchievements, unlockAchievement } from './rpgAchievements.js';
-import { generateBattleLog, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
+import { generateBattleLog, resolveWeaponPerk, resolveWeaponRarity, type BattleChoreography } from './rpgBattleChoreography.js';
 import { getActiveModifiers } from './rpgClassesPets.js';
 import { getCurrentDayStartMs, getNextDayStartMs, normalizeTimezone } from '../utils/timezone.js';
 import {
@@ -696,6 +696,7 @@ export function executeContractAttempt(params: {
       enemyClass,
       playerPet: walletNow.petKey,
       playerWeaponRarity: resolveWeaponRarity(equipped),
+      playerWeaponPerk: resolveWeaponPerk(equipped, walletNow.rpgClass),
       enemyWeaponRarity: target.tier >= 3 ? 'legendary' : target.tier === 2 ? 'epic' : 'rare',
       playerPower,
       enemyPower,

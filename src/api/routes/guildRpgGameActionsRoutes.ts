@@ -16,12 +16,13 @@ import {
   withdrawFromBank,
 } from '../../database/repositories/economyRepo.js';
 import {
+  equipItem,
   getItemDefinition,
   isValidEquipSlot,
   purchaseItemDefinition,
 } from '../../database/repositories/inventoryRepo.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { doEquip, doUnequip, doUse } from '../../bot/commands/inventory/actions.js';
+import { doUnequip, doUse } from '../../bot/commands/inventory/actions.js';
 import { checkWalletAchievements, selectActiveTitle } from '../../rpg/rpgAchievements.js';
 import { executeDailyClaim, executePlayerTransfer, executeWorkClaim } from '../../rpg/rpgActions.js';
 import { executeBankDeposit, executeBankWithdraw } from '../../rpg/rpgBankService.js';
@@ -497,12 +498,20 @@ export function registerGuildRpgGameActionsRoutes(
     if (slot && !isValidEquipSlot(slot)) {
       return sendError(reply, 400, 'BAD_REQUEST', 'Invalid equipment slot');
     }
-    const ok =
-      body.equip === false
-        ? await doUnequip(guildId, userId, itemId, inventoryId)
-        : await doEquip(guildId, userId, itemId, slot && isValidEquipSlot(slot) ? slot : undefined, inventoryId);
-    if (!ok) return sendError(reply, 409, 'EQUIP_FAILED', 'Could not toggle item equip state');
-    return sendOk(reply, { itemId, inventoryId: inventoryId ?? null, equipped: body.equip !== false, slot: slot ?? null });
+    if (body.equip === false) {
+      const ok = await doUnequip(guildId, userId, itemId, inventoryId);
+      if (!ok) return sendError(reply, 409, 'EQUIP_FAILED', 'Could not toggle item equip state');
+      return sendOk(reply, { itemId, inventoryId: inventoryId ?? null, equipped: false, slot: null });
+    }
+    const res = equipItem(guildId, userId, itemId, slot && isValidEquipSlot(slot) ? slot : undefined, inventoryId);
+    if (!res.success) {
+      if (res.error?.startsWith('CLASS_RESTRICTED:')) {
+        const requiredClass = res.error.split(':')[1] ?? '';
+        return sendError(reply, 409, 'CLASS_RESTRICTED', `Only ${requiredClass} can equip this weapon`, { requiredClass });
+      }
+      return sendError(reply, 409, 'EQUIP_FAILED', res.error ?? 'Could not toggle item equip state');
+    }
+    return sendOk(reply, { itemId, inventoryId: res.inventoryId ?? inventoryId ?? null, equipped: true, slot: res.slot ?? slot ?? null });
   });
 
   app.post(`${base}/craft/upgrade`, { preHandler: guard }, async (request, reply) => {

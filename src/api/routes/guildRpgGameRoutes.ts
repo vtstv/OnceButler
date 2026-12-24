@@ -125,6 +125,8 @@ export function registerGuildRpgGameRoutes(
             critChanceBonus: def.critChanceBonus,
             energyRestore: def.energyRestore,
             moodRestore: def.moodRestore,
+            requiredClass: def.requiredClass ?? null,
+            weaponPerk: def.weaponPerk ?? null,
           },
         };
       })
@@ -541,6 +543,8 @@ export function registerGuildRpgGameRoutes(
             defenseBonus: def.defenseBonus,
             healthBonus: def.healthBonus,
             critChanceBonus: def.critChanceBonus,
+            requiredClass: def.requiredClass ?? null,
+            weaponPerk: def.weaponPerk ?? null,
           },
         };
       })
