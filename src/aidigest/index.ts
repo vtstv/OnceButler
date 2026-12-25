@@ -4,4 +4,5 @@
 
 export * from './transcriptFetcher.js';
 export * from './digestSummarizer.js';
+export * from './geminiVideoSummarizer.js';
 export * from './aiDigestService.js';

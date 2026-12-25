@@ -41,6 +41,8 @@ const createSourceSchema = z.object({
   postMode: z.enum(['per_item', 'digest']).nullable().optional(),
   deletePrevious: z.boolean().nullable().optional(),
   emojiMode: z.enum(['none', 'minimal', 'normal']).nullable().optional(),
+  youtubeMode: z.enum(['transcript', 'gemini_video', 'auto']).nullable().optional(),
+  videoFps: z.number().min(0.02).max(1).nullable().optional(),
 }).strict();
 
 const patchSourceSchema = z.object({
@@ -58,6 +60,8 @@ const patchSourceSchema = z.object({
   postMode: z.enum(['per_item', 'digest']).nullable().optional(),
   deletePrevious: z.boolean().nullable().optional(),
   emojiMode: z.enum(['none', 'minimal', 'normal']).nullable().optional(),
+  youtubeMode: z.enum(['transcript', 'gemini_video', 'auto']).nullable().optional(),
+  videoFps: z.number().min(0.02).max(1).nullable().optional(),
   enabled: z.boolean().optional(),
 }).strict();
 
@@ -120,6 +124,8 @@ export function registerGuildAiDigestRoutes(
         postMode: d.postMode,
         deletePrevious: d.deletePrevious,
         emojiMode: d.emojiMode,
+        youtubeMode: d.youtubeMode,
+        videoFps: d.videoFps,
       });
       return sendOk(reply, { source }, 201);
     } catch (err) {

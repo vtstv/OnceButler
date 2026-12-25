@@ -17,6 +17,7 @@ export interface YouTubeVideoMetaAndTranscript {
   durationSec: number;
   isLiveNow: boolean;
   wasLive: boolean;
+  blockedByBotCheck: boolean;
   languageCode: string | null;
   transcriptText: string | null;
   description: string | null;
@@ -164,6 +165,10 @@ export async function fetchYouTubeVideoMetaAndTranscript(
   // If watch page did not expose captionTracks, fallback to Android InnerTube player endpoint
   let tracks: YouTubeCaptionTrack[] =
     player?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+  let blockedByBotCheck =
+    html.includes('Sign in to confirm') ||
+    (html.includes('LOGIN_REQUIRED') && !tracks.length) ||
+    player?.playabilityStatus?.status === 'LOGIN_REQUIRED';
 
   if (!tracks.length) {
     try {
@@ -171,14 +176,14 @@ export async function fetchYouTubeVideoMetaAndTranscript(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip',
+          'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
         },
         body: JSON.stringify({
           context: {
             client: {
               clientName: 'ANDROID',
-              clientVersion: '19.09.37',
-              androidSdkVersion: 30,
+              clientVersion: '20.10.38',
+              androidSdkVersion: 34,
               hl: 'en',
               gl: 'US',
             },
@@ -190,10 +195,13 @@ export async function fetchYouTubeVideoMetaAndTranscript(
       if (apiResp.ok) {
         const inner = (await apiResp.json()) as Record<string, any>;
         if (!player) player = inner;
+        if (inner?.playabilityStatus?.status === 'LOGIN_REQUIRED') {
+          blockedByBotCheck = true;
+        }
         tracks = inner?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
       }
     } catch {
-      // Ignore fallback errors; caller can fall back to description or defer
+      // Ignore fallback errors; caller can switch to Gemini Video URL or report error
     }
   }
 
@@ -242,6 +250,7 @@ export async function fetchYouTubeVideoMetaAndTranscript(
     durationSec,
     isLiveNow,
     wasLive,
+    blockedByBotCheck,
     languageCode,
     transcriptText,
     description,

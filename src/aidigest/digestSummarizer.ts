@@ -132,6 +132,8 @@ export interface EffectiveDigestOptions {
   postMode: 'per_item' | 'digest';
   deletePrevious: boolean;
   emojiMode: AiDigestEmojiMode;
+  youtubeMode: 'transcript' | 'gemini_video' | 'auto';
+  videoFps: number;
 }
 
 export function resolveEffectiveDigestOptions(
@@ -143,11 +145,13 @@ export function resolveEffectiveDigestOptions(
     topicPrompt: source.topicPrompt,
     maxInputChars: source.maxInputChars ?? settings.aiDigestMaxInputChars ?? 65000,
     maxOutputWords: source.maxOutputWords ?? settings.aiDigestMaxOutputWords ?? 250,
-    maxVideoDurationMinutes: source.maxVideoDurationMinutes ?? settings.aiDigestMaxVideoMinutes ?? 120,
+    maxVideoDurationMinutes: source.maxVideoDurationMinutes ?? settings.aiDigestMaxVideoMinutes ?? 100,
     minAgeMinutes: source.minAgeMinutes ?? settings.aiDigestMinAgeMinutes ?? 20,
     postMode: source.postMode ?? settings.aiDigestPostMode ?? 'per_item',
     deletePrevious: source.deletePrevious ?? settings.aiDigestDeletePrevious ?? false,
     emojiMode: source.emojiMode ?? settings.aiDigestEmojiMode ?? 'minimal',
+    youtubeMode: source.youtubeMode ?? settings.aiDigestYoutubeMode ?? 'transcript',
+    videoFps: Math.max(0.02, Math.min(1, source.videoFps ?? settings.aiDigestVideoFps ?? 0.05)),
   };
 }
 

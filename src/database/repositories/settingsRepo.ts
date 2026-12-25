@@ -304,6 +304,8 @@ export interface GuildSettings {
   aiDigestMaxVideoMinutes: number;
   aiDigestMinAgeMinutes: number;
   aiDigestEmojiMode: 'none' | 'minimal' | 'normal';
+  aiDigestYoutubeMode: 'transcript' | 'gemini_video' | 'auto';
+  aiDigestVideoFps: number;
 }
 
 const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
@@ -598,6 +600,8 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   aiDigestMaxVideoMinutes: 120,
   aiDigestMinAgeMinutes: 20,
   aiDigestEmojiMode: 'minimal',
+  aiDigestYoutubeMode: 'transcript',
+  aiDigestVideoFps: 0.05,
 };
 
 export const GUILD_SETTINGS_CACHE_TTL_MS = 45_000;
@@ -704,7 +708,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableAiDigest, aiDigestChannelId, aiDigestLanguage, aiDigestCheckInterval, aiDigestProvider,
            aiDigestApiKey, aiDigestAccountId, aiDigestModel, aiDigestUseGlobalKey, aiDigestDeletePrevious,
            aiDigestPostMode, aiDigestMaxInputChars, aiDigestMaxOutputWords, aiDigestMaxVideoMinutes,
-           aiDigestMinAgeMinutes, aiDigestEmojiMode
+           aiDigestMinAgeMinutes, aiDigestEmojiMode, aiDigestYoutubeMode, aiDigestVideoFps
     FROM guild_settings WHERE guildId = ?
   `).get(guildId) as any;
 
@@ -986,6 +990,8 @@ export function getGuildSettings(guildId: string): GuildSettings {
     aiDigestMaxVideoMinutes: Math.max(0, Math.min(360, Number(row.aiDigestMaxVideoMinutes ?? 120))),
     aiDigestMinAgeMinutes: Math.max(0, Math.min(1440, Number(row.aiDigestMinAgeMinutes ?? 20))),
     aiDigestEmojiMode: (row.aiDigestEmojiMode === 'none' || row.aiDigestEmojiMode === 'normal' ? row.aiDigestEmojiMode : 'minimal') as 'none' | 'minimal' | 'normal',
+    aiDigestYoutubeMode: (row.aiDigestYoutubeMode === 'gemini_video' || row.aiDigestYoutubeMode === 'auto' ? row.aiDigestYoutubeMode : 'transcript') as 'transcript' | 'gemini_video' | 'auto',
+    aiDigestVideoFps: Math.max(0.02, Math.min(1, Number(row.aiDigestVideoFps ?? 0.05))),
   } : { guildId, ...DEFAULT_SETTINGS };
 
   if (guildSettingsCache.size >= GUILD_SETTINGS_CACHE_MAX_ENTRIES) {
@@ -1077,8 +1083,8 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableAiDigest, aiDigestChannelId, aiDigestLanguage, aiDigestCheckInterval, aiDigestProvider,
                                 aiDigestApiKey, aiDigestAccountId, aiDigestModel, aiDigestUseGlobalKey, aiDigestDeletePrevious,
                                 aiDigestPostMode, aiDigestMaxInputChars, aiDigestMaxOutputWords, aiDigestMaxVideoMinutes,
-                                aiDigestMinAgeMinutes, aiDigestEmojiMode)
-    VALUES (${Array(275).fill('?').join(', ')})
+                                aiDigestMinAgeMinutes, aiDigestEmojiMode, aiDigestYoutubeMode, aiDigestVideoFps)
+    VALUES (${Array(277).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       timezone = excluded.timezone,
@@ -1352,7 +1358,9 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       aiDigestMaxOutputWords = excluded.aiDigestMaxOutputWords,
       aiDigestMaxVideoMinutes = excluded.aiDigestMaxVideoMinutes,
       aiDigestMinAgeMinutes = excluded.aiDigestMinAgeMinutes,
-      aiDigestEmojiMode = excluded.aiDigestEmojiMode
+      aiDigestEmojiMode = excluded.aiDigestEmojiMode,
+      aiDigestYoutubeMode = excluded.aiDigestYoutubeMode,
+      aiDigestVideoFps = excluded.aiDigestVideoFps
   `).run(
     guildId,
     merged.language,
@@ -1628,7 +1636,9 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.aiDigestMaxOutputWords,
     merged.aiDigestMaxVideoMinutes,
     merged.aiDigestMinAgeMinutes,
-    merged.aiDigestEmojiMode
+    merged.aiDigestEmojiMode,
+    merged.aiDigestYoutubeMode,
+    merged.aiDigestVideoFps
   );
   invalidateGuildSettingsCache(guildId);
 }

@@ -7,6 +7,7 @@ import { getDb } from '../db.js';
 export type AiDigestPlatform = 'youtube' | 'rss';
 export type AiDigestPostMode = 'per_item' | 'digest';
 export type AiDigestEmojiMode = 'none' | 'minimal' | 'normal';
+export type AiDigestYoutubeMode = 'transcript' | 'gemini_video' | 'auto';
 export type AiDigestSeenStatus = 'seeded' | 'posted' | 'skipped' | 'deferred';
 
 /**
@@ -31,6 +32,8 @@ export interface AiDigestSourceRecord {
   postMode: AiDigestPostMode | null;
   deletePrevious: boolean | null;
   emojiMode: AiDigestEmojiMode | null;
+  youtubeMode: AiDigestYoutubeMode | null;
+  videoFps: number | null;
   enabled: boolean;
   lastItemId: string | null;
   lastMessageId: string | null;
@@ -45,6 +48,17 @@ function clampNullableInt(val: unknown, min: number, max: number): number | null
   const n = Number(val);
   if (!Number.isFinite(n)) return null;
   return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function clampNullableFloat(val: unknown, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, Math.round(n * 100) / 100));
+}
+
+function normalizeYoutubeMode(val: unknown): AiDigestYoutubeMode | null {
+  return val === 'transcript' || val === 'gemini_video' || val === 'auto' ? val : null;
 }
 
 function mapSource(row: any): AiDigestSourceRecord {
@@ -67,6 +81,8 @@ function mapSource(row: any): AiDigestSourceRecord {
     postMode: row.post_mode === 'digest' ? 'digest' : row.post_mode === 'per_item' ? 'per_item' : null,
     deletePrevious: row.delete_previous === 1 ? true : row.delete_previous === 0 ? false : null,
     emojiMode: row.emoji_mode === 'none' || row.emoji_mode === 'minimal' || row.emoji_mode === 'normal' ? row.emoji_mode : null,
+    youtubeMode: normalizeYoutubeMode(row.youtube_mode),
+    videoFps: clampNullableFloat(row.video_fps, 0.02, 1),
     enabled: row.enabled === 1,
     lastItemId: row.last_item_id ?? null,
     lastMessageId: row.last_message_id ?? null,
@@ -95,6 +111,8 @@ export function createAiDigestSource(input: {
   postMode?: AiDigestPostMode | null;
   deletePrevious?: boolean | null;
   emojiMode?: AiDigestEmojiMode | null;
+  youtubeMode?: AiDigestYoutubeMode | null;
+  videoFps?: number | null;
 }): AiDigestSourceRecord {
   const db = getDb();
   const result = db.prepare(`
@@ -102,8 +120,8 @@ export function createAiDigestSource(input: {
       guild_id, platform, source_id, display_name, channel_id, mention_role_id,
       language, topic_prompt, include_keywords, exclude_keywords,
       max_input_chars, max_output_words, max_video_duration_minutes, min_age_minutes,
-      post_mode, delete_previous, emoji_mode, enabled, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+      post_mode, delete_previous, emoji_mode, youtube_mode, video_fps, enabled, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
   `).run(
     input.guildId,
     input.platform,
@@ -122,6 +140,8 @@ export function createAiDigestSource(input: {
     input.postMode === 'digest' || input.postMode === 'per_item' ? input.postMode : null,
     input.deletePrevious === true ? 1 : input.deletePrevious === false ? 0 : null,
     input.emojiMode === 'none' || input.emojiMode === 'minimal' || input.emojiMode === 'normal' ? input.emojiMode : null,
+    normalizeYoutubeMode(input.youtubeMode),
+    clampNullableFloat(input.videoFps, 0.02, 1),
     Date.now()
   );
   return getAiDigestSourceById(Number(result.lastInsertRowid))!;
@@ -156,6 +176,8 @@ export function updateAiDigestSource(
     postMode: AiDigestPostMode | null;
     deletePrevious: boolean | null;
     emojiMode: AiDigestEmojiMode | null;
+    youtubeMode: AiDigestYoutubeMode | null;
+    videoFps: number | null;
     enabled: boolean;
   }>
 ): AiDigestSourceRecord | null {
@@ -177,6 +199,8 @@ export function updateAiDigestSource(
     postMode: updates.postMode !== undefined ? updates.postMode : existing.postMode,
     deletePrevious: updates.deletePrevious !== undefined ? updates.deletePrevious : existing.deletePrevious,
     emojiMode: updates.emojiMode !== undefined ? updates.emojiMode : existing.emojiMode,
+    youtubeMode: updates.youtubeMode !== undefined ? normalizeYoutubeMode(updates.youtubeMode) : existing.youtubeMode,
+    videoFps: updates.videoFps !== undefined ? clampNullableFloat(updates.videoFps, 0.02, 1) : existing.videoFps,
     enabled: updates.enabled !== undefined ? updates.enabled : existing.enabled,
   };
   db.prepare(`
@@ -184,7 +208,8 @@ export function updateAiDigestSource(
     SET display_name = ?, channel_id = ?, mention_role_id = ?, language = ?,
         topic_prompt = ?, include_keywords = ?, exclude_keywords = ?,
         max_input_chars = ?, max_output_words = ?, max_video_duration_minutes = ?,
-        min_age_minutes = ?, post_mode = ?, delete_previous = ?, emoji_mode = ?, enabled = ?
+        min_age_minutes = ?, post_mode = ?, delete_previous = ?, emoji_mode = ?,
+        youtube_mode = ?, video_fps = ?, enabled = ?
     WHERE id = ?
   `).run(
     next.displayName,
@@ -201,6 +226,8 @@ export function updateAiDigestSource(
     next.postMode,
     next.deletePrevious === true ? 1 : next.deletePrevious === false ? 0 : null,
     next.emojiMode,
+    next.youtubeMode,
+    next.videoFps,
     next.enabled ? 1 : 0,
     id
   );

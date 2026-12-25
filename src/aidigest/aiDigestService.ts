@@ -28,6 +28,7 @@ import {
   summarizeDigestItem,
   type EffectiveDigestOptions,
 } from './digestSummarizer.js';
+import { resolveGeminiVideoConfig, summarizeYouTubeViaGeminiVideo } from './geminiVideoSummarizer.js';
 import { extractYouTubeVideoId, fetchArticleTextSafe, fetchYouTubeVideoMetaAndTranscript } from './transcriptFetcher.js';
 
 const lastGuildDigestCheckMap = new Map<string, number>();
@@ -102,22 +103,40 @@ async function loadFeedItems(source: AiDigestSourceRecord): Promise<ParsedFeedIt
   return parseRssOrAtomItems(xml, 10);
 }
 
+interface ExtractedItem {
+  status: 'ready' | 'gemini_video' | 'defer' | 'skip' | 'error';
+  reason?: string;
+  content?: string;
+  videoId?: string;
+  durationSec?: number;
+}
+
 async function extractItemContent(
   source: AiDigestSourceRecord,
   opts: EffectiveDigestOptions,
+  settings: GuildSettings,
   item: ParsedFeedItem,
   locale: Locale
-): Promise<{
-  status: 'ready' | 'defer' | 'skip';
-  reason?: string;
-  content?: string;
-  durationSec?: number;
-}> {
+): Promise<ExtractedItem> {
   if (source.platform === 'youtube') {
     const videoId = extractYouTubeVideoId(item.id) || extractYouTubeVideoId(item.link);
     if (!videoId) {
       return { status: 'skip', reason: 'Could not extract YouTube video ID' };
     }
+
+    const geminiVideoCfg = resolveGeminiVideoConfig(settings);
+
+    // Explicit Gemini Video URL mode: skip YouTube HTML/InnerTube completely
+    if (opts.youtubeMode === 'gemini_video') {
+      if (!geminiVideoCfg) {
+        return {
+          status: 'error',
+          reason: 'Gemini Video URL mode requires a Gemini API key (dedicated, shared AI/Steam, or global Gemini key).',
+        };
+      }
+      return { status: 'gemini_video', videoId };
+    }
+
     const meta = await fetchYouTubeVideoMetaAndTranscript(videoId, {
       preferredLang: locale,
       maxChars: opts.maxInputChars,
@@ -135,16 +154,30 @@ async function extractItemContent(
     if (meta.transcriptText) {
       return { status: 'ready', content: meta.transcriptText, durationSec: meta.durationSec };
     }
+
     const publishedMs = item.publishedAt ? Date.parse(item.publishedAt) : 0;
     const ageMin = publishedMs > 0 ? (Date.now() - publishedMs) / 60_000 : Infinity;
     if (meta.wasLive && ageMin < Math.max(opts.minAgeMinutes, 15)) {
       return { status: 'defer', reason: 'Waiting for stream auto-captions to become available' };
     }
-    const fallback = [meta.description, item.summary].filter(Boolean).join('\n\n').trim();
-    if (fallback.length >= 60) {
-      return { status: 'ready', content: fallback, durationSec: meta.durationSec };
+
+    // Auto mode: fallback to official Gemini YouTube URL when transcript is unavailable or blocked
+    if (opts.youtubeMode === 'auto' && geminiVideoCfg) {
+      return { status: 'gemini_video', videoId, durationSec: meta.durationSec };
     }
-    return { status: 'skip', reason: 'No captions or description available' };
+
+    if (meta.blockedByBotCheck) {
+      return {
+        status: 'error',
+        reason: 'YouTube blocked transcript download from this server IP (LOGIN_REQUIRED). Switch YouTube mode to "Auto" or "Gemini Video URL".',
+        durationSec: meta.durationSec,
+      };
+    }
+    return {
+      status: 'error',
+      reason: 'No YouTube captions available for this video (switch YouTube mode to "Auto" or "Gemini Video URL").',
+      durationSec: meta.durationSec,
+    };
   }
 
   // RSS / Atom / Reddit
@@ -172,7 +205,6 @@ export async function runAiDigestForSource(
     return { posted: 0, skipped: 0 };
   }
 
-  // First-run seed so adding a channel does not flood Discord with historical items
   if (!hasAnyAiDigestSeenItem(source.id)) {
     for (const item of items) {
       markAiDigestItemSeen(source.id, item.id, 'seeded');
@@ -181,8 +213,12 @@ export async function runAiDigestForSource(
     return { posted: 0, skipped: items.length };
   }
 
+  const locale = resolveDigestLocale(client, settings, source);
+  const opts = resolveEffectiveDigestOptions(source, settings);
   const aiConfig = resolveAiDigestConfig(settings);
-  if (!aiConfig) {
+  const geminiVideoCfg = resolveGeminiVideoConfig(settings);
+
+  if (opts.youtubeMode !== 'gemini_video' && !aiConfig && !(opts.youtubeMode === 'auto' && geminiVideoCfg)) {
     const msg = 'No AI API key configured for AI Digest';
     updateAiDigestSourceState(source.id, { lastError: msg });
     return { posted: 0, skipped: 0, error: msg };
@@ -195,8 +231,6 @@ export async function runAiDigestForSource(
     return { posted: 0, skipped: 0, error: msg };
   }
 
-  const locale = resolveDigestLocale(client, settings, source);
-  const opts = resolveEffectiveDigestOptions(source, settings);
   const candidates = items
     .filter(item => !hasSeenAiDigestItem(source.id, item.id))
     .reverse()
@@ -206,7 +240,8 @@ export async function runAiDigestForSource(
   let skipped = 0;
   let lastMessageId = source.lastMessageId;
   let lastMessageChannelId = source.lastMessageChannelId;
-  const readyBatch: Array<{ item: ParsedFeedItem; content: string }> = [];
+  const readyTextBatch: Array<{ item: ParsedFeedItem; content: string }> = [];
+  const mentionPrefix = source.mentionRoleId ? `<@&${source.mentionRoleId}>` : '';
 
   for (const item of candidates) {
     const publishedMs = item.publishedAt ? Date.parse(item.publishedAt) : 0;
@@ -224,28 +259,34 @@ export async function runAiDigestForSource(
       continue;
     }
 
-    const extracted = await extractItemContent(source, opts, item, locale);
+    const extracted = await extractItemContent(source, opts, settings, item, locale);
     if (extracted.status === 'defer') {
       markAiDigestItemSeen(source.id, item.id, 'deferred');
       continue;
     }
-    if (extracted.status === 'skip' || !extracted.content) {
+    if (extracted.status === 'error') {
+      updateAiDigestSourceState(source.id, { lastError: extracted.reason || 'Content extraction failed' });
+      return { posted, skipped, error: extracted.reason || 'Content extraction failed' };
+    }
+    if (extracted.status === 'skip') {
       markAiDigestItemSeen(source.id, item.id, 'skipped');
       skipped++;
       continue;
     }
-    readyBatch.push({ item, content: extracted.content });
-  }
 
-  const mentionPrefix = source.mentionRoleId ? `<@&${source.mentionRoleId}>` : '';
-
-  if (readyBatch.length > 0) {
-    if (opts.postMode === 'digest') {
-      const res = await summarizeDigestBatch({
-        aiConfig,
+    if (extracted.status === 'gemini_video' && extracted.videoId) {
+      if (!geminiVideoCfg) {
+        const msg = 'No Gemini API key available for Gemini Video URL mode.';
+        updateAiDigestSourceState(source.id, { lastError: msg });
+        return { posted, skipped, error: msg };
+      }
+      const res = await summarizeYouTubeViaGeminiVideo({
+        geminiConfig: geminiVideoCfg,
         locale,
         source: opts,
-        items: readyBatch.map(b => ({ title: b.item.title, url: b.item.link, content: b.content })),
+        videoId: extracted.videoId,
+        title: item.title,
+        url: item.link,
         mentionPrefix,
       });
       if (!res.ok) {
@@ -258,10 +299,39 @@ export async function runAiDigestForSource(
       const sent = await ch.send({ content: res.message });
       lastMessageId = sent.id;
       lastMessageChannelId = ch.id;
-      for (const b of readyBatch) markAiDigestItemSeen(source.id, b.item.id, 'posted');
-      posted = readyBatch.length;
+      markAiDigestItemSeen(source.id, item.id, 'posted');
+      posted++;
+      continue;
+    }
+
+    if (extracted.content) {
+      readyTextBatch.push({ item, content: extracted.content });
+    }
+  }
+
+  if (readyTextBatch.length > 0 && aiConfig) {
+    if (opts.postMode === 'digest') {
+      const res = await summarizeDigestBatch({
+        aiConfig,
+        locale,
+        source: opts,
+        items: readyTextBatch.map(b => ({ title: b.item.title, url: b.item.link, content: b.content })),
+        mentionPrefix,
+      });
+      if (!res.ok) {
+        updateAiDigestSourceState(source.id, { lastError: res.error });
+        return { posted, skipped, error: res.error };
+      }
+      if (opts.deletePrevious && lastMessageId) {
+        await deletePreviousDigestMessage(client, { ...source, lastMessageId, lastMessageChannelId });
+      }
+      const sent = await ch.send({ content: res.message });
+      lastMessageId = sent.id;
+      lastMessageChannelId = ch.id;
+      for (const b of readyTextBatch) markAiDigestItemSeen(source.id, b.item.id, 'posted');
+      posted += readyTextBatch.length;
     } else {
-      for (const b of readyBatch) {
+      for (const b of readyTextBatch) {
         const res = await summarizeDigestItem({
           aiConfig,
           locale,
@@ -335,13 +405,11 @@ export async function testSingleAiDigestSource(
   durationSec?: number;
   transcriptChars?: number;
   usedProvider?: string;
+  usedMode?: 'transcript' | 'gemini_video';
+  promptTokens?: number;
+  outputTokens?: number;
 }> {
   const settings = getGuildSettings(source.guildId);
-  const aiConfig = resolveAiDigestConfig(settings);
-  if (!aiConfig) {
-    return { ok: false, message: 'No AI API key configured (set guild key, shared AI key, or global bot key).' };
-  }
-
   const items = await loadFeedItems(source);
   if (!items.length) {
     return { ok: false, message: 'No items found in feed.' };
@@ -349,7 +417,56 @@ export async function testSingleAiDigestSource(
   const item = items[0];
   const locale = resolveDigestLocale(client, settings, source);
   const opts = resolveEffectiveDigestOptions(source, settings);
-  const extracted = await extractItemContent(source, opts, item, locale);
+  const extracted = await extractItemContent(source, opts, settings, item, locale);
+
+  const mentionPrefix = source.mentionRoleId ? `<@&${source.mentionRoleId}>` : '';
+
+  if (extracted.status === 'gemini_video' && extracted.videoId) {
+    const geminiVideoCfg = resolveGeminiVideoConfig(settings);
+    if (!geminiVideoCfg) {
+      return { ok: false, title: item.title, url: item.link, message: 'No Gemini API key available for Gemini Video URL mode.' };
+    }
+    const res = await summarizeYouTubeViaGeminiVideo({
+      geminiConfig: geminiVideoCfg,
+      locale,
+      source: opts,
+      videoId: extracted.videoId,
+      title: item.title,
+      url: item.link,
+      mentionPrefix,
+    });
+    if (!res.ok) {
+      return { ok: false, title: item.title, url: item.link, message: res.error };
+    }
+    if (sendToDiscord) {
+      const ch = resolveTargetChannel(client, source.guildId, source.channelId);
+      if (!ch) return { ok: false, message: 'No target channel configured.' };
+      await ch.send({ content: res.message });
+      return {
+        ok: true,
+        title: item.title,
+        url: item.link,
+        summary: res.message,
+        usedProvider: `gemini (${res.model})`,
+        usedMode: 'gemini_video',
+        promptTokens: res.promptTokens,
+        outputTokens: res.outputTokens,
+        message: `Posted Gemini Video digest to #${ch.name}.`,
+      };
+    }
+    return {
+      ok: true,
+      title: item.title,
+      url: item.link,
+      summary: res.message,
+      usedProvider: `gemini (${res.model})`,
+      usedMode: 'gemini_video',
+      promptTokens: res.promptTokens,
+      outputTokens: res.outputTokens,
+      message: `Preview generated via Gemini Video URL (fps=${opts.videoFps}, ${res.promptTokens.toLocaleString()} in / ${res.outputTokens} out tokens).`,
+    };
+  }
+
   if (!extracted.content) {
     return {
       ok: false,
@@ -360,7 +477,11 @@ export async function testSingleAiDigestSource(
     };
   }
 
-  const mentionPrefix = source.mentionRoleId ? `<@&${source.mentionRoleId}>` : '';
+  const aiConfig = resolveAiDigestConfig(settings);
+  if (!aiConfig) {
+    return { ok: false, message: 'No AI API key configured (set guild key, shared AI key, or global bot key).' };
+  }
+
   const summaryRes = await summarizeDigestItem({
     aiConfig,
     locale,
@@ -388,6 +509,7 @@ export async function testSingleAiDigestSource(
       durationSec: extracted.durationSec,
       transcriptChars: extracted.content.length,
       usedProvider: aiConfig.provider,
+      usedMode: 'transcript',
       message: `Posted test digest to #${ch.name}.`,
     };
   }
@@ -400,6 +522,7 @@ export async function testSingleAiDigestSource(
     durationSec: extracted.durationSec,
     transcriptChars: extracted.content.length,
     usedProvider: aiConfig.provider,
+    usedMode: 'transcript',
     message: 'Preview generated successfully.',
   };
 }

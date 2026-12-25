@@ -1805,9 +1805,13 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     `ALTER TABLE guild_settings ADD COLUMN aiDigestPostMode TEXT DEFAULT 'per_item'`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxInputChars INTEGER DEFAULT 65000`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxOutputWords INTEGER DEFAULT 250`,
-    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxVideoMinutes INTEGER DEFAULT 120`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxVideoMinutes INTEGER DEFAULT 100`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestMinAgeMinutes INTEGER DEFAULT 20`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestEmojiMode TEXT DEFAULT 'minimal'`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestYoutubeMode TEXT DEFAULT 'transcript'`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestVideoFps REAL DEFAULT 0.05`,
+    `ALTER TABLE ai_digest_sources ADD COLUMN youtube_mode TEXT DEFAULT NULL`,
+    `ALTER TABLE ai_digest_sources ADD COLUMN video_fps REAL DEFAULT NULL`,
   ];
   for (const sql of aiDigestCols) {
     try {

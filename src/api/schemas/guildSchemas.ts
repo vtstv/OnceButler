@@ -240,6 +240,8 @@ export const guildSettingsPatchSchema = z
     aiDigestMaxVideoMinutes: z.number().int().min(0).max(360).optional(),
     aiDigestMinAgeMinutes: z.number().int().min(0).max(1440).optional(),
     aiDigestEmojiMode: z.enum(['none', 'minimal', 'normal']).optional(),
+    aiDigestYoutubeMode: z.enum(['transcript', 'gemini_video', 'auto']).optional(),
+    aiDigestVideoFps: z.number().min(0.02).max(1).optional(),
     // Twitch Drops (per-guild channel & toggle; notifier URL/key/interval are managed globally by Bot Admin)
     enableTwitchDrops: z.boolean().optional(),
     twitchDropsChannelId: nullableSnowflakeSchema,
