@@ -287,6 +287,23 @@ export interface GuildSettings {
   birthdaysReminderDaysBefore: number;
   birthdaysReminderTitle: string | null;
   birthdaysReminderMessage: string | null;
+  // AI Digest / Summarizer module
+  enableAiDigest: boolean;
+  aiDigestChannelId: string | null;
+  aiDigestLanguage: ModuleLocaleSetting;
+  aiDigestCheckInterval: number;
+  aiDigestProvider: 'gemini' | 'tokenharbor' | 'cloudflare';
+  aiDigestApiKey: string | null;
+  aiDigestAccountId: string | null;
+  aiDigestModel: string | null;
+  aiDigestUseGlobalKey: boolean;
+  aiDigestDeletePrevious: boolean;
+  aiDigestPostMode: 'per_item' | 'digest';
+  aiDigestMaxInputChars: number;
+  aiDigestMaxOutputWords: number;
+  aiDigestMaxVideoMinutes: number;
+  aiDigestMinAgeMinutes: number;
+  aiDigestEmojiMode: 'none' | 'minimal' | 'normal';
 }
 
 const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
@@ -564,6 +581,23 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   birthdaysReminderDaysBefore: 0,
   birthdaysReminderTitle: null,
   birthdaysReminderMessage: null,
+  // AI Digest / Summarizer module
+  enableAiDigest: false,
+  aiDigestChannelId: null,
+  aiDigestLanguage: 'auto',
+  aiDigestCheckInterval: 1440,
+  aiDigestProvider: 'gemini',
+  aiDigestApiKey: null,
+  aiDigestAccountId: null,
+  aiDigestModel: null,
+  aiDigestUseGlobalKey: true,
+  aiDigestDeletePrevious: false,
+  aiDigestPostMode: 'per_item',
+  aiDigestMaxInputChars: 24000,
+  aiDigestMaxOutputWords: 180,
+  aiDigestMaxVideoMinutes: 120,
+  aiDigestMinAgeMinutes: 20,
+  aiDigestEmojiMode: 'minimal',
 };
 
 export const GUILD_SETTINGS_CACHE_TTL_MS = 45_000;
@@ -666,7 +700,11 @@ export function getGuildSettings(guildId: string): GuildSettings {
            enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
            birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
-           birthdaysReminderTitle, birthdaysReminderMessage
+           birthdaysReminderTitle, birthdaysReminderMessage,
+           enableAiDigest, aiDigestChannelId, aiDigestLanguage, aiDigestCheckInterval, aiDigestProvider,
+           aiDigestApiKey, aiDigestAccountId, aiDigestModel, aiDigestUseGlobalKey, aiDigestDeletePrevious,
+           aiDigestPostMode, aiDigestMaxInputChars, aiDigestMaxOutputWords, aiDigestMaxVideoMinutes,
+           aiDigestMinAgeMinutes, aiDigestEmojiMode
     FROM guild_settings WHERE guildId = ?
   `).get(guildId) as any;
 
@@ -932,6 +970,22 @@ export function getGuildSettings(guildId: string): GuildSettings {
     birthdaysReminderDaysBefore: row.birthdaysReminderDaysBefore ?? 0,
     birthdaysReminderTitle: row.birthdaysReminderTitle ?? null,
     birthdaysReminderMessage: row.birthdaysReminderMessage ?? null,
+    enableAiDigest: row.enableAiDigest === 1,
+    aiDigestChannelId: row.aiDigestChannelId ?? null,
+    aiDigestLanguage: normalizeModuleLocaleSetting(row.aiDigestLanguage),
+    aiDigestCheckInterval: Math.max(60, Math.min(10080, Number(row.aiDigestCheckInterval ?? 1440))),
+    aiDigestProvider: (row.aiDigestProvider === 'tokenharbor' || row.aiDigestProvider === 'cloudflare' ? row.aiDigestProvider : 'gemini') as 'gemini' | 'tokenharbor' | 'cloudflare',
+    aiDigestApiKey: row.aiDigestApiKey ?? null,
+    aiDigestAccountId: row.aiDigestAccountId ?? null,
+    aiDigestModel: row.aiDigestModel ?? null,
+    aiDigestUseGlobalKey: row.aiDigestUseGlobalKey !== 0,
+    aiDigestDeletePrevious: row.aiDigestDeletePrevious === 1,
+    aiDigestPostMode: (row.aiDigestPostMode === 'digest' ? 'digest' : 'per_item') as 'per_item' | 'digest',
+    aiDigestMaxInputChars: Math.max(1000, Math.min(120000, Number(row.aiDigestMaxInputChars ?? 24000))),
+    aiDigestMaxOutputWords: Math.max(15, Math.min(400, Number(row.aiDigestMaxOutputWords ?? 180))),
+    aiDigestMaxVideoMinutes: Math.max(0, Math.min(360, Number(row.aiDigestMaxVideoMinutes ?? 120))),
+    aiDigestMinAgeMinutes: Math.max(0, Math.min(1440, Number(row.aiDigestMinAgeMinutes ?? 20))),
+    aiDigestEmojiMode: (row.aiDigestEmojiMode === 'none' || row.aiDigestEmojiMode === 'normal' ? row.aiDigestEmojiMode : 'minimal') as 'none' | 'minimal' | 'normal',
   } : { guildId, ...DEFAULT_SETTINGS };
 
   if (guildSettingsCache.size >= GUILD_SETTINGS_CACHE_MAX_ENTRIES) {
@@ -1019,8 +1073,12 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 enableBirthdays, birthdaysPanelChannelId, birthdaysPanelMessageId, birthdaysListMessageId, birthdaysAnnounceChannelId,
                                 birthdaysPrivacyMode, birthdaysGreetingMessage, birthdaysGreetingImageUrl, birthdaysRoleId, birthdaysRewardCoins, birthdaysTimezone,
            birthdaysPanelTitle, birthdaysPanelDescription, birthdaysCalendarTitle, birthdaysGreetingTitle, birthdaysColor, birthdaysReminderDaysBefore,
-           birthdaysReminderTitle, birthdaysReminderMessage)
-    VALUES (${Array(259).fill('?').join(', ')})
+           birthdaysReminderTitle, birthdaysReminderMessage,
+                                enableAiDigest, aiDigestChannelId, aiDigestLanguage, aiDigestCheckInterval, aiDigestProvider,
+                                aiDigestApiKey, aiDigestAccountId, aiDigestModel, aiDigestUseGlobalKey, aiDigestDeletePrevious,
+                                aiDigestPostMode, aiDigestMaxInputChars, aiDigestMaxOutputWords, aiDigestMaxVideoMinutes,
+                                aiDigestMinAgeMinutes, aiDigestEmojiMode)
+    VALUES (${Array(275).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       timezone = excluded.timezone,
@@ -1278,7 +1336,23 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       birthdaysColor = excluded.birthdaysColor,
       birthdaysReminderDaysBefore = excluded.birthdaysReminderDaysBefore,
       birthdaysReminderTitle = excluded.birthdaysReminderTitle,
-      birthdaysReminderMessage = excluded.birthdaysReminderMessage
+      birthdaysReminderMessage = excluded.birthdaysReminderMessage,
+      enableAiDigest = excluded.enableAiDigest,
+      aiDigestChannelId = excluded.aiDigestChannelId,
+      aiDigestLanguage = excluded.aiDigestLanguage,
+      aiDigestCheckInterval = excluded.aiDigestCheckInterval,
+      aiDigestProvider = excluded.aiDigestProvider,
+      aiDigestApiKey = excluded.aiDigestApiKey,
+      aiDigestAccountId = excluded.aiDigestAccountId,
+      aiDigestModel = excluded.aiDigestModel,
+      aiDigestUseGlobalKey = excluded.aiDigestUseGlobalKey,
+      aiDigestDeletePrevious = excluded.aiDigestDeletePrevious,
+      aiDigestPostMode = excluded.aiDigestPostMode,
+      aiDigestMaxInputChars = excluded.aiDigestMaxInputChars,
+      aiDigestMaxOutputWords = excluded.aiDigestMaxOutputWords,
+      aiDigestMaxVideoMinutes = excluded.aiDigestMaxVideoMinutes,
+      aiDigestMinAgeMinutes = excluded.aiDigestMinAgeMinutes,
+      aiDigestEmojiMode = excluded.aiDigestEmojiMode
   `).run(
     guildId,
     merged.language,
@@ -1538,7 +1612,23 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.birthdaysColor,
     merged.birthdaysReminderDaysBefore,
     merged.birthdaysReminderTitle,
-    merged.birthdaysReminderMessage
+    merged.birthdaysReminderMessage,
+    merged.enableAiDigest ? 1 : 0,
+    merged.aiDigestChannelId,
+    merged.aiDigestLanguage,
+    merged.aiDigestCheckInterval,
+    merged.aiDigestProvider,
+    merged.aiDigestApiKey,
+    merged.aiDigestAccountId,
+    merged.aiDigestModel,
+    merged.aiDigestUseGlobalKey ? 1 : 0,
+    merged.aiDigestDeletePrevious ? 1 : 0,
+    merged.aiDigestPostMode,
+    merged.aiDigestMaxInputChars,
+    merged.aiDigestMaxOutputWords,
+    merged.aiDigestMaxVideoMinutes,
+    merged.aiDigestMinAgeMinutes,
+    merged.aiDigestEmojiMode
   );
   invalidateGuildSettingsCache(guildId);
 }

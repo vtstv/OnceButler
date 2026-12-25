@@ -20,6 +20,7 @@ import {
 } from '../database/repositories/economyRepo.js';
 import { getItemDefinition } from '../database/repositories/inventoryRepo.js';
 import { getGuildSettings, updateGuildSettings } from '../database/repositories/settingsRepo.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
 import { randomInt } from '../utils/random.js';
 import { pickRandomLootItem } from './rpgCombat.js';
 import {
@@ -191,6 +192,7 @@ export async function processEconomyRpgTick(client: Client): Promise<void> {
   const now = Date.now();
 
   for (const guild of client.guilds.cache.values()) {
+    if (!isModuleAllowedForGuild(guild.id, 'economy')) continue;
     const settings = getGuildSettings(guild.id);
     if (!settings.enableEconomy) continue;
 

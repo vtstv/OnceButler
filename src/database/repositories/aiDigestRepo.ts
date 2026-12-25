@@ -1,0 +1,252 @@
+// Copyright (c) 2026 Murr (https://github.com/vtstv)
+// OnceButler Discord Bot - AI Digest Sources Repository
+// Licensed under MIT License
+
+import { getDb } from '../db.js';
+
+export type AiDigestPlatform = 'youtube' | 'rss';
+export type AiDigestPostMode = 'per_item' | 'digest';
+export type AiDigestEmojiMode = 'none' | 'minimal' | 'normal';
+export type AiDigestSeenStatus = 'seeded' | 'posted' | 'skipped' | 'deferred';
+
+export interface AiDigestSourceRecord {
+  id: number;
+  guildId: string;
+  platform: AiDigestPlatform;
+  sourceId: string;
+  displayName: string;
+  channelId: string | null;
+  mentionRoleId: string | null;
+  language: 'auto' | 'en' | 'ru' | 'de';
+  topicPrompt: string | null;
+  includeKeywords: string | null;
+  excludeKeywords: string | null;
+  maxInputChars: number;
+  maxOutputWords: number;
+  maxVideoDurationMinutes: number;
+  minAgeMinutes: number;
+  postMode: AiDigestPostMode;
+  deletePrevious: boolean;
+  emojiMode: AiDigestEmojiMode;
+  enabled: boolean;
+  lastItemId: string | null;
+  lastMessageId: string | null;
+  lastMessageChannelId: string | null;
+  lastCheckedAt: number | null;
+  lastError: string | null;
+  createdAt: number;
+}
+
+function mapSource(row: any): AiDigestSourceRecord {
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    platform: row.platform === 'rss' ? 'rss' : 'youtube',
+    sourceId: row.source_id,
+    displayName: row.display_name,
+    channelId: row.channel_id ?? null,
+    mentionRoleId: row.mention_role_id ?? null,
+    language: row.language === 'ru' || row.language === 'en' || row.language === 'de' ? row.language : 'auto',
+    topicPrompt: row.topic_prompt ?? null,
+    includeKeywords: row.include_keywords ?? null,
+    excludeKeywords: row.exclude_keywords ?? null,
+    maxInputChars: Math.max(1000, Math.min(120000, Number(row.max_input_chars ?? 24000))),
+    maxOutputWords: Math.max(15, Math.min(400, Number(row.max_output_words ?? 180))),
+    maxVideoDurationMinutes: Math.max(0, Math.min(360, Number(row.max_video_duration_minutes ?? 120))),
+    minAgeMinutes: Math.max(0, Math.min(1440, Number(row.min_age_minutes ?? 20))),
+    postMode: row.post_mode === 'digest' ? 'digest' : 'per_item',
+    deletePrevious: row.delete_previous === 1,
+    emojiMode: row.emoji_mode === 'none' || row.emoji_mode === 'normal' ? row.emoji_mode : 'minimal',
+    enabled: row.enabled === 1,
+    lastItemId: row.last_item_id ?? null,
+    lastMessageId: row.last_message_id ?? null,
+    lastMessageChannelId: row.last_message_channel_id ?? null,
+    lastCheckedAt: row.last_checked_at ?? null,
+    lastError: row.last_error ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+export function createAiDigestSource(input: {
+  guildId: string;
+  platform: AiDigestPlatform;
+  sourceId: string;
+  displayName: string;
+  channelId?: string | null;
+  mentionRoleId?: string | null;
+  language?: 'auto' | 'en' | 'ru' | 'de';
+  topicPrompt?: string | null;
+  includeKeywords?: string | null;
+  excludeKeywords?: string | null;
+  maxInputChars?: number;
+  maxOutputWords?: number;
+  maxVideoDurationMinutes?: number;
+  minAgeMinutes?: number;
+  postMode?: AiDigestPostMode;
+  deletePrevious?: boolean;
+  emojiMode?: AiDigestEmojiMode;
+}): AiDigestSourceRecord {
+  const db = getDb();
+  const result = db.prepare(`
+    INSERT INTO ai_digest_sources (
+      guild_id, platform, source_id, display_name, channel_id, mention_role_id,
+      language, topic_prompt, include_keywords, exclude_keywords,
+      max_input_chars, max_output_words, max_video_duration_minutes, min_age_minutes,
+      post_mode, delete_previous, emoji_mode, enabled, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+  `).run(
+    input.guildId,
+    input.platform,
+    input.sourceId.trim(),
+    input.displayName.trim(),
+    input.channelId ?? null,
+    input.mentionRoleId ?? null,
+    input.language ?? 'auto',
+    input.topicPrompt?.trim() || null,
+    input.includeKeywords?.trim() || null,
+    input.excludeKeywords?.trim() || null,
+    Math.max(1000, Math.min(120000, Math.round(input.maxInputChars ?? 24000))),
+    Math.max(15, Math.min(400, Math.round(input.maxOutputWords ?? 180))),
+    Math.max(0, Math.min(360, Math.round(input.maxVideoDurationMinutes ?? 120))),
+    Math.max(0, Math.min(1440, Math.round(input.minAgeMinutes ?? 20))),
+    input.postMode === 'digest' ? 'digest' : 'per_item',
+    input.deletePrevious ? 1 : 0,
+    input.emojiMode === 'none' || input.emojiMode === 'normal' ? input.emojiMode : 'minimal',
+    Date.now()
+  );
+  return getAiDigestSourceById(Number(result.lastInsertRowid))!;
+}
+
+export function getAiDigestSourceById(id: number): AiDigestSourceRecord | null {
+  const row = getDb().prepare('SELECT * FROM ai_digest_sources WHERE id = ?').get(id);
+  return row ? mapSource(row) : null;
+}
+
+export function listGuildAiDigestSources(guildId: string): AiDigestSourceRecord[] {
+  const rows = getDb()
+    .prepare('SELECT * FROM ai_digest_sources WHERE guild_id = ? ORDER BY created_at DESC')
+    .all(guildId) as any[];
+  return rows.map(mapSource);
+}
+
+export function updateAiDigestSource(
+  id: number,
+  updates: Partial<{
+    displayName: string;
+    channelId: string | null;
+    mentionRoleId: string | null;
+    language: 'auto' | 'en' | 'ru' | 'de';
+    topicPrompt: string | null;
+    includeKeywords: string | null;
+    excludeKeywords: string | null;
+    maxInputChars: number;
+    maxOutputWords: number;
+    maxVideoDurationMinutes: number;
+    minAgeMinutes: number;
+    postMode: AiDigestPostMode;
+    deletePrevious: boolean;
+    emojiMode: AiDigestEmojiMode;
+    enabled: boolean;
+  }>
+): AiDigestSourceRecord | null {
+  const existing = getAiDigestSourceById(id);
+  if (!existing) return null;
+  const db = getDb();
+  const next = {
+    displayName: updates.displayName !== undefined ? updates.displayName.trim() : existing.displayName,
+    channelId: updates.channelId !== undefined ? updates.channelId : existing.channelId,
+    mentionRoleId: updates.mentionRoleId !== undefined ? updates.mentionRoleId : existing.mentionRoleId,
+    language: updates.language ?? existing.language,
+    topicPrompt: updates.topicPrompt !== undefined ? (updates.topicPrompt?.trim() || null) : existing.topicPrompt,
+    includeKeywords: updates.includeKeywords !== undefined ? (updates.includeKeywords?.trim() || null) : existing.includeKeywords,
+    excludeKeywords: updates.excludeKeywords !== undefined ? (updates.excludeKeywords?.trim() || null) : existing.excludeKeywords,
+    maxInputChars: updates.maxInputChars !== undefined ? Math.max(1000, Math.min(120000, Math.round(updates.maxInputChars))) : existing.maxInputChars,
+    maxOutputWords: updates.maxOutputWords !== undefined ? Math.max(15, Math.min(400, Math.round(updates.maxOutputWords))) : existing.maxOutputWords,
+    maxVideoDurationMinutes: updates.maxVideoDurationMinutes !== undefined ? Math.max(0, Math.min(360, Math.round(updates.maxVideoDurationMinutes))) : existing.maxVideoDurationMinutes,
+    minAgeMinutes: updates.minAgeMinutes !== undefined ? Math.max(0, Math.min(1440, Math.round(updates.minAgeMinutes))) : existing.minAgeMinutes,
+    postMode: updates.postMode ?? existing.postMode,
+    deletePrevious: updates.deletePrevious !== undefined ? updates.deletePrevious : existing.deletePrevious,
+    emojiMode: updates.emojiMode ?? existing.emojiMode,
+    enabled: updates.enabled !== undefined ? updates.enabled : existing.enabled,
+  };
+  db.prepare(`
+    UPDATE ai_digest_sources
+    SET display_name = ?, channel_id = ?, mention_role_id = ?, language = ?,
+        topic_prompt = ?, include_keywords = ?, exclude_keywords = ?,
+        max_input_chars = ?, max_output_words = ?, max_video_duration_minutes = ?,
+        min_age_minutes = ?, post_mode = ?, delete_previous = ?, emoji_mode = ?, enabled = ?
+    WHERE id = ?
+  `).run(
+    next.displayName,
+    next.channelId,
+    next.mentionRoleId,
+    next.language,
+    next.topicPrompt,
+    next.includeKeywords,
+    next.excludeKeywords,
+    next.maxInputChars,
+    next.maxOutputWords,
+    next.maxVideoDurationMinutes,
+    next.minAgeMinutes,
+    next.postMode,
+    next.deletePrevious ? 1 : 0,
+    next.emojiMode,
+    next.enabled ? 1 : 0,
+    id
+  );
+  return getAiDigestSourceById(id);
+}
+
+export function updateAiDigestSourceState(
+  id: number,
+  state: Partial<{
+    lastItemId: string | null;
+    lastMessageId: string | null;
+    lastMessageChannelId: string | null;
+    lastError: string | null;
+    lastCheckedAt: number;
+  }>
+): void {
+  const existing = getAiDigestSourceById(id);
+  if (!existing) return;
+  getDb().prepare(`
+    UPDATE ai_digest_sources
+    SET last_item_id = ?, last_message_id = ?, last_message_channel_id = ?,
+        last_error = ?, last_checked_at = ?
+    WHERE id = ?
+  `).run(
+    state.lastItemId !== undefined ? state.lastItemId : existing.lastItemId,
+    state.lastMessageId !== undefined ? state.lastMessageId : existing.lastMessageId,
+    state.lastMessageChannelId !== undefined ? state.lastMessageChannelId : existing.lastMessageChannelId,
+    state.lastError !== undefined ? state.lastError : existing.lastError,
+    state.lastCheckedAt ?? Date.now(),
+    id
+  );
+}
+
+export function deleteAiDigestSource(id: number): boolean {
+  const info = getDb().prepare('DELETE FROM ai_digest_sources WHERE id = ?').run(id);
+  return info.changes > 0;
+}
+
+export function hasSeenAiDigestItem(sourceId: number, itemId: string): boolean {
+  const row = getDb()
+    .prepare('SELECT status FROM ai_digest_seen_items WHERE source_id = ? AND item_id = ?')
+    .get(sourceId, itemId) as { status: string } | undefined;
+  return Boolean(row && row.status !== 'deferred');
+}
+
+export function hasAnyAiDigestSeenItem(sourceId: number): boolean {
+  const row = getDb()
+    .prepare('SELECT 1 FROM ai_digest_seen_items WHERE source_id = ? LIMIT 1')
+    .get(sourceId);
+  return Boolean(row);
+}
+
+export function markAiDigestItemSeen(sourceId: number, itemId: string, status: AiDigestSeenStatus = 'posted'): void {
+  getDb().prepare(`
+    INSERT INTO ai_digest_seen_items (source_id, item_id, status, seen_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(source_id, item_id) DO UPDATE SET status = excluded.status, seen_at = excluded.seen_at
+  `).run(sourceId, itemId, status, Date.now());
+}

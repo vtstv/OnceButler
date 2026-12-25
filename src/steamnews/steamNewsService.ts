@@ -16,6 +16,7 @@ import {
   setLastNewsMessages,
 } from './steamNewsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
 import { getEffectiveGuildSteamGames } from '../database/repositories/guildSteamGamesRepo.js';
 import { replaceDatesWithTimestamps, parseDateToUnix } from './dateParser.js';
 
@@ -146,6 +147,9 @@ export async function processSteamNews(client: Client): Promise<void> {
     const sortedNews = [...newsItems].sort((a, b) => b.date - a.date);
     const appTargets = targets.filter(t => t.appId === appId);
     for (const target of appTargets) {
+      if (!isModuleAllowedForGuild(target.guildId, 'steamNews')) {
+        continue;
+      }
       const filteredNews = sortedNews.filter(item => {
         if (target.appId === 2139460 && !target.categories.includes('announcements') && shouldExcludeNews(item, config)) {
           return false;

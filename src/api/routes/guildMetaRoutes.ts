@@ -19,6 +19,8 @@ import { listGuildTickets } from '../../database/repositories/ticketsRepo.js';
 import { listGuildLfgEvents } from '../../database/repositories/lfgRepo.js';
 import { listGuildStreamFeeds } from '../../database/repositories/streamFeedsRepo.js';
 import { listGuildBirthdays } from '../../database/repositories/birthdaysRepo.js';
+import { listGuildAiDigestSources } from '../../database/repositories/aiDigestRepo.js';
+import { getAllowedModulesForGuild } from '../../database/repositories/moduleAccessRepo.js';
 import { publishBirthdayPanelAndList, refreshBirthdayCalendarMessage } from '../../birthdays/birthdayService.js';
 import { publishTicketPanel } from '../../tickets/ticketsService.js';
 import { postOrUpdateTempVoiceInterface } from '../../voice/tempVoiceInterface.js';
@@ -27,7 +29,7 @@ import {
   guildSettingsPatchSchema,
   managerRoleBodySchema,
 } from '../schemas/guildSchemas.js';
-import { applyValidatedSettingsPatch, sendError, sendOk, toPublicAccessRole } from '../utils/httpHelpers.js';
+import { applyValidatedSettingsPatch, findRestrictedSettingModule, sendError, sendOk, toPublicAccessRole } from '../utils/httpHelpers.js';
 import { toMaskedGuildSettings } from '../utils/secretMask.js';
 import { SNOWFLAKE_REGEX } from '../utils/validators.js';
 
@@ -68,6 +70,7 @@ export function registerGuildMetaRoutes(
         tempVoice: settings.enableTempVoice,
         steamNews: settings.enableSteamNews,
         ai: settings.enableAI,
+        aiDigest: settings.enableAiDigest,
         twitchDrops: settings.enableTwitchDrops,
         eventNotifications: settings.enableEventNotifications,
         tickets: settings.enableTickets,
@@ -75,6 +78,7 @@ export function registerGuildMetaRoutes(
         streamAlerts: settings.enableStreamAlerts,
         birthdays: settings.enableBirthdays,
       },
+      allowedModules: getAllowedModulesForGuild(guildId),
       counts: {
         events: getEventNotifications(guildId).length,
         steamGames: getActiveGuildSteamGames(guildId).length,
@@ -85,6 +89,7 @@ export function registerGuildMetaRoutes(
         lfgEvents: listGuildLfgEvents(guildId, false, 100).length,
         streamFeeds: listGuildStreamFeeds(guildId).length,
         birthdays: listGuildBirthdays(guildId).length,
+        aiDigestSources: listGuildAiDigestSources(guildId).length,
       },
     });
   });
@@ -138,6 +143,13 @@ export function registerGuildMetaRoutes(
     const parsed = guildSettingsPatchSchema.safeParse(request.body);
     if (!parsed.success) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid settings payload', parsed.error.flatten());
+    }
+
+    if (request.obGuildTier !== 'bot_admin') {
+      const blockedMod = findRestrictedSettingModule(guildId, parsed.data as Record<string, unknown>);
+      if (blockedMod) {
+        return sendError(reply, 403, 'MODULE_RESTRICTED', `Module "${blockedMod}" is not enabled for this server`);
+      }
     }
 
     const result = applyValidatedSettingsPatch(guildId, parsed.data);

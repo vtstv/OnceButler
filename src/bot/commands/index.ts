@@ -3,6 +3,8 @@
 // Licensed under MIT License
 
 import { Interaction, MessageFlags } from 'discord.js';
+import { COMMAND_MODULE_MAP } from '../../config/moduleAccess.js';
+import { isModuleAllowedForGuild } from '../../database/repositories/moduleAccessRepo.js';
 import { commands } from './definitions.js';
 import { handleRolesCommand } from './roles.js';
 import { handleStats, handleLeaderboard } from './stats.js';
@@ -37,6 +39,17 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
   if (!interaction.isChatInputCommand()) return;
 
   console.log(`[CMD] ${interaction.user.tag} (${interaction.user.id}) used /${interaction.commandName} in ${interaction.guild?.name ?? 'DM'}`);
+
+  if (interaction.guildId) {
+    const requiredModule = COMMAND_MODULE_MAP[interaction.commandName];
+    if (requiredModule && !isModuleAllowedForGuild(interaction.guildId, requiredModule)) {
+      await interaction.reply({
+        content: '⛔ This module is not available on this server.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+  }
 
   try {
     switch (interaction.commandName) {

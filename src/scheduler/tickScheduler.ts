@@ -13,6 +13,7 @@ import { processTwitchDropsTick } from '../twitchdrops/index.js';
 import { processBirthdaysTick } from '../birthdays/birthdayService.js';
 import { processLfgRemindersTick } from '../lfg/lfgService.js';
 import { processStreamAlertsTick } from '../streams/streamAlertsService.js';
+import { processAiDigestTick } from '../aidigest/aiDigestService.js';
 import { processEconomyRpgTick } from '../rpg/rpgDropsService.js';
 import { processExpiredMpChallengesTick } from '../rpg/rpgMpRepo.js';
 
@@ -79,6 +80,11 @@ export function startTickScheduler(client: Client): void {
       // Stream & feed alerts (service tracks per-guild interval internally)
       await processStreamAlertsTick(client).catch(err => {
         console.error('[STREAM ALERTS] Tick error:', err);
+      });
+
+      // AI Digest summarizer (min 1h, default 24h per-guild interval)
+      await processAiDigestTick(client).catch(err => {
+        console.error('[AI DIGEST] Tick error:', err);
       });
 
       // Expire stale multiplayer casino challenges & clean up Discord invites

@@ -8,6 +8,10 @@ import rateLimit from '@fastify/rate-limit';
 import type { Client } from 'discord.js';
 import { env } from '../config/env.js';
 import './types.js';
+import type { BotModuleKey } from '../config/moduleAccess.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
+import { isBotAdmin } from './auth/rbac.js';
+import { SNOWFLAKE_REGEX } from './utils/validators.js';
 import { createHmacAuthHook, NonceReplayCache } from './middleware/hmacAuth.js';
 import { registerAuthRoutes } from './routes/authRoutes.js';
 import { registerAdminRoutes } from './routes/adminRoutes.js';
@@ -22,6 +26,7 @@ import { registerGuildModulesRoutes } from './routes/guildModulesRoutes.js';
 import { registerGuildExtendedModulesRoutes } from './routes/guildExtendedModulesRoutes.js';
 import { registerGuildTwitchDropsRoutes } from './routes/guildTwitchDropsRoutes.js';
 import { registerGuildAiRoutes } from './routes/guildAiRoutes.js';
+import { registerGuildAiDigestRoutes } from './routes/guildAiDigestRoutes.js';
 import { registerHealthRoutes } from './routes/healthRoutes.js';
 import { setRpgFeedClient } from '../rpg/rpgFeedPublisher.js';
 
@@ -55,6 +60,7 @@ export async function createControlApiServer(
         'req.body.steamNewsGeminiKey',
         'req.body.steamNewsTokenHarborKey',
         'req.body.aiApiKey',
+        'req.body.aiDigestApiKey',
         'req.body.imageGenApiKey',
         'req.body.twitchDropsApiKey',
         'req.body.streamAlertsTwitchClientSecret',
@@ -91,6 +97,46 @@ export async function createControlApiServer(
   });
 
   app.addHook('preValidation', createHmacAuthHook(secret, options.nonceCache));
+
+  const ROUTE_MODULE_RULES: Array<[RegExp, BotModuleKey]> = [
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/(?:economy|rpg)(?:\/|$)/, 'economy'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/ai-digest(?:\/|$)/, 'aiDigest'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/ai(?:\/|$)/, 'ai'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/steam-games(?:\/|$)/, 'steamNews'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/events(?:\/|$)/, 'eventNotifications'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/(?:triggers|roles|custom-roles)(?:\/|$)/, 'dynamicRoles'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/reaction-roles(?:\/|$)/, 'reactionRoles'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/giveaways(?:\/|$)/, 'giveaways'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/leveling(?:\/|$)/, 'leveling'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/twitch-drops(?:\/|$)/, 'twitchDrops'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/tickets(?:\/|$)/, 'tickets'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/lfg(?:\/|$)/, 'lfg'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/stream-feeds(?:\/|$)/, 'streamAlerts'],
+    [/^\/api\/v1\/guilds\/(\d{17,20})\/birthdays(?:\/|$)/, 'birthdays'],
+  ];
+
+  app.addHook('preHandler', async (request, reply) => {
+    const userId = request.obUserId;
+    if (userId && isBotAdmin(userId, botAdminIds)) return;
+    const rawPath = (request.url || '').split('?')[0];
+    for (const [regex, moduleKey] of ROUTE_MODULE_RULES) {
+      const m = rawPath.match(regex);
+      if (m && SNOWFLAKE_REGEX.test(m[1])) {
+        if (!isModuleAllowedForGuild(m[1], moduleKey)) {
+          reply.code(403).send({
+            success: false,
+            error: {
+              code: 'MODULE_RESTRICTED',
+              message: `Module "${moduleKey}" is not enabled for this server`,
+            },
+            meta: { timestamp: Date.now() },
+          });
+          return reply;
+        }
+        return;
+      }
+    }
+  });
 
   app.setErrorHandler((error, _request, reply) => {
     const err = error as Error & { statusCode?: number; code?: string };
@@ -129,6 +175,7 @@ export async function createControlApiServer(
   registerGuildExtendedModulesRoutes(app, client, botAdminIds);
   registerGuildTwitchDropsRoutes(app, client, botAdminIds);
   registerGuildAiRoutes(app, client, botAdminIds);
+  registerGuildAiDigestRoutes(app, client, botAdminIds);
   registerAdminRoutes(app, client, botAdminIds);
   registerAdminEconomyRoutes(app, botAdminIds);
 

@@ -24,6 +24,7 @@ import {
 } from '../database/repositories/birthdaysRepo.js';
 import { addBalance } from '../database/repositories/economyRepo.js';
 import { getGuildSettings, updateGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
 import { getDb } from '../database/db.js';
 import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
 import { resolveModuleLocale } from '../utils/i18n.js';
@@ -848,6 +849,7 @@ export async function processBirthdaysTick(client: Client): Promise<void> {
   for (const { guildId } of enabledRows) {
     const guild = client.guilds.cache.get(guildId);
     if (!guild) continue;
+    if (!isModuleAllowedForGuild(guildId, 'birthdays')) continue;
     await processGuildBirthdaysForDate(guild);
   }
 }

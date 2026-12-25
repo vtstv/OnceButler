@@ -12,6 +12,7 @@ import {
   type StreamFeedRecord,
 } from '../database/repositories/streamFeedsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
 import { getGlobalTwitchConfig } from '../database/repositories/botSettingsRepo.js';
 import { getDb } from '../database/db.js';
 import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
@@ -570,6 +571,7 @@ export async function processStreamAlertsTick(client: Client): Promise<void> {
   const now = Date.now();
   for (const row of rows) {
     if (!client.guilds.cache.has(row.guildId)) continue;
+    if (!isModuleAllowedForGuild(row.guildId, 'streamAlerts')) continue;
     const intervalMs = Math.max(2, row.streamAlertsCheckInterval || 10) * 60_000;
     const lastCheck = lastGuildCheckMap.get(row.guildId) ?? 0;
     if (now - lastCheck < intervalMs) continue;

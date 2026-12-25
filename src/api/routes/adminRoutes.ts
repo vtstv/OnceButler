@@ -14,15 +14,25 @@ import {
   removeFromAdminOverride,
 } from '../../database/repositories/adminOverrideRepo.js';
 import { addToBlacklist, getBlacklist, removeFromBlacklist } from '../../database/repositories/blacklistRepo.js';
+import { isBotModuleKey } from '../../config/moduleAccess.js';
 import {
+  getGlobalAiDigestConfig,
   getGlobalSetting,
   getGlobalTwitchConfig,
   getGlobalTwitchDropsConfig,
   getSelectedSteamNewsModel,
+  setGlobalAiDigestConfig,
   setGlobalTwitchConfig,
   setGlobalTwitchDropsConfig,
   setSelectedSteamNewsModel,
 } from '../../database/repositories/botSettingsRepo.js';
+import {
+  addGuildToModuleAllowlist,
+  listModuleAccessPolicies,
+  removeGuildFromModuleAllowlist,
+  setModulePublicAccess,
+} from '../../database/repositories/moduleAccessRepo.js';
+import { chat } from '../../ai/aiService.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import {
   addToVertexWhitelist,
@@ -73,6 +83,29 @@ const twitchDropsNotifierPutSchema = z.object({
   apiKey: z.string().max(512).nullable().optional(),
   checkIntervalMinutes: z.number().int().min(5).max(1440).optional(),
 }).strict();
+
+const modulePublicPutSchema = z.object({
+  isPublic: z.boolean(),
+}).strict();
+
+const globalAiDigestPutSchema = z.object({
+  provider: z.enum(['gemini', 'tokenharbor', 'cloudflare']).optional(),
+  apiKey: z.string().max(512).nullable().optional(),
+  accountId: z.string().max(128).nullable().optional(),
+  model: z.string().trim().max(120).nullable().optional(),
+  enabledForAllGuilds: z.boolean().optional(),
+}).strict();
+
+function buildGlobalAiDigestPayload() {
+  const cfg = getGlobalAiDigestConfig();
+  return {
+    provider: cfg.provider,
+    apiKey: maskSecret(cfg.apiKey),
+    accountId: cfg.accountId || null,
+    model: cfg.model || null,
+    enabledForAllGuilds: cfg.enabledForAllGuilds,
+  };
+}
 
 function buildGlobalTwitchPayload() {
   const cfg = getGlobalTwitchConfig();
@@ -320,6 +353,96 @@ export function registerAdminRoutes(
   app.post('/api/v1/admin/twitch-drops/test', { preHandler: botAdminGuard }, async (_req, reply) => {
     const result = await testGlobalTwitchDropsNotifier();
     return sendOk(reply, result);
+  });
+
+  // ==================== GLOBAL MODULE ACCESS CONTROL ====================
+  app.get('/api/v1/admin/modules', { preHandler: botAdminGuard }, async (_req, reply) => {
+    return sendOk(reply, { modules: listModuleAccessPolicies() });
+  });
+
+  app.put('/api/v1/admin/modules/:moduleKey', { preHandler: botAdminGuard }, async (req, reply) => {
+    const { moduleKey } = req.params as { moduleKey: string };
+    if (!isBotModuleKey(moduleKey)) {
+      return sendError(reply, 404, 'NOT_FOUND', `Unknown module key: ${moduleKey}`);
+    }
+    const parsed = modulePublicPutSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid module policy payload', parsed.error.flatten());
+    }
+    setModulePublicAccess(moduleKey, parsed.data.isPublic, req.obUserId!);
+    return sendOk(reply, { modules: listModuleAccessPolicies() });
+  });
+
+  app.post('/api/v1/admin/modules/:moduleKey/allowlist', { preHandler: botAdminGuard }, async (req, reply) => {
+    const { moduleKey } = req.params as { moduleKey: string };
+    if (!isBotModuleKey(moduleKey)) {
+      return sendError(reply, 404, 'NOT_FOUND', `Unknown module key: ${moduleKey}`);
+    }
+    const parsed = vertexBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid allowlist payload', parsed.error.flatten());
+    }
+    addGuildToModuleAllowlist(moduleKey, parsed.data.guildId, req.obUserId!, parsed.data.note ?? '');
+    return sendOk(reply, { modules: listModuleAccessPolicies() }, 201);
+  });
+
+  app.delete('/api/v1/admin/modules/:moduleKey/allowlist/:guildId', { preHandler: botAdminGuard }, async (req, reply) => {
+    const { moduleKey, guildId } = req.params as { moduleKey: string; guildId: string };
+    if (!isBotModuleKey(moduleKey)) {
+      return sendError(reply, 404, 'NOT_FOUND', `Unknown module key: ${moduleKey}`);
+    }
+    if (!SNOWFLAKE_REGEX.test(guildId)) {
+      return sendError(reply, 400, 'BAD_REQUEST', 'Invalid guild ID');
+    }
+    removeGuildFromModuleAllowlist(moduleKey, guildId);
+    return sendOk(reply, { deleted: true, moduleKey, guildId, modules: listModuleAccessPolicies() });
+  });
+
+  // ==================== GLOBAL AI DIGEST FALLBACK ====================
+  app.get('/api/v1/admin/ai-digest', { preHandler: botAdminGuard }, async (_req, reply) => {
+    return sendOk(reply, buildGlobalAiDigestPayload());
+  });
+
+  app.put('/api/v1/admin/ai-digest', { preHandler: botAdminGuard }, async (req, reply) => {
+    const parsed = globalAiDigestPutSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid global AI Digest payload', parsed.error.flatten());
+    }
+    const existingKey = getGlobalSetting('ai_digest_global_api_key', '').trim() || null;
+    const nextKey = parsed.data.apiKey !== undefined
+      ? resolveSecretUpdate(parsed.data.apiKey, existingKey)
+      : undefined;
+
+    setGlobalAiDigestConfig({
+      provider: parsed.data.provider,
+      apiKey: nextKey === undefined ? undefined : (nextKey ?? ''),
+      accountId: parsed.data.accountId,
+      model: parsed.data.model,
+      enabledForAllGuilds: parsed.data.enabledForAllGuilds,
+    });
+    return sendOk(reply, buildGlobalAiDigestPayload());
+  });
+
+  app.post('/api/v1/admin/ai-digest/test', { preHandler: botAdminGuard }, async (_req, reply) => {
+    const cfg = getGlobalAiDigestConfig();
+    if (!cfg.apiKey) {
+      return sendOk(reply, { ok: false, message: 'Global AI Digest API key is not configured' });
+    }
+    const start = Date.now();
+    const res = await chat(
+      {
+        provider: cfg.provider,
+        apiKey: cfg.apiKey,
+        accountId: cfg.accountId || undefined,
+        model: cfg.model || undefined,
+      },
+      { prompt: 'Reply with OK.', maxTokens: 16, temperature: 0 }
+    );
+    return sendOk(reply, {
+      ok: res.success,
+      latencyMs: Date.now() - start,
+      message: res.success ? `Connected (${cfg.provider})` : (res.error || 'AI provider test failed'),
+    });
   });
 
   // ==================== SLASH COMMANDS REGISTRATION ====================

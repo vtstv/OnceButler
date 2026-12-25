@@ -4,6 +4,7 @@
 
 import { Client, TextChannel } from 'discord.js';
 import { getDb } from '../database/db.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
 import { getGuildSettings, updateGuildSettings } from '../database/repositories/settingsRepo.js';
 import { getAllGuildMembers } from '../database/repositories/memberStatsRepo.js';
 import { resolveModuleLocale, t } from '../utils/i18n.js';
@@ -27,6 +28,9 @@ export async function processAutoLeaderboards(client: Client): Promise<void> {
   const now = Date.now();
 
   for (const guildData of guilds) {
+    if (!isModuleAllowedForGuild(guildData.guildId, 'autoLeaderboard')) {
+      continue;
+    }
     const state = guildStates.get(guildData.guildId) ?? { lastPost: 0 };
     const intervalMs = guildData.leaderboardIntervalMinutes * 60 * 1000;
 

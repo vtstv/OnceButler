@@ -26,6 +26,7 @@ import {
   type LfgRolesConfig,
 } from '../database/repositories/lfgRepo.js';
 import { getGuildSettings, type GuildSettings } from '../database/repositories/settingsRepo.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
 import { isSafeExternalHttpUrl } from '../api/utils/validators.js';
 import { resolveModuleLocale, t, type Locale } from '../utils/i18n.js';
 
@@ -294,7 +295,7 @@ export async function processLfgRemindersTick(client: Client): Promise<void> {
     if (!guild || !event.startsAt) continue;
 
     const settings = getGuildSettings(guild.id);
-    if (!settings.enableLfg) continue;
+    if (!settings.enableLfg || !isModuleAllowedForGuild(guild.id, 'lfg')) continue;
 
     const leadMs = Math.max(1, settings.lfgReminderMinutes) * 60 * 1000;
     if (event.startsAt - Date.now() > leadMs) continue;

@@ -47,7 +47,7 @@ import { publishLfgCreatorPanel, publishLfgEvent, refreshLfgMessage } from '../.
 import { assertSafePublicUrl, resolveYouTubeChannelFeedUrl } from '../../streams/feedParser.js';
 import { testSingleStreamFeed } from '../../streams/streamAlertsService.js';
 import { closeTicketById, publishTicketPanel } from '../../tickets/ticketsService.js';
-import { requireGuildRole } from '../auth/rbac.js';
+import { requireGuildRole, requireModuleAccess } from '../auth/rbac.js';
 import { assertGuildOwnership, parseIntIdOrReply, sendError, sendOk } from '../utils/httpHelpers.js';
 import { externalHttpUrlSchema, isSafeExternalHttpUrl, nullableSnowflakeSchema, SNOWFLAKE_REGEX, snowflakeSchema } from '../utils/validators.js';
 
@@ -127,15 +127,19 @@ export function registerGuildExtendedModulesRoutes(
   botAdminIds: string[] = env.botAdminIds
 ): void {
   const managerGuard = requireGuildRole(client, 'guild_manager', botAdminIds);
+  const ticketsGuards = [managerGuard, requireModuleAccess('tickets', botAdminIds)];
+  const lfgGuards = [managerGuard, requireModuleAccess('lfg', botAdminIds)];
+  const streamGuards = [managerGuard, requireModuleAccess('streamAlerts', botAdminIds)];
+  const birthdayGuards = [managerGuard, requireModuleAccess('birthdays', botAdminIds)];
 
   // ==================== TICKETS ====================
-  app.get('/api/v1/guilds/:guildId/tickets', { preHandler: managerGuard }, async (req, reply) => {
+  app.get('/api/v1/guilds/:guildId/tickets', { preHandler: ticketsGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const tickets = listGuildTickets(guildId, undefined, 100);
     return sendOk(reply, { tickets });
   });
 
-  app.post('/api/v1/guilds/:guildId/tickets/panel', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/tickets/panel', { preHandler: ticketsGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const guild = client.guilds.cache.get(guildId)!;
     const res = await publishTicketPanel(guild);
@@ -143,7 +147,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { published: true });
   });
 
-  app.post('/api/v1/guilds/:guildId/tickets/:ticketId/close', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/tickets/:ticketId/close', { preHandler: ticketsGuards }, async (req, reply) => {
     const { guildId, ticketId } = req.params as { guildId: string; ticketId: string };
     const id = parseIntIdOrReply(ticketId, reply, 'ticket ID');
     if (id === null) return;
@@ -159,7 +163,7 @@ export function registerGuildExtendedModulesRoutes(
   });
 
   // ==================== LFG / SQUAD SIGNUPS ====================
-  app.get('/api/v1/guilds/:guildId/lfg', { preHandler: managerGuard }, async (req, reply) => {
+  app.get('/api/v1/guilds/:guildId/lfg', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const events = listGuildLfgEvents(guildId, true, 50).map(ev => ({
       ...ev,
@@ -168,7 +172,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { events });
   });
 
-  app.post('/api/v1/guilds/:guildId/lfg', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/lfg', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const parsed = createLfgSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -214,7 +218,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { event: { ...res.event, signups: getLfgSignups(res.event.id) } }, 201);
   });
 
-  app.post('/api/v1/guilds/:guildId/lfg/panel', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/lfg/panel', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const guild = client.guilds.cache.get(guildId)!;
     const res = await publishLfgCreatorPanel(guild);
@@ -222,12 +226,12 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, res, 201);
   });
 
-  app.get('/api/v1/guilds/:guildId/lfg/templates', { preHandler: managerGuard }, async (req, reply) => {
+  app.get('/api/v1/guilds/:guildId/lfg/templates', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     return sendOk(reply, { templates: listGuildLfgTemplates(guildId) });
   });
 
-  app.post('/api/v1/guilds/:guildId/lfg/templates', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/lfg/templates', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const parsed = lfgTemplateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -256,7 +260,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { template: tpl }, 201);
   });
 
-  app.patch('/api/v1/guilds/:guildId/lfg/templates/:templateId', { preHandler: managerGuard }, async (req, reply) => {
+  app.patch('/api/v1/guilds/:guildId/lfg/templates/:templateId', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId, templateId } = req.params as { guildId: string; templateId: string };
     const id = parseIntIdOrReply(templateId, reply, 'LFG template ID');
     if (id === null) return;
@@ -287,7 +291,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { template: updated });
   });
 
-  app.delete('/api/v1/guilds/:guildId/lfg/templates/:templateId', { preHandler: managerGuard }, async (req, reply) => {
+  app.delete('/api/v1/guilds/:guildId/lfg/templates/:templateId', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId, templateId } = req.params as { guildId: string; templateId: string };
     const id = parseIntIdOrReply(templateId, reply, 'LFG template ID');
     if (id === null) return;
@@ -297,7 +301,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { deleted: true });
   });
 
-  app.post('/api/v1/guilds/:guildId/lfg/:eventId/close', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/lfg/:eventId/close', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId, eventId } = req.params as { guildId: string; eventId: string };
     const id = parseIntIdOrReply(eventId, reply, 'LFG event ID');
     if (id === null) return;
@@ -309,7 +313,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { event: updated });
   });
 
-  app.delete('/api/v1/guilds/:guildId/lfg/:eventId', { preHandler: managerGuard }, async (req, reply) => {
+  app.delete('/api/v1/guilds/:guildId/lfg/:eventId', { preHandler: lfgGuards }, async (req, reply) => {
     const { guildId, eventId } = req.params as { guildId: string; eventId: string };
     const id = parseIntIdOrReply(eventId, reply, 'LFG event ID');
     if (id === null) return;
@@ -320,12 +324,12 @@ export function registerGuildExtendedModulesRoutes(
   });
 
   // ==================== STREAM & RSS ALERTS ====================
-  app.get('/api/v1/guilds/:guildId/stream-feeds', { preHandler: managerGuard }, async (req, reply) => {
+  app.get('/api/v1/guilds/:guildId/stream-feeds', { preHandler: streamGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     return sendOk(reply, { feeds: listGuildStreamFeeds(guildId) });
   });
 
-  app.post('/api/v1/guilds/:guildId/stream-feeds', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/stream-feeds', { preHandler: streamGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const parsed = createStreamFeedSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -377,7 +381,7 @@ export function registerGuildExtendedModulesRoutes(
     }
   });
 
-  app.patch('/api/v1/guilds/:guildId/stream-feeds/:feedId', { preHandler: managerGuard }, async (req, reply) => {
+  app.patch('/api/v1/guilds/:guildId/stream-feeds/:feedId', { preHandler: streamGuards }, async (req, reply) => {
     const { guildId, feedId } = req.params as { guildId: string; feedId: string };
     const id = parseIntIdOrReply(feedId, reply, 'feed ID');
     if (id === null) return;
@@ -399,7 +403,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { feed: updated });
   });
 
-  app.post('/api/v1/guilds/:guildId/stream-feeds/:feedId/test', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/stream-feeds/:feedId/test', { preHandler: streamGuards }, async (req, reply) => {
     const { guildId, feedId } = req.params as { guildId: string; feedId: string };
     const id = parseIntIdOrReply(feedId, reply, 'feed ID');
     if (id === null) return;
@@ -410,7 +414,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, result);
   });
 
-  app.delete('/api/v1/guilds/:guildId/stream-feeds/:feedId', { preHandler: managerGuard }, async (req, reply) => {
+  app.delete('/api/v1/guilds/:guildId/stream-feeds/:feedId', { preHandler: streamGuards }, async (req, reply) => {
     const { guildId, feedId } = req.params as { guildId: string; feedId: string };
     const id = parseIntIdOrReply(feedId, reply, 'feed ID');
     if (id === null) return;
@@ -421,7 +425,7 @@ export function registerGuildExtendedModulesRoutes(
   });
 
   // ==================== BIRTHDAYS ====================
-  app.get('/api/v1/guilds/:guildId/birthdays', { preHandler: managerGuard }, async (req, reply) => {
+  app.get('/api/v1/guilds/:guildId/birthdays', { preHandler: birthdayGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const guild = client.guilds.cache.get(guildId)!;
     const settings = getGuildSettings(guildId);
@@ -527,7 +531,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { members: Array.from(foundMap.values()).slice(0, 15) });
   });
 
-  app.post('/api/v1/guilds/:guildId/birthdays/test', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/birthdays/test', { preHandler: birthdayGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const parsed = birthdayTestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -542,7 +546,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, result);
   });
 
-  app.post('/api/v1/guilds/:guildId/birthdays/panel', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/birthdays/panel', { preHandler: birthdayGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const guild = client.guilds.cache.get(guildId)!;
     const res = await publishBirthdayPanelAndList(guild);
@@ -550,14 +554,14 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { published: true });
   });
 
-  app.post('/api/v1/guilds/:guildId/birthdays/refresh-list', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/birthdays/refresh-list', { preHandler: birthdayGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const guild = client.guilds.cache.get(guildId)!;
     await refreshBirthdayCalendarMessage(guild);
     return sendOk(reply, { refreshed: true });
   });
 
-  app.post('/api/v1/guilds/:guildId/birthdays', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/birthdays', { preHandler: birthdayGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const upsertSchema = z.object({
       userId: z.string().regex(BIRTHDAY_USER_ID_KEY_REGEX).nullable().optional(),
@@ -602,7 +606,7 @@ export function registerGuildExtendedModulesRoutes(
     return sendOk(reply, { entry: res.record, action: res.action }, res.action === 'created' ? 201 : 200);
   });
 
-  app.post('/api/v1/guilds/:guildId/birthdays/import', { preHandler: managerGuard }, async (req, reply) => {
+  app.post('/api/v1/guilds/:guildId/birthdays/import', { preHandler: birthdayGuards }, async (req, reply) => {
     const { guildId } = req.params as { guildId: string };
     const importSchema = z.object({
       text: z.string().min(1).max(20000),
@@ -647,7 +651,7 @@ export function registerGuildExtendedModulesRoutes(
     });
   });
 
-  app.delete('/api/v1/guilds/:guildId/birthdays/:userId', { preHandler: managerGuard }, async (req, reply) => {
+  app.delete('/api/v1/guilds/:guildId/birthdays/:userId', { preHandler: birthdayGuards }, async (req, reply) => {
     const { guildId, userId } = req.params as { guildId: string; userId: string };
     if (!BIRTHDAY_USER_ID_KEY_REGEX.test(userId)) {
       return sendError(reply, 400, 'VALIDATION_ERROR', 'Invalid user ID');

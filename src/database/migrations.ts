@@ -1680,4 +1680,91 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
   } catch (e: any) {
     console.warn('Migration seed class weapons:', e?.message);
   }
+
+  // Global module access control (public by default, optional allowlist per module)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS module_access_settings (
+      module_key TEXT PRIMARY KEY,
+      is_public INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL,
+      updated_by TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS module_access_allowlist (
+      module_key TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      added_at INTEGER NOT NULL,
+      added_by TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (module_key, guild_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_module_access_allowlist_guild
+      ON module_access_allowlist(guild_id);
+
+    CREATE TABLE IF NOT EXISTS ai_digest_sources (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      channel_id TEXT DEFAULT NULL,
+      mention_role_id TEXT DEFAULT NULL,
+      language TEXT NOT NULL DEFAULT 'auto',
+      topic_prompt TEXT DEFAULT NULL,
+      include_keywords TEXT DEFAULT NULL,
+      exclude_keywords TEXT DEFAULT NULL,
+      max_input_chars INTEGER NOT NULL DEFAULT 24000,
+      max_output_words INTEGER NOT NULL DEFAULT 180,
+      max_video_duration_minutes INTEGER NOT NULL DEFAULT 120,
+      min_age_minutes INTEGER NOT NULL DEFAULT 20,
+      post_mode TEXT NOT NULL DEFAULT 'per_item',
+      delete_previous INTEGER NOT NULL DEFAULT 0,
+      emoji_mode TEXT NOT NULL DEFAULT 'minimal',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      last_item_id TEXT DEFAULT NULL,
+      last_message_id TEXT DEFAULT NULL,
+      last_message_channel_id TEXT DEFAULT NULL,
+      last_checked_at INTEGER DEFAULT NULL,
+      last_error TEXT DEFAULT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE(guild_id, platform, source_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_digest_sources_guild
+      ON ai_digest_sources(guild_id, enabled);
+
+    CREATE TABLE IF NOT EXISTS ai_digest_seen_items (
+      source_id INTEGER NOT NULL,
+      item_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'posted',
+      seen_at INTEGER NOT NULL,
+      PRIMARY KEY (source_id, item_id),
+      FOREIGN KEY (source_id) REFERENCES ai_digest_sources(id) ON DELETE CASCADE
+    );
+  `);
+
+  const aiDigestCols = [
+    `ALTER TABLE guild_settings ADD COLUMN enableAiDigest INTEGER DEFAULT 0`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestChannelId TEXT DEFAULT NULL`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestLanguage TEXT DEFAULT 'auto'`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestCheckInterval INTEGER DEFAULT 1440`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestProvider TEXT DEFAULT 'gemini'`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestApiKey TEXT DEFAULT NULL`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestAccountId TEXT DEFAULT NULL`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestModel TEXT DEFAULT NULL`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestUseGlobalKey INTEGER DEFAULT 1`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestDeletePrevious INTEGER DEFAULT 0`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestPostMode TEXT DEFAULT 'per_item'`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxInputChars INTEGER DEFAULT 24000`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxOutputWords INTEGER DEFAULT 180`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxVideoMinutes INTEGER DEFAULT 120`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestMinAgeMinutes INTEGER DEFAULT 20`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestEmojiMode TEXT DEFAULT 'minimal'`,
+  ];
+  for (const sql of aiDigestCols) {
+    try {
+      db.exec(sql);
+    } catch (e: any) {
+      if (!e?.message?.includes('duplicate column')) console.warn('Migration aiDigest:', e?.message);
+    }
+  }
 }

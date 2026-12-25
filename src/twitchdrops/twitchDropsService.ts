@@ -18,6 +18,7 @@ import {
   markCampaignPosted,
 } from './twitchDropsRepo.js';
 import { getGuildSettings } from '../database/repositories/settingsRepo.js';
+import { isModuleAllowedForGuild } from '../database/repositories/moduleAccessRepo.js';
 import { getGlobalTwitchDropsConfig } from '../database/repositories/botSettingsRepo.js';
 import {
   DEFAULT_TWITCH_DROPS_GAME,
@@ -128,6 +129,7 @@ export async function processTwitchDrops(client: Client): Promise<void> {
   };
 
   for (const guild of guildsWithDrops) {
+    if (!isModuleAllowedForGuild(guild.guildId, 'twitchDrops')) continue;
     try {
       await processDropsForGuild(client, guild, fetchCache);
     } catch (error) {

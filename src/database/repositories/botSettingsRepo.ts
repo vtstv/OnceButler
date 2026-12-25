@@ -200,3 +200,51 @@ export function setGlobalEconomyRpgConfig(updates: Partial<GlobalEconomyRpgConfi
   setGlobalSetting('economy_rpg_config', JSON.stringify(next));
   return next;
 }
+
+// ==================== GLOBAL AI DIGEST FALLBACK CONFIG ====================
+
+export interface GlobalAiDigestConfig {
+  provider: 'gemini' | 'tokenharbor' | 'cloudflare';
+  apiKey: string;
+  accountId: string;
+  model: string;
+  enabledForAllGuilds: boolean;
+}
+
+export function getGlobalAiDigestConfig(): GlobalAiDigestConfig {
+  const rawProvider = getGlobalSetting('ai_digest_global_provider', 'gemini').trim().toLowerCase();
+  const provider: GlobalAiDigestConfig['provider'] =
+    rawProvider === 'tokenharbor' || rawProvider === 'cloudflare' ? rawProvider : 'gemini';
+  return {
+    provider,
+    apiKey: getGlobalSetting('ai_digest_global_api_key', '').trim(),
+    accountId: getGlobalSetting('ai_digest_global_account_id', '').trim(),
+    model: getGlobalSetting('ai_digest_global_model', '').trim(),
+    enabledForAllGuilds: getGlobalSetting('ai_digest_global_allow_all', '0') === '1',
+  };
+}
+
+export function setGlobalAiDigestConfig(updates: {
+  provider?: 'gemini' | 'tokenharbor' | 'cloudflare';
+  apiKey?: string | null;
+  accountId?: string | null;
+  model?: string | null;
+  enabledForAllGuilds?: boolean;
+}): GlobalAiDigestConfig {
+  if (updates.provider !== undefined) {
+    setGlobalSetting('ai_digest_global_provider', updates.provider);
+  }
+  if (updates.apiKey !== undefined) {
+    setGlobalSetting('ai_digest_global_api_key', (updates.apiKey ?? '').trim());
+  }
+  if (updates.accountId !== undefined) {
+    setGlobalSetting('ai_digest_global_account_id', (updates.accountId ?? '').trim());
+  }
+  if (updates.model !== undefined) {
+    setGlobalSetting('ai_digest_global_model', (updates.model ?? '').trim());
+  }
+  if (updates.enabledForAllGuilds !== undefined) {
+    setGlobalSetting('ai_digest_global_allow_all', updates.enabledForAllGuilds ? '1' : '0');
+  }
+  return getGlobalAiDigestConfig();
+}

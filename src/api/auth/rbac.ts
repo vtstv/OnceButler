@@ -4,8 +4,10 @@
 
 import { Client, Guild, GuildMember, PermissionFlagsBits } from 'discord.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { BotModuleKey } from '../../config/moduleAccess.js';
 import { env } from '../../config/env.js';
 import { isGuildAdminOverridden } from '../../database/repositories/adminOverrideRepo.js';
+import { isModuleAllowedForGuild } from '../../database/repositories/moduleAccessRepo.js';
 import { getGuildSettings, isManager } from '../../database/repositories/settingsRepo.js';
 import { SNOWFLAKE_REGEX } from '../utils/validators.js';
 import type { GuildAccessRole, RbacTier } from '../types.js';
@@ -276,7 +278,7 @@ export async function resolvePlayableRpgGuilds(
     const resolved = await Promise.all(
       chunk.map(async (guild) => {
         const settings = getGuildSettings(guild.id);
-        if (!settings.enableEconomy) return null;
+        if (!settings.enableEconomy || (!botAdmin && !isModuleAllowedForGuild(guild.id, 'economy'))) return null;
 
         let isMember = botAdmin;
         let isManagerOrAdmin = botAdmin;
@@ -378,6 +380,33 @@ export function requireGuildMember(
     const tier = await resolveGuildAccess(client, guildId, userId, adminIds);
     if (tier) {
       request.obGuildTier = tier;
+    }
+  };
+}
+
+export function requireModuleAccess(
+  moduleKey: BotModuleKey,
+  adminIds: string[] = env.botAdminIds
+) {
+  return async function moduleAccessGuard(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+    const userId = request.obUserId;
+    if (userId && isBotAdmin(userId, adminIds)) {
+      return;
+    }
+    const guildId = (request.params as Record<string, string | undefined>).guildId;
+    if (!guildId || !SNOWFLAKE_REGEX.test(guildId)) {
+      return;
+    }
+    if (!isModuleAllowedForGuild(guildId, moduleKey)) {
+      reply.code(403).send({
+        success: false,
+        error: {
+          code: 'MODULE_RESTRICTED',
+          message: `Module "${moduleKey}" is not enabled for this server`,
+        },
+        meta: { timestamp: Date.now() },
+      });
+      return reply;
     }
   };
 }

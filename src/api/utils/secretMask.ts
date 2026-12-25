@@ -8,6 +8,7 @@ export const SECRET_SETTING_KEYS = [
   'steamNewsGeminiKey',
   'steamNewsTokenHarborKey',
   'aiApiKey',
+  'aiDigestApiKey',
   'imageGenApiKey',
   'streamAlertsTwitchClientSecret',
 ] as const;
@@ -45,6 +46,7 @@ export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSetti
     steamNewsGeminiKey,
     steamNewsTokenHarborKey,
     aiApiKey,
+    aiDigestApiKey,
     imageGenApiKey,
     twitchDropsApiKey: _legacyDropsKey,
     twitchDropsApiUrl: _legacyDropsUrl,
@@ -59,6 +61,7 @@ export function toMaskedGuildSettings(settings: GuildSettings): MaskedGuildSetti
       steamNewsGeminiKey: maskSecret(steamNewsGeminiKey),
       steamNewsTokenHarborKey: maskSecret(steamNewsTokenHarborKey),
       aiApiKey: maskSecret(aiApiKey),
+      aiDigestApiKey: maskSecret(aiDigestApiKey),
       imageGenApiKey: maskSecret(imageGenApiKey),
       streamAlertsTwitchClientSecret: maskSecret(streamAlertsTwitchClientSecret),
     },

@@ -4,7 +4,9 @@
 
 import type { FastifyReply } from 'fastify';
 import { getDb } from '../../database/db.js';
+import { resolveSettingFieldModule, type BotModuleKey } from '../../config/moduleAccess.js';
 import { getGlobalEconomyRpgConfig } from '../../database/repositories/botSettingsRepo.js';
+import { isModuleAllowedForGuild } from '../../database/repositories/moduleAccessRepo.js';
 import { getGuildSettings, updateGuildSettings } from '../../database/repositories/settingsRepo.js';
 import type { GuildSettings } from '../../database/repositories/settingsRepo.js';
 import { serializeBossFixedTimes } from '../../rpg/rpgBossSchedule.js';
@@ -194,6 +196,7 @@ export function applyValidatedSettingsPatch(
     steamNewsGeminiKey: resolveSecretUpdate(patch.steamNewsGeminiKey, current.steamNewsGeminiKey),
     steamNewsTokenHarborKey: resolveSecretUpdate(patch.steamNewsTokenHarborKey, current.steamNewsTokenHarborKey),
     aiApiKey: resolveSecretUpdate(patch.aiApiKey, current.aiApiKey),
+    aiDigestApiKey: resolveSecretUpdate(patch.aiDigestApiKey, current.aiDigestApiKey),
     imageGenApiKey: resolveSecretUpdate(patch.imageGenApiKey, current.imageGenApiKey),
     streamAlertsTwitchClientSecret: resolveSecretUpdate(
       patch.streamAlertsTwitchClientSecret,
@@ -207,4 +210,17 @@ export function applyValidatedSettingsPatch(
 
 export function toPublicAccessRole(tier?: RbacTier): GuildAccessRole {
   return tier === 'guild_manager' ? 'guild_manager' : 'guild_admin';
+}
+
+export function findRestrictedSettingModule(
+  guildId: string,
+  patch: Record<string, unknown>
+): BotModuleKey | null {
+  for (const key of Object.keys(patch)) {
+    const mod = resolveSettingFieldModule(key);
+    if (mod && !isModuleAllowedForGuild(guildId, mod)) {
+      return mod;
+    }
+  }
+  return null;
 }
