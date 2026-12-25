@@ -9,6 +9,9 @@ export type AiDigestPostMode = 'per_item' | 'digest';
 export type AiDigestEmojiMode = 'none' | 'minimal' | 'normal';
 export type AiDigestSeenStatus = 'seeded' | 'posted' | 'skipped' | 'deferred';
 
+/**
+ * Per-source overrides are nullable: `null` means inherit the guild's AI Digest default.
+ */
 export interface AiDigestSourceRecord {
   id: number;
   guildId: string;
@@ -21,13 +24,13 @@ export interface AiDigestSourceRecord {
   topicPrompt: string | null;
   includeKeywords: string | null;
   excludeKeywords: string | null;
-  maxInputChars: number;
-  maxOutputWords: number;
-  maxVideoDurationMinutes: number;
-  minAgeMinutes: number;
-  postMode: AiDigestPostMode;
-  deletePrevious: boolean;
-  emojiMode: AiDigestEmojiMode;
+  maxInputChars: number | null;
+  maxOutputWords: number | null;
+  maxVideoDurationMinutes: number | null;
+  minAgeMinutes: number | null;
+  postMode: AiDigestPostMode | null;
+  deletePrevious: boolean | null;
+  emojiMode: AiDigestEmojiMode | null;
   enabled: boolean;
   lastItemId: string | null;
   lastMessageId: string | null;
@@ -35,6 +38,13 @@ export interface AiDigestSourceRecord {
   lastCheckedAt: number | null;
   lastError: string | null;
   createdAt: number;
+}
+
+function clampNullableInt(val: unknown, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, Math.round(n)));
 }
 
 function mapSource(row: any): AiDigestSourceRecord {
@@ -50,13 +60,13 @@ function mapSource(row: any): AiDigestSourceRecord {
     topicPrompt: row.topic_prompt ?? null,
     includeKeywords: row.include_keywords ?? null,
     excludeKeywords: row.exclude_keywords ?? null,
-    maxInputChars: Math.max(1000, Math.min(120000, Number(row.max_input_chars ?? 24000))),
-    maxOutputWords: Math.max(15, Math.min(400, Number(row.max_output_words ?? 180))),
-    maxVideoDurationMinutes: Math.max(0, Math.min(360, Number(row.max_video_duration_minutes ?? 120))),
-    minAgeMinutes: Math.max(0, Math.min(1440, Number(row.min_age_minutes ?? 20))),
-    postMode: row.post_mode === 'digest' ? 'digest' : 'per_item',
-    deletePrevious: row.delete_previous === 1,
-    emojiMode: row.emoji_mode === 'none' || row.emoji_mode === 'normal' ? row.emoji_mode : 'minimal',
+    maxInputChars: clampNullableInt(row.max_input_chars, 1000, 120000),
+    maxOutputWords: clampNullableInt(row.max_output_words, 15, 400),
+    maxVideoDurationMinutes: clampNullableInt(row.max_video_duration_minutes, 0, 360),
+    minAgeMinutes: clampNullableInt(row.min_age_minutes, 0, 1440),
+    postMode: row.post_mode === 'digest' ? 'digest' : row.post_mode === 'per_item' ? 'per_item' : null,
+    deletePrevious: row.delete_previous === 1 ? true : row.delete_previous === 0 ? false : null,
+    emojiMode: row.emoji_mode === 'none' || row.emoji_mode === 'minimal' || row.emoji_mode === 'normal' ? row.emoji_mode : null,
     enabled: row.enabled === 1,
     lastItemId: row.last_item_id ?? null,
     lastMessageId: row.last_message_id ?? null,
@@ -78,13 +88,13 @@ export function createAiDigestSource(input: {
   topicPrompt?: string | null;
   includeKeywords?: string | null;
   excludeKeywords?: string | null;
-  maxInputChars?: number;
-  maxOutputWords?: number;
-  maxVideoDurationMinutes?: number;
-  minAgeMinutes?: number;
-  postMode?: AiDigestPostMode;
-  deletePrevious?: boolean;
-  emojiMode?: AiDigestEmojiMode;
+  maxInputChars?: number | null;
+  maxOutputWords?: number | null;
+  maxVideoDurationMinutes?: number | null;
+  minAgeMinutes?: number | null;
+  postMode?: AiDigestPostMode | null;
+  deletePrevious?: boolean | null;
+  emojiMode?: AiDigestEmojiMode | null;
 }): AiDigestSourceRecord {
   const db = getDb();
   const result = db.prepare(`
@@ -105,13 +115,13 @@ export function createAiDigestSource(input: {
     input.topicPrompt?.trim() || null,
     input.includeKeywords?.trim() || null,
     input.excludeKeywords?.trim() || null,
-    Math.max(1000, Math.min(120000, Math.round(input.maxInputChars ?? 24000))),
-    Math.max(15, Math.min(400, Math.round(input.maxOutputWords ?? 180))),
-    Math.max(0, Math.min(360, Math.round(input.maxVideoDurationMinutes ?? 120))),
-    Math.max(0, Math.min(1440, Math.round(input.minAgeMinutes ?? 20))),
-    input.postMode === 'digest' ? 'digest' : 'per_item',
-    input.deletePrevious ? 1 : 0,
-    input.emojiMode === 'none' || input.emojiMode === 'normal' ? input.emojiMode : 'minimal',
+    clampNullableInt(input.maxInputChars, 1000, 120000),
+    clampNullableInt(input.maxOutputWords, 15, 400),
+    clampNullableInt(input.maxVideoDurationMinutes, 0, 360),
+    clampNullableInt(input.minAgeMinutes, 0, 1440),
+    input.postMode === 'digest' || input.postMode === 'per_item' ? input.postMode : null,
+    input.deletePrevious === true ? 1 : input.deletePrevious === false ? 0 : null,
+    input.emojiMode === 'none' || input.emojiMode === 'minimal' || input.emojiMode === 'normal' ? input.emojiMode : null,
     Date.now()
   );
   return getAiDigestSourceById(Number(result.lastInsertRowid))!;
@@ -139,13 +149,13 @@ export function updateAiDigestSource(
     topicPrompt: string | null;
     includeKeywords: string | null;
     excludeKeywords: string | null;
-    maxInputChars: number;
-    maxOutputWords: number;
-    maxVideoDurationMinutes: number;
-    minAgeMinutes: number;
-    postMode: AiDigestPostMode;
-    deletePrevious: boolean;
-    emojiMode: AiDigestEmojiMode;
+    maxInputChars: number | null;
+    maxOutputWords: number | null;
+    maxVideoDurationMinutes: number | null;
+    minAgeMinutes: number | null;
+    postMode: AiDigestPostMode | null;
+    deletePrevious: boolean | null;
+    emojiMode: AiDigestEmojiMode | null;
     enabled: boolean;
   }>
 ): AiDigestSourceRecord | null {
@@ -160,13 +170,13 @@ export function updateAiDigestSource(
     topicPrompt: updates.topicPrompt !== undefined ? (updates.topicPrompt?.trim() || null) : existing.topicPrompt,
     includeKeywords: updates.includeKeywords !== undefined ? (updates.includeKeywords?.trim() || null) : existing.includeKeywords,
     excludeKeywords: updates.excludeKeywords !== undefined ? (updates.excludeKeywords?.trim() || null) : existing.excludeKeywords,
-    maxInputChars: updates.maxInputChars !== undefined ? Math.max(1000, Math.min(120000, Math.round(updates.maxInputChars))) : existing.maxInputChars,
-    maxOutputWords: updates.maxOutputWords !== undefined ? Math.max(15, Math.min(400, Math.round(updates.maxOutputWords))) : existing.maxOutputWords,
-    maxVideoDurationMinutes: updates.maxVideoDurationMinutes !== undefined ? Math.max(0, Math.min(360, Math.round(updates.maxVideoDurationMinutes))) : existing.maxVideoDurationMinutes,
-    minAgeMinutes: updates.minAgeMinutes !== undefined ? Math.max(0, Math.min(1440, Math.round(updates.minAgeMinutes))) : existing.minAgeMinutes,
-    postMode: updates.postMode ?? existing.postMode,
+    maxInputChars: updates.maxInputChars !== undefined ? clampNullableInt(updates.maxInputChars, 1000, 120000) : existing.maxInputChars,
+    maxOutputWords: updates.maxOutputWords !== undefined ? clampNullableInt(updates.maxOutputWords, 15, 400) : existing.maxOutputWords,
+    maxVideoDurationMinutes: updates.maxVideoDurationMinutes !== undefined ? clampNullableInt(updates.maxVideoDurationMinutes, 0, 360) : existing.maxVideoDurationMinutes,
+    minAgeMinutes: updates.minAgeMinutes !== undefined ? clampNullableInt(updates.minAgeMinutes, 0, 1440) : existing.minAgeMinutes,
+    postMode: updates.postMode !== undefined ? updates.postMode : existing.postMode,
     deletePrevious: updates.deletePrevious !== undefined ? updates.deletePrevious : existing.deletePrevious,
-    emojiMode: updates.emojiMode ?? existing.emojiMode,
+    emojiMode: updates.emojiMode !== undefined ? updates.emojiMode : existing.emojiMode,
     enabled: updates.enabled !== undefined ? updates.enabled : existing.enabled,
   };
   db.prepare(`
@@ -189,7 +199,7 @@ export function updateAiDigestSource(
     next.maxVideoDurationMinutes,
     next.minAgeMinutes,
     next.postMode,
-    next.deletePrevious ? 1 : 0,
+    next.deletePrevious === true ? 1 : next.deletePrevious === false ? 0 : null,
     next.emojiMode,
     next.enabled ? 1 : 0,
     id

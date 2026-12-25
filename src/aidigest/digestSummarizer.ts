@@ -122,10 +122,62 @@ export function clampDiscordMessage(text: string, footer: string, maxChars = DIS
   return `${clipped}...${suffix}`;
 }
 
+export interface EffectiveDigestOptions {
+  displayName: string;
+  topicPrompt: string | null;
+  maxInputChars: number;
+  maxOutputWords: number;
+  maxVideoDurationMinutes: number;
+  minAgeMinutes: number;
+  postMode: 'per_item' | 'digest';
+  deletePrevious: boolean;
+  emojiMode: AiDigestEmojiMode;
+}
+
+export function resolveEffectiveDigestOptions(
+  source: AiDigestSourceRecord,
+  settings: GuildSettings
+): EffectiveDigestOptions {
+  return {
+    displayName: source.displayName,
+    topicPrompt: source.topicPrompt,
+    maxInputChars: source.maxInputChars ?? settings.aiDigestMaxInputChars ?? 65000,
+    maxOutputWords: source.maxOutputWords ?? settings.aiDigestMaxOutputWords ?? 250,
+    maxVideoDurationMinutes: source.maxVideoDurationMinutes ?? settings.aiDigestMaxVideoMinutes ?? 120,
+    minAgeMinutes: source.minAgeMinutes ?? settings.aiDigestMinAgeMinutes ?? 20,
+    postMode: source.postMode ?? settings.aiDigestPostMode ?? 'per_item',
+    deletePrevious: source.deletePrevious ?? settings.aiDigestDeletePrevious ?? false,
+    emojiMode: source.emojiMode ?? settings.aiDigestEmojiMode ?? 'minimal',
+  };
+}
+
+const MARKDOWN_NOISE_RE = /^(?:#{1,6}|>+|-+|\*+|•|—|–|-#|```|\|)$/;
+
 export function enforceWordLimit(text: string, maxWords: number): string {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length <= maxWords) return text.trim();
-  return `${words.slice(0, maxWords).join(' ')}...`;
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  const tokens = trimmed.match(/\S+|\s+/g) ?? [];
+  let wordCount = 0;
+  let cutIndex = trimmed.length;
+  let pos = 0;
+
+  for (const tok of tokens) {
+    if (!/^\s+$/.test(tok)) {
+      const bare = tok.replace(/^[`"'(*_[\]()]+|[`"'.,:;!?*_[\]()]+$/g, '');
+      const isMarkdownOnly = MARKDOWN_NOISE_RE.test(tok) || (!bare && !/[\p{L}\p{N}]/u.test(tok));
+      if (!isMarkdownOnly) {
+        wordCount++;
+        if (wordCount > maxWords) {
+          cutIndex = pos;
+          break;
+        }
+      }
+    }
+    pos += tok.length;
+  }
+
+  if (wordCount <= maxWords) return trimmed;
+  return `${trimmed.slice(0, cutIndex).replace(/[,:;—–-]+$/, '').trim()}...`;
 }
 
 function emojiRule(mode: AiDigestEmojiMode): string {
@@ -162,7 +214,7 @@ export function buildDigestSystemPrompt(params: {
 export async function summarizeDigestItem(params: {
   aiConfig: ResolvedDigestAiConfig;
   locale: Locale;
-  source: Pick<AiDigestSourceRecord, 'displayName' | 'topicPrompt' | 'maxInputChars' | 'maxOutputWords' | 'emojiMode'>;
+  source: Pick<EffectiveDigestOptions, 'displayName' | 'topicPrompt' | 'maxInputChars' | 'maxOutputWords' | 'emojiMode'>;
   title: string;
   url: string;
   content: string;
@@ -215,7 +267,7 @@ export async function summarizeDigestItem(params: {
 export async function summarizeDigestBatch(params: {
   aiConfig: ResolvedDigestAiConfig;
   locale: Locale;
-  source: Pick<AiDigestSourceRecord, 'displayName' | 'topicPrompt' | 'maxInputChars' | 'maxOutputWords' | 'emojiMode'>;
+  source: Pick<EffectiveDigestOptions, 'displayName' | 'topicPrompt' | 'maxInputChars' | 'maxOutputWords' | 'emojiMode'>;
   items: Array<{ title: string; url: string; content: string }>;
   mentionPrefix?: string;
 }): Promise<{ ok: true; message: string; body: string } | { ok: false; error: string }> {

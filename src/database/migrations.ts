@@ -1713,13 +1713,13 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       topic_prompt TEXT DEFAULT NULL,
       include_keywords TEXT DEFAULT NULL,
       exclude_keywords TEXT DEFAULT NULL,
-      max_input_chars INTEGER NOT NULL DEFAULT 24000,
-      max_output_words INTEGER NOT NULL DEFAULT 180,
-      max_video_duration_minutes INTEGER NOT NULL DEFAULT 120,
-      min_age_minutes INTEGER NOT NULL DEFAULT 20,
-      post_mode TEXT NOT NULL DEFAULT 'per_item',
-      delete_previous INTEGER NOT NULL DEFAULT 0,
-      emoji_mode TEXT NOT NULL DEFAULT 'minimal',
+      max_input_chars INTEGER DEFAULT NULL,
+      max_output_words INTEGER DEFAULT NULL,
+      max_video_duration_minutes INTEGER DEFAULT NULL,
+      min_age_minutes INTEGER DEFAULT NULL,
+      post_mode TEXT DEFAULT NULL,
+      delete_previous INTEGER DEFAULT NULL,
+      emoji_mode TEXT DEFAULT NULL,
       enabled INTEGER NOT NULL DEFAULT 1,
       last_item_id TEXT DEFAULT NULL,
       last_message_id TEXT DEFAULT NULL,
@@ -1742,6 +1742,55 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     );
   `);
 
+  // One-time migration: make ai_digest_sources override columns nullable so NULL inherits guild defaults
+  try {
+    const cols = db.prepare(`PRAGMA table_info(ai_digest_sources)`).all() as Array<{ name: string; notnull: number }>;
+    const maxInputCol = cols.find(c => c.name === 'max_input_chars');
+    if (maxInputCol && maxInputCol.notnull === 1) {
+      const migrateNullable = db.transaction(() => {
+        db.exec(`PRAGMA foreign_keys = OFF;`);
+        db.exec(`
+          CREATE TABLE ai_digest_sources_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            channel_id TEXT DEFAULT NULL,
+            mention_role_id TEXT DEFAULT NULL,
+            language TEXT NOT NULL DEFAULT 'auto',
+            topic_prompt TEXT DEFAULT NULL,
+            include_keywords TEXT DEFAULT NULL,
+            exclude_keywords TEXT DEFAULT NULL,
+            max_input_chars INTEGER DEFAULT NULL,
+            max_output_words INTEGER DEFAULT NULL,
+            max_video_duration_minutes INTEGER DEFAULT NULL,
+            min_age_minutes INTEGER DEFAULT NULL,
+            post_mode TEXT DEFAULT NULL,
+            delete_previous INTEGER DEFAULT NULL,
+            emoji_mode TEXT DEFAULT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_item_id TEXT DEFAULT NULL,
+            last_message_id TEXT DEFAULT NULL,
+            last_message_channel_id TEXT DEFAULT NULL,
+            last_checked_at INTEGER DEFAULT NULL,
+            last_error TEXT DEFAULT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE(guild_id, platform, source_id)
+          );
+          INSERT INTO ai_digest_sources_new SELECT * FROM ai_digest_sources;
+          DROP TABLE ai_digest_sources;
+          ALTER TABLE ai_digest_sources_new RENAME TO ai_digest_sources;
+          CREATE INDEX IF NOT EXISTS idx_ai_digest_sources_guild ON ai_digest_sources(guild_id, enabled);
+        `);
+        db.exec(`PRAGMA foreign_keys = ON;`);
+      });
+      migrateNullable();
+    }
+  } catch (e: any) {
+    console.warn('Migration ai_digest_sources nullable overrides:', e?.message);
+  }
+
   const aiDigestCols = [
     `ALTER TABLE guild_settings ADD COLUMN enableAiDigest INTEGER DEFAULT 0`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestChannelId TEXT DEFAULT NULL`,
@@ -1754,8 +1803,8 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
     `ALTER TABLE guild_settings ADD COLUMN aiDigestUseGlobalKey INTEGER DEFAULT 1`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestDeletePrevious INTEGER DEFAULT 0`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestPostMode TEXT DEFAULT 'per_item'`,
-    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxInputChars INTEGER DEFAULT 24000`,
-    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxOutputWords INTEGER DEFAULT 180`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxInputChars INTEGER DEFAULT 65000`,
+    `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxOutputWords INTEGER DEFAULT 250`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestMaxVideoMinutes INTEGER DEFAULT 120`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestMinAgeMinutes INTEGER DEFAULT 20`,
     `ALTER TABLE guild_settings ADD COLUMN aiDigestEmojiMode TEXT DEFAULT 'minimal'`,

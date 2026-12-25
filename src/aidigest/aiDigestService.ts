@@ -21,7 +21,13 @@ import {
   type ParsedFeedItem,
 } from '../streams/feedParser.js';
 import { resolveModuleLocale, type Locale } from '../utils/i18n.js';
-import { resolveAiDigestConfig, summarizeDigestBatch, summarizeDigestItem } from './digestSummarizer.js';
+import {
+  resolveAiDigestConfig,
+  resolveEffectiveDigestOptions,
+  summarizeDigestBatch,
+  summarizeDigestItem,
+  type EffectiveDigestOptions,
+} from './digestSummarizer.js';
 import { extractYouTubeVideoId, fetchArticleTextSafe, fetchYouTubeVideoMetaAndTranscript } from './transcriptFetcher.js';
 
 const lastGuildDigestCheckMap = new Map<string, number>();
@@ -98,6 +104,7 @@ async function loadFeedItems(source: AiDigestSourceRecord): Promise<ParsedFeedIt
 
 async function extractItemContent(
   source: AiDigestSourceRecord,
+  opts: EffectiveDigestOptions,
   item: ParsedFeedItem,
   locale: Locale
 ): Promise<{
@@ -113,15 +120,15 @@ async function extractItemContent(
     }
     const meta = await fetchYouTubeVideoMetaAndTranscript(videoId, {
       preferredLang: locale,
-      maxChars: source.maxInputChars,
+      maxChars: opts.maxInputChars,
     });
     if (meta.isLiveNow) {
       return { status: 'defer', reason: 'Livestream is still ongoing' };
     }
-    if (source.maxVideoDurationMinutes > 0 && meta.durationSec > source.maxVideoDurationMinutes * 60) {
+    if (opts.maxVideoDurationMinutes > 0 && meta.durationSec > opts.maxVideoDurationMinutes * 60) {
       return {
         status: 'skip',
-        reason: `Video too long (${Math.round(meta.durationSec / 60)}m > ${source.maxVideoDurationMinutes}m limit)`,
+        reason: `Video too long (${Math.round(meta.durationSec / 60)}m > ${opts.maxVideoDurationMinutes}m limit)`,
         durationSec: meta.durationSec,
       };
     }
@@ -130,7 +137,7 @@ async function extractItemContent(
     }
     const publishedMs = item.publishedAt ? Date.parse(item.publishedAt) : 0;
     const ageMin = publishedMs > 0 ? (Date.now() - publishedMs) / 60_000 : Infinity;
-    if (meta.wasLive && ageMin < Math.max(source.minAgeMinutes, 15)) {
+    if (meta.wasLive && ageMin < Math.max(opts.minAgeMinutes, 15)) {
       return { status: 'defer', reason: 'Waiting for stream auto-captions to become available' };
     }
     const fallback = [meta.description, item.summary].filter(Boolean).join('\n\n').trim();
@@ -143,7 +150,7 @@ async function extractItemContent(
   // RSS / Atom / Reddit
   let content = [item.title, item.summary].filter(Boolean).join('\n\n').trim();
   if (content.length < 300 && item.link) {
-    const article = await fetchArticleTextSafe(item.link, source.maxInputChars);
+    const article = await fetchArticleTextSafe(item.link, opts.maxInputChars);
     if (article && article.length > content.length) {
       content = article;
     }
@@ -189,6 +196,7 @@ export async function runAiDigestForSource(
   }
 
   const locale = resolveDigestLocale(client, settings, source);
+  const opts = resolveEffectiveDigestOptions(source, settings);
   const candidates = items
     .filter(item => !hasSeenAiDigestItem(source.id, item.id))
     .reverse()
@@ -202,9 +210,9 @@ export async function runAiDigestForSource(
 
   for (const item of candidates) {
     const publishedMs = item.publishedAt ? Date.parse(item.publishedAt) : 0;
-    if (source.minAgeMinutes > 0 && publishedMs > 0) {
+    if (opts.minAgeMinutes > 0 && publishedMs > 0) {
       const ageMin = (Date.now() - publishedMs) / 60_000;
-      if (ageMin < source.minAgeMinutes) {
+      if (ageMin < opts.minAgeMinutes) {
         markAiDigestItemSeen(source.id, item.id, 'deferred');
         continue;
       }
@@ -216,7 +224,7 @@ export async function runAiDigestForSource(
       continue;
     }
 
-    const extracted = await extractItemContent(source, item, locale);
+    const extracted = await extractItemContent(source, opts, item, locale);
     if (extracted.status === 'defer') {
       markAiDigestItemSeen(source.id, item.id, 'deferred');
       continue;
@@ -230,15 +238,13 @@ export async function runAiDigestForSource(
   }
 
   const mentionPrefix = source.mentionRoleId ? `<@&${source.mentionRoleId}>` : '';
-  const shouldDeletePrev = source.deletePrevious || settings.aiDigestDeletePrevious;
-  const effectivePostMode = source.postMode || settings.aiDigestPostMode;
 
   if (readyBatch.length > 0) {
-    if (effectivePostMode === 'digest') {
+    if (opts.postMode === 'digest') {
       const res = await summarizeDigestBatch({
         aiConfig,
         locale,
-        source,
+        source: opts,
         items: readyBatch.map(b => ({ title: b.item.title, url: b.item.link, content: b.content })),
         mentionPrefix,
       });
@@ -246,7 +252,7 @@ export async function runAiDigestForSource(
         updateAiDigestSourceState(source.id, { lastError: res.error });
         return { posted, skipped, error: res.error };
       }
-      if (shouldDeletePrev && lastMessageId) {
+      if (opts.deletePrevious && lastMessageId) {
         await deletePreviousDigestMessage(client, { ...source, lastMessageId, lastMessageChannelId });
       }
       const sent = await ch.send({ content: res.message });
@@ -259,7 +265,7 @@ export async function runAiDigestForSource(
         const res = await summarizeDigestItem({
           aiConfig,
           locale,
-          source,
+          source: opts,
           title: b.item.title,
           url: b.item.link,
           content: b.content,
@@ -269,7 +275,7 @@ export async function runAiDigestForSource(
           updateAiDigestSourceState(source.id, { lastError: res.error });
           return { posted, skipped, error: res.error };
         }
-        if (shouldDeletePrev && lastMessageId) {
+        if (opts.deletePrevious && lastMessageId) {
           await deletePreviousDigestMessage(client, { ...source, lastMessageId, lastMessageChannelId });
         }
         const sent = await ch.send({ content: res.message });
@@ -342,7 +348,8 @@ export async function testSingleAiDigestSource(
   }
   const item = items[0];
   const locale = resolveDigestLocale(client, settings, source);
-  const extracted = await extractItemContent(source, item, locale);
+  const opts = resolveEffectiveDigestOptions(source, settings);
+  const extracted = await extractItemContent(source, opts, item, locale);
   if (!extracted.content) {
     return {
       ok: false,
@@ -357,7 +364,7 @@ export async function testSingleAiDigestSource(
   const summaryRes = await summarizeDigestItem({
     aiConfig,
     locale,
-    source,
+    source: opts,
     title: item.title,
     url: item.link,
     content: extracted.content,
