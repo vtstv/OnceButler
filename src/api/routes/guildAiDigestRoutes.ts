@@ -7,6 +7,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { runAiDigestForGuild, testSingleAiDigestSource } from '../../aidigest/aiDigestService.js';
+import { resolveAiDigestConfig } from '../../aidigest/digestSummarizer.js';
+import { DEFAULT_MODELS } from '../../ai/types.js';
+import { fetchTokenHarborModels } from '../../ai/tokenHarborProvider.js';
+import { fetchAvailableGeminiModels } from '../../steamnews/geminiModelsService.js';
+import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import {
   createAiDigestSource,
   deleteAiDigestSource,
@@ -175,5 +180,80 @@ export function registerGuildAiDigestRoutes(
     const { guildId } = req.params as { guildId: string };
     const result = await runAiDigestForGuild(client, guildId);
     return sendOk(reply, result);
+  });
+
+  app.get('/api/v1/guilds/:guildId/ai-digest/models', { preHandler: guards }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const query = (req.query ?? {}) as { provider?: string; refresh?: string };
+    const settings = getGuildSettings(guildId);
+    const effective = resolveAiDigestConfig(settings);
+    const provider =
+      query.provider === 'gemini' || query.provider === 'tokenharbor' || query.provider === 'cloudflare'
+        ? query.provider
+        : (effective?.provider ?? settings.aiDigestProvider);
+    const forceRefresh = query.refresh === 'true';
+
+    const apiKey =
+      effective && effective.provider === provider
+        ? effective.apiKey
+        : provider === 'gemini'
+          ? (settings.steamNewsGeminiKey?.trim() || (settings.aiProvider === 'gemini' ? settings.aiApiKey?.trim() : '') || '')
+          : provider === 'tokenharbor'
+            ? (settings.steamNewsTokenHarborKey?.trim() || (settings.aiProvider === 'tokenharbor' ? settings.aiApiKey?.trim() : '') || '')
+            : (settings.aiProvider === 'cloudflare' ? settings.aiApiKey?.trim() || '' : '');
+
+    const keySource = effective && effective.provider === provider ? effective.source : (apiKey ? 'guild_shared' : null);
+
+    if (provider === 'tokenharbor') {
+      const { models, source } = await fetchTokenHarborModels(apiKey, forceRefresh);
+      return sendOk(reply, {
+        provider,
+        defaultModel: DEFAULT_MODELS.tokenharbor,
+        activeModel: settings.aiDigestModel?.trim() || effective?.model || DEFAULT_MODELS.tokenharbor,
+        hasKey: Boolean(apiKey),
+        keySource,
+        source,
+        models,
+      });
+    }
+
+    if (provider === 'gemini') {
+      const geminiModels = await fetchAvailableGeminiModels(apiKey, forceRefresh);
+      return sendOk(reply, {
+        provider,
+        defaultModel: DEFAULT_MODELS.gemini,
+        activeModel: settings.aiDigestModel?.trim() || effective?.model || DEFAULT_MODELS.gemini,
+        hasKey: Boolean(apiKey),
+        keySource,
+        source: apiKey ? 'api' : 'fallback',
+        models: geminiModels.map(m => ({ ...m, isFree: false })),
+      });
+    }
+
+    return sendOk(reply, {
+      provider: 'cloudflare',
+      defaultModel: DEFAULT_MODELS.cloudflare,
+      activeModel: settings.aiDigestModel?.trim() || effective?.model || DEFAULT_MODELS.cloudflare,
+      hasKey: Boolean(apiKey),
+      keySource,
+      source: 'static',
+      models: [
+        { id: '@cf/meta/llama-3.1-8b-instruct', name: 'Llama 3.1 8B Instruct', description: 'Fast default Cloudflare Workers AI model', isRecommended: true, isFree: true },
+        { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', name: 'Llama 3.3 70B Instruct FP8', description: 'Higher quality summaries', isRecommended: true, isFree: false },
+        { id: '@cf/qwen/qwen2.5-7b-instruct-fp8-fast', name: 'Qwen 2.5 7B Instruct', description: 'Multilingual summaries (RU/EN/DE/ZH)', isRecommended: false, isFree: true },
+      ],
+    });
+  });
+
+  app.get('/api/v1/guilds/:guildId/ai-digest/status', { preHandler: guards }, async (req, reply) => {
+    const { guildId } = req.params as { guildId: string };
+    const settings = getGuildSettings(guildId);
+    const effective = resolveAiDigestConfig(settings);
+    return sendOk(reply, {
+      configured: Boolean(effective),
+      provider: effective?.provider ?? null,
+      model: effective?.model ?? null,
+      source: effective?.source ?? null,
+    });
   });
 }

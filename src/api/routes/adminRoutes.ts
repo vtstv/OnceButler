@@ -33,6 +33,8 @@ import {
   setModulePublicAccess,
 } from '../../database/repositories/moduleAccessRepo.js';
 import { chat } from '../../ai/aiService.js';
+import { DEFAULT_MODELS } from '../../ai/types.js';
+import { fetchTokenHarborModels } from '../../ai/tokenHarborProvider.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
 import {
   addToVertexWhitelist,
@@ -421,6 +423,54 @@ export function registerAdminRoutes(
       enabledForAllGuilds: parsed.data.enabledForAllGuilds,
     });
     return sendOk(reply, buildGlobalAiDigestPayload());
+  });
+
+  app.get('/api/v1/admin/ai-digest/models', { preHandler: botAdminGuard }, async (req, reply) => {
+    const query = (req.query ?? {}) as { provider?: string; refresh?: string };
+    const cfg = getGlobalAiDigestConfig();
+    const provider =
+      query.provider === 'gemini' || query.provider === 'tokenharbor' || query.provider === 'cloudflare'
+        ? query.provider
+        : cfg.provider;
+    const forceRefresh = query.refresh === 'true';
+    const apiKey = provider === cfg.provider ? cfg.apiKey : '';
+
+    if (provider === 'tokenharbor') {
+      const { models, source } = await fetchTokenHarborModels(apiKey, forceRefresh);
+      return sendOk(reply, {
+        provider,
+        defaultModel: DEFAULT_MODELS.tokenharbor,
+        activeModel: (provider === cfg.provider ? cfg.model : '') || DEFAULT_MODELS.tokenharbor,
+        hasKey: Boolean(apiKey),
+        source,
+        models,
+      });
+    }
+
+    if (provider === 'gemini') {
+      const geminiModels = await fetchAvailableGeminiModels(apiKey, forceRefresh);
+      return sendOk(reply, {
+        provider,
+        defaultModel: DEFAULT_MODELS.gemini,
+        activeModel: (provider === cfg.provider ? cfg.model : '') || DEFAULT_MODELS.gemini,
+        hasKey: Boolean(apiKey),
+        source: apiKey ? 'api' : 'fallback',
+        models: geminiModels.map(m => ({ ...m, isFree: false })),
+      });
+    }
+
+    return sendOk(reply, {
+      provider: 'cloudflare',
+      defaultModel: DEFAULT_MODELS.cloudflare,
+      activeModel: (provider === cfg.provider ? cfg.model : '') || DEFAULT_MODELS.cloudflare,
+      hasKey: Boolean(apiKey && cfg.accountId),
+      source: 'static',
+      models: [
+        { id: '@cf/meta/llama-3.1-8b-instruct', name: 'Llama 3.1 8B Instruct', description: 'Fast default Cloudflare Workers AI model', isRecommended: true, isFree: true },
+        { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', name: 'Llama 3.3 70B Instruct FP8', description: 'Higher quality summaries', isRecommended: true, isFree: false },
+        { id: '@cf/qwen/qwen2.5-7b-instruct-fp8-fast', name: 'Qwen 2.5 7B Instruct', description: 'Multilingual summaries (RU/EN/DE/ZH)', isRecommended: false, isFree: true },
+      ],
+    });
   });
 
   app.post('/api/v1/admin/ai-digest/test', { preHandler: botAdminGuard }, async (_req, reply) => {
