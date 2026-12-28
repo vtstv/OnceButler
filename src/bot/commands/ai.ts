@@ -139,6 +139,9 @@ export async function handleAICommand(interaction: ChatInputCommandInteraction):
           [
             {
               url: imageAttachment.url,
+              proxyUrl: imageAttachment.proxyURL ?? null,
+              width: typeof imageAttachment.width === 'number' ? imageAttachment.width : null,
+              height: typeof imageAttachment.height === 'number' ? imageAttachment.height : null,
               mimeType: normalizeImageMimeType(imageAttachment.contentType, imageAttachment.name || imageAttachment.url),
               sizeBytes: typeof imageAttachment.size === 'number' ? imageAttachment.size : undefined,
               name: imageAttachment.name ?? undefined,

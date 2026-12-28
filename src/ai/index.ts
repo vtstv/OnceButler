@@ -7,4 +7,5 @@ export * from './aiService.js';
 export * from './cloudflareProvider.js';
 export * from './geminiProvider.js';
 export * from './tokenHarborProvider.js';
+export * from './imageCompressor.js';
 export * from './mediaHelper.js';

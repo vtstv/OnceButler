@@ -3,6 +3,12 @@
 // Licensed under MIT License
 
 import type { Attachment, Embed, Message, MessageSnapshot } from 'discord.js';
+import {
+  AI_MAX_RAW_DOWNLOAD_BYTES,
+  AI_TARGET_COMPRESSED_BYTES,
+  buildResizedProxyUrl,
+  compressImageBuffer,
+} from './imageCompressor.js';
 import { AI_CONFIG, type ChatImage } from './types.js';
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
@@ -31,6 +37,9 @@ const DOWNLOAD_TIMEOUT_MS = 10000;
 
 export interface ImageCandidate {
   url: string;
+  proxyUrl?: string | null;
+  width?: number | null;
+  height?: number | null;
   mimeType: string | null;
   sizeBytes?: number;
   name?: string;
@@ -102,6 +111,9 @@ function collectFromAttachments(attachments: Iterable<Attachment>, out: ImageCan
     const mimeType = normalizeImageMimeType(att.contentType, att.name || att.url);
     out.push({
       url: att.url,
+      proxyUrl: att.proxyURL ?? null,
+      width: typeof att.width === 'number' ? att.width : null,
+      height: typeof att.height === 'number' ? att.height : null,
       mimeType,
       sizeBytes: typeof att.size === 'number' ? att.size : undefined,
       name: att.name ?? undefined,
@@ -240,49 +252,106 @@ export async function downloadCandidatesWithinBudget(
       budget.skippedOversized += 1;
       continue;
     }
-    if (typeof candidate.sizeBytes === 'number' && candidate.sizeBytes > remainingBytes) {
+    // Reject only truly huge raw files (> 25 MB) upfront; normal 8 MB photos are resized/compressed in RAM.
+    if (typeof candidate.sizeBytes === 'number' && candidate.sizeBytes > AI_MAX_RAW_DOWNLOAD_BYTES) {
       budget.skippedOversized += 1;
       continue;
     }
 
     try {
-      const response = await fetchImpl(candidate.url, {
-        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-      });
-      if (!response.ok) {
+      const fetchOrder: string[] = [];
+      const proxyResized = buildResizedProxyUrl(candidate.proxyUrl, candidate.width, candidate.height);
+      if (proxyResized && isSafeMediaUrl(proxyResized)) {
+        fetchOrder.push(proxyResized);
+      }
+      fetchOrder.push(candidate.url);
+
+      let rawBuffer: Buffer | null = null;
+      let resolvedMime: string | null = candidate.mimeType;
+      let abortedOversized = false;
+
+      for (const targetUrl of fetchOrder) {
+        try {
+          const response = await fetchImpl(targetUrl, {
+            signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+          });
+          if (!response.ok) continue;
+
+          const contentTypeHeader = response.headers.get('content-type');
+          const mimeFromResp = normalizeImageMimeType(contentTypeHeader, candidate.name || targetUrl) ?? candidate.mimeType;
+          if (!mimeFromResp || !ALLOWED_IMAGE_MIME_TYPES.has(mimeFromResp)) {
+            continue;
+          }
+
+          const contentLength = Number(response.headers.get('content-length') ?? '0');
+          if (Number.isFinite(contentLength) && contentLength > AI_MAX_RAW_DOWNLOAD_BYTES) {
+            budget.skippedOversized += 1;
+            abortedOversized = true;
+            rawBuffer = null;
+            break;
+          }
+
+          const buf = await readResponseWithLimit(response, AI_MAX_RAW_DOWNLOAD_BYTES);
+          if (!buf) {
+            budget.skippedOversized += 1;
+            abortedOversized = true;
+            break;
+          }
+          if (buf.byteLength > 0) {
+            rawBuffer = buf;
+            resolvedMime = mimeFromResp;
+            break;
+          }
+        } catch {
+          // Try next URL in fetchOrder (e.g. fall back from media proxy to direct CDN).
+        }
+      }
+
+      if (abortedOversized) {
+        continue;
+      }
+
+      if (!rawBuffer) {
         budget.downloadFailed += 1;
         continue;
       }
 
-      const contentTypeHeader = response.headers.get('content-type');
-      const resolvedMime = normalizeImageMimeType(contentTypeHeader, candidate.name || candidate.url) ?? candidate.mimeType;
       if (!resolvedMime || !ALLOWED_IMAGE_MIME_TYPES.has(resolvedMime)) {
         budget.skippedUnsupported += 1;
         continue;
       }
 
-      const contentLength = Number(response.headers.get('content-length') ?? '0');
-      if (Number.isFinite(contentLength) && contentLength > remainingBytes) {
+      const originalBytes = rawBuffer.byteLength;
+      const targetMaxBytes = Math.min(AI_TARGET_COMPRESSED_BYTES, remainingBytes);
+      let finalBuffer = rawBuffer;
+      let finalMime = resolvedMime;
+
+      // Compress in memory when the downloaded image is larger than ~1 MB or exceeds remaining budget.
+      if (finalBuffer.byteLength > targetMaxBytes) {
+        const compressed = await compressImageBuffer(finalBuffer, finalMime, targetMaxBytes);
+        finalBuffer = compressed.buffer;
+        finalMime = compressed.mimeType;
+        if (compressed.compressed) {
+          console.log(
+            `[AI MEDIA] Compressed ${candidate.name ?? 'image'}: ${(originalBytes / 1024).toFixed(0)}KB -> ${(finalBuffer.byteLength / 1024).toFixed(0)}KB (${finalMime})`
+          );
+        }
+      }
+
+      // Release reference to the raw buffer immediately for GC (nothing is written to disk).
+      rawBuffer = null;
+
+      if (finalBuffer.byteLength > remainingBytes) {
         budget.skippedOversized += 1;
         continue;
       }
 
-      const buffer = await readResponseWithLimit(response, remainingBytes);
-      if (!buffer) {
-        budget.skippedOversized += 1;
-        continue;
-      }
-      if (buffer.byteLength === 0) {
-        budget.downloadFailed += 1;
-        continue;
-      }
-
-      budget.usedBytes += buffer.byteLength;
+      budget.usedBytes += finalBuffer.byteLength;
       budget.acceptedCount += 1;
       downloaded.push({
-        mimeType: resolvedMime,
-        base64: buffer.toString('base64'),
-        sizeBytes: buffer.byteLength,
+        mimeType: finalMime,
+        base64: finalBuffer.toString('base64'),
+        sizeBytes: finalBuffer.byteLength,
         name: candidate.name,
       });
     } catch {
