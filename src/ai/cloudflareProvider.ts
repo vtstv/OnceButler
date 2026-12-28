@@ -23,10 +23,26 @@ export async function cloudflareChat(
   const url = `${CLOUDFLARE_API_BASE}/${accountId}/ai/run/${model}`;
 
   try {
+    const hasImages = Boolean(request.images?.length || request.history?.some((m) => m.images?.length));
+    if (hasImages) {
+      return {
+        success: false,
+        error: `Cloudflare Workers AI model (${model}) does not support images.`,
+        errorCode: 'VISION_NOT_SUPPORTED',
+        provider: 'cloudflare',
+      };
+    }
+
     const messages: Array<{ role: string; content: string }> = [];
     
     if (request.systemPrompt) {
       messages.push({ role: 'system', content: request.systemPrompt });
+    }
+
+    for (const msg of request.history ?? []) {
+      if (msg.content.trim()) {
+        messages.push({ role: msg.role, content: msg.content });
+      }
     }
     
     messages.push({ role: 'user', content: request.prompt });

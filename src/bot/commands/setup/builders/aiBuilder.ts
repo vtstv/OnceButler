@@ -41,6 +41,7 @@ export function buildAISettingsEmbed(settings: GuildSettings): EmbedBuilder {
       { name: 'Allow All Channels', value: allChannelsText, inline: true },
       { name: 'Allow DMs', value: dmText, inline: true },
       { name: 'Reply /ai Trigger', value: replyTriggerText, inline: true },
+      { name: 'Max Media Size', value: `${settings.aiMaxMediaSizeMb ?? 5} MB`, inline: true },
       { name: 'Default Translation', value: `🌐 ${langName}`, inline: true },
     )
     .setFooter({ text: 'Use /ai to chat • /translate to translate text' });

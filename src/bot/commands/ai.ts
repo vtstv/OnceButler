@@ -4,7 +4,22 @@
 
 import { ChatInputCommandInteraction, Message, MessageFlags } from 'discord.js';
 import { getGuildSettings } from '../../database/repositories/settingsRepo.js';
-import { chat, translate, isProviderConfigured, AIConfig, LANGUAGE_CODES } from '../../ai/index.js';
+import { isTrackedAiMessage, trackAiMessage } from '../../database/repositories/aiMessagesRepo.js';
+import {
+  AI_CONFIG,
+  createMediaBudget,
+  downloadCandidatesWithinBudget,
+  isProviderConfigured,
+  normalizeImageMimeType,
+  translate,
+  type AIConfig,
+  LANGUAGE_CODES,
+} from '../../ai/index.js';
+import {
+  buildReplyChainContext,
+  getEmptyQuotedNotice,
+  runChatWithVisionFallback,
+} from './aiReplyHelper.js';
 
 const AI_SYSTEM_PROMPT =
   'You are a helpful AI assistant on a Discord server. Be concise but friendly. Format your responses for Discord when appropriate (use markdown, emojis, etc.).';
@@ -109,30 +124,65 @@ export async function handleAICommand(interaction: ChatInputCommandInteraction):
   }
   
   const prompt = interaction.options.getString('prompt', true);
-  
+  const imageAttachment = interaction.options.getAttachment('image');
+  const lang = settings.language ?? 'ru';
+
   await interaction.deferReply();
-  
+
   try {
-    const response = await chat(config, {
-      prompt,
-      systemPrompt: AI_SYSTEM_PROMPT,
-      maxTokens: 2048,
-    });
-    
-    if (!response.success) {
-      await interaction.editReply(`❌ AI Error: ${response.error}`);
+    const budget = createMediaBudget(
+      settings.aiMaxMediaSizeMb ?? AI_CONFIG.defaultMaxMediaSizeMb,
+      AI_CONFIG.maxImagesPerRequest
+    );
+    const images = imageAttachment
+      ? await downloadCandidatesWithinBudget(
+          [
+            {
+              url: imageAttachment.url,
+              mimeType: normalizeImageMimeType(imageAttachment.contentType, imageAttachment.name || imageAttachment.url),
+              sizeBytes: typeof imageAttachment.size === 'number' ? imageAttachment.size : undefined,
+              name: imageAttachment.name ?? undefined,
+            },
+          ],
+          budget
+        )
+      : [];
+
+    const outcome = await runChatWithVisionFallback(
+      config,
+      {
+        prompt,
+        systemPrompt: AI_SYSTEM_PROMPT,
+        maxTokens: 2048,
+        images,
+        history: [],
+      },
+      lang,
+      budget
+    );
+
+    if (outcome.directError) {
+      await interaction.editReply(outcome.directError);
       return;
     }
-    
-    const content = response.content ?? 'No response generated.';
+
+    if (!outcome.response || !outcome.response.success) {
+      await interaction.editReply(`❌ AI Error: ${outcome.response?.error ?? 'Unknown error'}`);
+      return;
+    }
+
+    const baseContent = outcome.response.content ?? 'No response generated.';
+    const content = outcome.prefixNotice ? `${outcome.prefixNotice}\n\n${baseContent}` : baseContent;
     const messages = splitMessage(content);
-    
-    // Send first message as reply
-    await interaction.editReply(messages[0]);
-    
+
+    // Send first message as reply and track its ID so follow-up replies work without /ai.
+    const firstMsg = await interaction.editReply(messages[0]);
+    trackAiMessage(firstMsg.id, guildId, interaction.channelId);
+
     // Send additional messages as follow-ups
     for (let i = 1; i < messages.length; i++) {
-      await interaction.followUp(messages[i]);
+      const followMsg = await interaction.followUp(messages[i]);
+      trackAiMessage(followMsg.id, guildId, interaction.channelId);
     }
   } catch (error) {
     console.error('[AI CMD] Error:', error);
@@ -234,6 +284,20 @@ export function buildReplyPromptFromReferenced(referenced: Message, extraPrompt:
       parts.push(embedText);
     }
   }
+  const snapshots = referenced.messageSnapshots as { values?: () => Iterable<{ content?: string; embeds?: Array<{ title?: string | null; description?: string | null }> }> } | undefined;
+  if (snapshots && typeof snapshots.values === 'function') {
+    for (const snapshot of snapshots.values()) {
+      if (snapshot.content?.trim()) {
+        parts.push(snapshot.content.trim());
+      }
+      for (const embed of snapshot.embeds ?? []) {
+        const embedText = [embed.title, embed.description].filter(Boolean).join('\n').trim();
+        if (embedText) {
+          parts.push(embedText);
+        }
+      }
+    }
+  }
   const quotedText = parts.join('\n\n').trim();
   if (!quotedText) {
     return extraPrompt || null;
@@ -242,12 +306,21 @@ export function buildReplyPromptFromReferenced(referenced: Message, extraPrompt:
 }
 
 export async function handleAIReplyMessage(message: Message): Promise<void> {
-  if (!message.guild || message.author.bot || !message.reference?.messageId) {
+  if (!message.guild || message.author.bot) {
     return;
   }
 
   const parsed = parseAiReplyCommand(message.content);
-  if (!parsed.matched) {
+  const hasReference = Boolean(message.reference?.messageId);
+  const hasOwnAttachments = Boolean(message.attachments?.size);
+
+  // Ignore standalone messages unless they explicitly invoke /ai with content or attachments.
+  if (!hasReference && !(parsed.matched && (parsed.extraPrompt || hasOwnAttachments))) {
+    return;
+  }
+
+  // Avoid stealing unrelated slash-like commands when replying to the bot.
+  if (!parsed.matched && /^\s*\/[a-z]/i.test(message.content)) {
     return;
   }
 
@@ -266,15 +339,36 @@ export async function handleAIReplyMessage(message: Message): Promise<void> {
     return;
   }
 
-  const referenced = await message.fetchReference().catch(() => null);
-  if (!referenced) {
-    return;
+  const botUserId = message.client.user?.id ?? '';
+  let isDirectContinuation = false;
+
+  if (!parsed.matched) {
+    // Only continue automatically when replying directly to one of the bot's own AI responses.
+    if (!hasReference || !botUserId) return;
+    const referenced = await message.fetchReference().catch(() => null);
+    if (!referenced || referenced.author.id !== botUserId || !isTrackedAiMessage(referenced.id)) {
+      return;
+    }
+    if (!message.content.trim() && !hasOwnAttachments) {
+      return;
+    }
+    isDirectContinuation = true;
   }
 
-  const prompt = buildReplyPromptFromReferenced(referenced, parsed.extraPrompt);
-  if (!prompt) {
+  const lang = settings.language ?? 'ru';
+  const maxMediaSizeMb = settings.aiMaxMediaSizeMb ?? AI_CONFIG.defaultMaxMediaSizeMb;
+
+  const context = await buildReplyChainContext(
+    message,
+    parsed.matched ? parsed.extraPrompt : message.content.trim(),
+    botUserId,
+    maxMediaSizeMb,
+    isDirectContinuation
+  );
+
+  if (!context.hasAnyText && context.images.length === 0 && !context.history.some((m) => m.images?.length)) {
     await message.reply({
-      content: '❌ Quoted message has no readable text content.',
+      content: getEmptyQuotedNotice(lang),
       allowedMentions: { repliedUser: false },
     }).catch(() => {});
     return;
@@ -285,30 +379,50 @@ export async function handleAIReplyMessage(message: Message): Promise<void> {
   }
 
   try {
-    const response = await chat(config, {
-      prompt,
-      systemPrompt: AI_SYSTEM_PROMPT,
-      maxTokens: 2048,
-    });
+    const outcome = await runChatWithVisionFallback(
+      config,
+      {
+        prompt: context.prompt,
+        systemPrompt: AI_SYSTEM_PROMPT,
+        maxTokens: 2048,
+        images: context.images,
+        history: context.history,
+      },
+      lang,
+      context.budget
+    );
 
-    if (!response.success) {
+    if (outcome.directError) {
+      const errMsg = await message.reply({
+        content: outcome.directError,
+        allowedMentions: { repliedUser: false },
+      });
+      trackAiMessage(errMsg.id, guildId, message.channelId);
+      return;
+    }
+
+    if (!outcome.response || !outcome.response.success) {
       await message.reply({
-        content: `❌ AI Error: ${response.error}`,
+        content: `❌ AI Error: ${outcome.response?.error ?? 'Unknown error'}`,
         allowedMentions: { repliedUser: false },
       });
       return;
     }
 
-    const content = response.content ?? 'No response generated.';
+    const baseContent = outcome.response.content ?? 'No response generated.';
+    const content = outcome.prefixNotice ? `${outcome.prefixNotice}\n\n${baseContent}` : baseContent;
     const messages = splitMessage(content);
-    await message.reply({
+
+    const firstMsg = await message.reply({
       content: messages[0],
       allowedMentions: { repliedUser: false },
     });
+    trackAiMessage(firstMsg.id, guildId, message.channelId);
 
     if ('send' in message.channel) {
       for (let i = 1; i < messages.length; i++) {
-        await message.channel.send(messages[i]);
+        const chunkMsg = await message.channel.send(messages[i]);
+        trackAiMessage(chunkMsg.id, guildId, message.channelId);
       }
     }
   } catch (error) {

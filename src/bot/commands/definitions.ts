@@ -549,7 +549,11 @@ export const commands = [
       opt.setName('prompt')
         .setDescription('Your message to AI')
         .setRequired(true)
-        .setMaxLength(2000)),
+        .setMaxLength(2000))
+    .addAttachmentOption(opt =>
+      opt.setName('image')
+        .setDescription('Optional image for AI to analyze')
+        .setRequired(false)),
 
   new SlashCommandBuilder()
     .setName('translate')

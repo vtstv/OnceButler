@@ -9,10 +9,55 @@ import {
   LANGUAGE_CODES,
   TOKEN_HARBOR_FREE_MODELS,
   type AIResponse,
+  type ChatImage,
   type ChatRequest,
   type TokenHarborModelInfo,
   type TranslationRequest,
 } from './types.js';
+
+type OpenAIContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+type OpenAIMessage = {
+  role: 'system' | 'user' | 'assistant';
+  content: string | OpenAIContentPart[];
+};
+
+function buildOpenAIContent(text: string, images?: ChatImage[]): string | OpenAIContentPart[] {
+  if (!images || images.length === 0) {
+    return text;
+  }
+  const parts: OpenAIContentPart[] = [];
+  if (text.trim()) {
+    parts.push({ type: 'text', text });
+  }
+  for (const img of images) {
+    parts.push({
+      type: 'image_url',
+      image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
+    });
+  }
+  if (parts.length === 0) {
+    parts.push({ type: 'text', text: 'Describe the attached image.' });
+  }
+  return parts;
+}
+
+function isTokenHarborVisionRejection(status: number, message: string, hasImages: boolean): boolean {
+  if (!hasImages) return false;
+  if (status !== 400 && status !== 422) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('rejected this request as invalid') ||
+    lower.includes('image') ||
+    lower.includes('vision') ||
+    lower.includes('multimodal') ||
+    lower.includes('modality') ||
+    lower.includes('unsupported') ||
+    lower.includes('content must be a string')
+  );
+}
 
 export const TOKEN_HARBOR_API_BASE = 'https://tokenharbor.ai/v1';
 
@@ -85,11 +130,18 @@ export async function tokenHarborChat(
   const url = `${TOKEN_HARBOR_API_BASE}/chat/completions`;
 
   try {
-    const messages: Array<{ role: 'system' | 'user'; content: string }> = [];
+    const hasImages = Boolean(request.images?.length || request.history?.some((m) => m.images?.length));
+    const messages: OpenAIMessage[] = [];
     if (request.systemPrompt) {
       messages.push({ role: 'system', content: request.systemPrompt });
     }
-    messages.push({ role: 'user', content: request.prompt });
+    for (const msg of request.history ?? []) {
+      messages.push({
+        role: msg.role,
+        content: buildOpenAIContent(msg.content, msg.images),
+      });
+    }
+    messages.push({ role: 'user', content: buildOpenAIContent(request.prompt, request.images) });
 
     const response = await fetch(url, {
       method: 'POST',
@@ -118,9 +170,18 @@ export async function tokenHarborChat(
       const apiMsg = data.error?.message?.trim();
       const errorMsg = apiMsg ? `Token Harbor error (${response.status}): ${apiMsg}` : `Token Harbor API error: ${response.status}`;
       console.error(`[TOKEN HARBOR] ${resolvedModel} HTTP ${response.status}:`, apiMsg ?? rawText.slice(0, 200));
+      if (isTokenHarborVisionRejection(response.status, apiMsg ?? rawText, hasImages)) {
+        return {
+          success: false,
+          error: `Model ${resolvedModel} does not support images.`,
+          errorCode: 'VISION_NOT_SUPPORTED',
+          provider: 'tokenharbor',
+        };
+      }
       return {
         success: false,
         error: errorMsg,
+        errorCode: 'API_ERROR',
         provider: 'tokenharbor',
       };
     }

@@ -22,10 +22,26 @@ export interface AIConfig {
   model?: string;
 }
 
+export interface ChatImage {
+  mimeType: string;
+  base64: string;
+  sizeBytes: number;
+  name?: string;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  images?: ChatImage[];
+}
+
+export type AIErrorCode = 'VISION_NOT_SUPPORTED' | 'API_ERROR' | 'NO_RESPONSE';
+
 export interface AIResponse {
   success: boolean;
   content?: string;
   error?: string;
+  errorCode?: AIErrorCode;
   provider: AIProvider;
   tokensUsed?: number;
 }
@@ -41,6 +57,8 @@ export interface ChatRequest {
   systemPrompt?: string;
   maxTokens?: number;
   temperature?: number;
+  images?: ChatImage[];
+  history?: ChatMessage[];
 }
 
 export const LANGUAGE_CODES: Record<string, string> = {
@@ -125,4 +143,7 @@ export const AI_CONFIG = {
   maxTokens: 2048,
   temperature: 0.7,
   translationMaxTokens: 4096,
+  defaultMaxMediaSizeMb: 5,
+  maxImagesPerRequest: 4,
+  maxHistoryMessages: 8,
 };

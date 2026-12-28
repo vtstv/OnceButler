@@ -212,6 +212,7 @@ export interface GuildSettings {
   aiAllowDMs: boolean;
   aiAllowReplyTrigger: boolean;
   aiDefaultTranslateLanguage: string;
+  aiMaxMediaSizeMb: number;
   // Dynamic Roles module
   enableDynamicRoles: boolean;
   // Twitch Drops module
@@ -509,6 +510,7 @@ const DEFAULT_SETTINGS: Omit<GuildSettings, 'guildId'> = {
   aiAllowDMs: false,
   aiAllowReplyTrigger: true,
   aiDefaultTranslateLanguage: 'ru',
+  aiMaxMediaSizeMb: 5,
   // Dynamic Roles module
   enableDynamicRoles: false,
   // Twitch Drops module
@@ -691,7 +693,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
            tempVoiceControlChannelId, tempVoiceControlMessageId,
            enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode, steamNewsUseAi,
            steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel, steamNewsCategories, steamNewsDeletePrevious,
-           enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
+           enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage, aiMaxMediaSizeMb,
            enableDynamicRoles,
            enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized, twitchDropsDeleteExpired,
            enableEventNotifications, eventNotificationsKeepOldMessages,
@@ -905,6 +907,7 @@ export function getGuildSettings(guildId: string): GuildSettings {
     aiAllowDMs: row.aiAllowDMs === 1,
     aiAllowReplyTrigger: row.aiAllowReplyTrigger !== 0,
     aiDefaultTranslateLanguage: row.aiDefaultTranslateLanguage ?? 'ru',
+    aiMaxMediaSizeMb: typeof row.aiMaxMediaSizeMb === 'number' && Number.isFinite(row.aiMaxMediaSizeMb) ? row.aiMaxMediaSizeMb : 5,
     enableDynamicRoles: row.enableDynamicRoles === 1,
     enableTwitchDrops: row.enableTwitchDrops === 1,
     twitchDropsChannelId: row.twitchDropsChannelId ?? null,
@@ -1066,7 +1069,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 tempVoiceControlChannelId, tempVoiceControlMessageId,
                                 enableSteamNews, steamNewsChannelId, steamNewsGeminiKey, steamNewsCheckInterval, steamNewsCustomized, steamNewsMode, steamNewsUseAi,
                                 steamNewsAiProvider, steamNewsTokenHarborKey, steamNewsTokenHarborModel, steamNewsCategories, steamNewsDeletePrevious,
-                                enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage,
+                                enableAI, aiProvider, aiApiKey, aiAccountId, aiModel, aiChannelId, aiAllowAllChannels, aiAllowDMs, aiAllowReplyTrigger, aiDefaultTranslateLanguage, aiMaxMediaSizeMb,
                                 enableDynamicRoles,
                                 enableTwitchDrops, twitchDropsChannelId, twitchDropsApiUrl, twitchDropsApiKey, twitchDropsCheckInterval, twitchDropsCustomized, twitchDropsDeleteExpired,
                                 enableEventNotifications, eventNotificationsKeepOldMessages,
@@ -1084,7 +1087,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
                                 aiDigestApiKey, aiDigestAccountId, aiDigestModel, aiDigestUseGlobalKey, aiDigestDeletePrevious,
                                 aiDigestPostMode, aiDigestMaxInputChars, aiDigestMaxOutputWords, aiDigestMaxVideoMinutes,
                                 aiDigestMinAgeMinutes, aiDigestEmojiMode, aiDigestYoutubeMode, aiDigestVideoFps)
-    VALUES (${Array(277).fill('?').join(', ')})
+    VALUES (${Array(278).fill('?').join(', ')})
     ON CONFLICT(guildId) DO UPDATE SET 
       language = excluded.language,
       timezone = excluded.timezone,
@@ -1276,6 +1279,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
       aiAllowDMs = excluded.aiAllowDMs,
       aiAllowReplyTrigger = excluded.aiAllowReplyTrigger,
       aiDefaultTranslateLanguage = excluded.aiDefaultTranslateLanguage,
+      aiMaxMediaSizeMb = excluded.aiMaxMediaSizeMb,
       enableDynamicRoles = excluded.enableDynamicRoles,
       enableTwitchDrops = excluded.enableTwitchDrops,
       twitchDropsChannelId = excluded.twitchDropsChannelId,
@@ -1554,6 +1558,7 @@ export function updateGuildSettings(guildId: string, updates: Partial<Omit<Guild
     merged.aiAllowDMs ? 1 : 0,
     merged.aiAllowReplyTrigger ? 1 : 0,
     merged.aiDefaultTranslateLanguage,
+    merged.aiMaxMediaSizeMb,
     merged.enableDynamicRoles ? 1 : 0,
     merged.enableTwitchDrops ? 1 : 0,
     merged.twitchDropsChannelId,

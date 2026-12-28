@@ -959,6 +959,7 @@ export function runMigrations(): void {
     'steamNewsCategories TEXT',
     'steamNewsDeletePrevious INTEGER DEFAULT 0',
     'aiModel TEXT',
+    'aiMaxMediaSizeMb INTEGER DEFAULT 5',
   ]) {
     try {
       db.exec(`ALTER TABLE guild_settings ADD COLUMN ${colDef}`);
@@ -1820,4 +1821,14 @@ function migrateRpgV2Integrity(db: ReturnType<typeof getDb>): void {
       if (!e?.message?.includes('duplicate column')) console.warn('Migration aiDigest:', e?.message);
     }
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_messages (
+      messageId TEXT PRIMARY KEY,
+      guildId TEXT NOT NULL,
+      channelId TEXT NOT NULL,
+      createdAt INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_messages_created ON ai_messages(createdAt);
+  `);
 }

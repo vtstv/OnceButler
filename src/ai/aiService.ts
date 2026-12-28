@@ -22,7 +22,7 @@ export async function chat(config: AIConfig, request: ChatRequest): Promise<AIRe
       return cloudflareChat(config.accountId, config.apiKey, request);
     
     case 'gemini':
-      return geminiChat(config.apiKey, request);
+      return geminiChat(config.apiKey, request, config.model);
 
     case 'tokenharbor':
       return tokenHarborChat(config.apiKey, request, config.model);
@@ -51,7 +51,7 @@ export async function translate(config: AIConfig, request: TranslationRequest): 
       return cloudflareTranslate(config.accountId, config.apiKey, request);
     
     case 'gemini':
-      return geminiTranslate(config.apiKey, request);
+      return geminiTranslate(config.apiKey, request, config.model);
 
     case 'tokenharbor':
       return tokenHarborTranslate(config.apiKey, request, config.model);

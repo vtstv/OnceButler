@@ -223,6 +223,7 @@ export const guildSettingsPatchSchema = z
     aiAllowDMs: z.boolean().optional(),
     aiAllowReplyTrigger: z.boolean().optional(),
     aiDefaultTranslateLanguage: z.string().min(2).max(10).optional(),
+    aiMaxMediaSizeMb: z.number().int().min(1).max(20).optional(),
     // AI Digest / Summarizer
     enableAiDigest: z.boolean().optional(),
     aiDigestChannelId: nullableSnowflakeSchema,
