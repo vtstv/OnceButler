@@ -570,7 +570,7 @@ export function buildInventoryMenuView(guild: Guild, userId: string, settings: G
           const upLabel = entry.upgradeLevel > 0 && def.type !== 'potion' ? ` +${entry.upgradeLevel}` : '';
           return new StringSelectMenuOptionBuilder()
             .setLabel(`${actLabel}: ${cleanName.slice(0, 52)}${upLabel}`.slice(0, 100))
-            .setValue(`${def.type === 'potion' ? 'use' : entry.equipped ? 'unequip' : 'equip'}:${def.id}`)
+            .setValue(`${def.type === 'potion' ? 'use' : entry.equipped ? 'unequip' : 'equip'}:${def.id}:0:${entry.id}`)
             .setEmoji(getRpgItemSelectEmoji(def.name, TYPE_EMOJI[def.type] ?? '📦'))
             .setDescription(`×${entry.quantity} ${getStatPreview(def, entry.upgradeLevel)}`.slice(0, 90));
         })

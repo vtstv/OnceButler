@@ -226,7 +226,7 @@ export async function buildInventoryCardView(
               const statsText = formatItemStats(def, def.type === 'potion' ? 0 : entry.upgradeLevel);
               return new StringSelectMenuOptionBuilder()
                 .setLabel(`${actLabel}: ${cleanName.slice(0, 52)}${upLabel}`.slice(0, 100))
-                .setValue(`${def.type === 'potion' ? 'use' : entry.equipped ? 'unequip' : 'equip'}:${def.id}:${safePage}`)
+                .setValue(`${def.type === 'potion' ? 'use' : entry.equipped ? 'unequip' : 'equip'}:${def.id}:${safePage}:${entry.id}`)
                 .setEmoji(getRpgItemSelectEmoji(def.name, TYPE_EMOJI[def.type] ?? '📦'))
                 .setDescription(`×${entry.quantity}${statsText ? ` • ${statsText}` : ''}`.slice(0, 90));
             })

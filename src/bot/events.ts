@@ -101,6 +101,7 @@ export function registerEvents(client: Client): void {
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
+    try {
     if ('customId' in interaction && typeof interaction.customId === 'string' && interaction.customId.startsWith('tv_')) {
       await handleTempVoiceInterfaceInteraction(interaction);
       return;
@@ -782,6 +783,21 @@ export function registerEvents(client: Client): void {
     }
 
     await handleInteraction(interaction);
+    } catch (error: any) {
+      const code = error?.code ?? error?.rawError?.code;
+      if (code === 10062 || code === 40060) {
+        console.warn(`[INTERACTION] Ignored expired/acknowledged interaction (${code})`);
+        return;
+      }
+      console.error('[INTERACTION] Unhandled interaction error:', error);
+      if (interaction.isRepliable()) {
+        if (interaction.deferred || interaction.replied) {
+          await interaction.followUp({ content: '❌ Something went wrong while processing this action.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        } else {
+          await interaction.reply({ content: '❌ Something went wrong while processing this action.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+      }
+    }
   });
 
   client.on(Events.GuildCreate, async (guild) => {

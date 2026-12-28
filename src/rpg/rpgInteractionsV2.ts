@@ -228,11 +228,13 @@ export async function handleRpgV2Interaction(
   if (interaction.isStringSelectMenu()) {
     if (id === 'rpg_craft:action') {
       const t0 = performance.now();
-      const [act, rawItem, rawPage] = (interaction.values[0] ?? '').split(':');
+      const [act, rawItem, rawPage, rawInvId] = (interaction.values[0] ?? '').split(':');
       const itemId = Number.parseInt(rawItem ?? '', 10);
       const page = Number.parseInt(rawPage ?? '0', 10) || 0;
+      const parsedInvId = Number.parseInt(rawInvId ?? '', 10);
+      const inventoryId = Number.isInteger(parsedInvId) && parsedInvId > 0 ? parsedInvId : undefined;
       if (act === 'salvage') {
-        const res = salvageItem(guild.id, interaction.user.id, itemId, settings);
+        const res = salvageItem(guild.id, interaction.user.id, itemId, settings, inventoryId);
         const msg = res.ok
           ? tRpg(locale, 'rpg.v2.salvaged', { item: localizeRpgItemName(res.itemName ?? '', locale), coins: res.coins ?? 0, emoji, shards: res.shards ?? 0 })
           : `❌ ${res.error}`;
@@ -245,7 +247,7 @@ export async function handleRpgV2Interaction(
           await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
         }
       } else {
-        const res = upgradeItem(guild.id, interaction.user.id, itemId, act === 'safe', settings);
+        const res = upgradeItem(guild.id, interaction.user.id, itemId, act === 'safe', settings, inventoryId);
         const msg = res.ok
           ? res.succeeded
             ? tRpg(locale, 'rpg.v2.upgraded', { item: localizeRpgItemName(res.itemName ?? '', locale), level: res.newLevel ?? 0 })

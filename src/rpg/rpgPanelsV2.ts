@@ -170,7 +170,7 @@ export function buildCraftView(guild: Guild, userId: string, settings: GuildSett
         options.push(
           new StringSelectMenuOptionBuilder()
             .setLabel(tRpg(locale, 'rpg.panel.upgradeOpt', { name: localName.slice(0, 48), level: nextLv }).slice(0, 100))
-            .setValue(`upgrade:${def.id}`)
+            .setValue(`upgrade:${def.id}:0:${entry.id}`)
             .setDescription(
               tRpg(locale, 'rpg.panel.upgradeDesc', {
                 coins,
@@ -184,7 +184,7 @@ export function buildCraftView(guild: Guild, userId: string, settings: GuildSett
         options.push(
           new StringSelectMenuOptionBuilder()
             .setLabel(tRpg(locale, 'rpg.panel.safeUpgradeOpt', { name: localName.slice(0, 43), level: nextLv }).slice(0, 100))
-            .setValue(`safe:${def.id}`)
+            .setValue(`safe:${def.id}:0:${entry.id}`)
             .setDescription(
               tRpg(locale, 'rpg.panel.safeUpgradeDesc', {
                 coins,
@@ -200,7 +200,7 @@ export function buildCraftView(guild: Guild, userId: string, settings: GuildSett
         options.push(
           new StringSelectMenuOptionBuilder()
             .setLabel(tRpg(locale, 'rpg.panel.salvageOpt', { name: localName.slice(0, 52) }).slice(0, 100))
-            .setValue(`salvage:${def.id}`)
+            .setValue(`salvage:${def.id}:0:${entry.id}`)
             .setDescription(tRpg(locale, 'rpg.panel.salvageDesc').slice(0, 100))
         );
       }

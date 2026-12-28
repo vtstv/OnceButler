@@ -425,16 +425,18 @@ export async function handleRpgInteraction(
     }
 
     if (interaction.customId === 'rpg_inv_action') {
-      const [action, rawId, rawPage] = (interaction.values[0] ?? '').split(':');
+      const [action, rawId, rawPage, rawInvId] = (interaction.values[0] ?? '').split(':');
       const itemId = Number.parseInt(rawId ?? '', 10);
       const page = Number.parseInt(rawPage ?? '0', 10) || 0;
+      const parsedInvId = Number.parseInt(rawInvId ?? '', 10);
+      const inventoryId = Number.isInteger(parsedInvId) && parsedInvId > 0 ? parsedInvId : undefined;
       let ok = false;
       let errCode: string | undefined;
       if (action === 'equip') {
-        const res = equipItem(guild.id, interaction.user.id, itemId);
+        const res = equipItem(guild.id, interaction.user.id, itemId, undefined, inventoryId);
         ok = res.success;
         errCode = res.error;
-      } else if (action === 'unequip') ok = unequipItem(guild.id, interaction.user.id, itemId);
+      } else if (action === 'unequip') ok = unequipItem(guild.id, interaction.user.id, itemId, inventoryId);
       else if (action === 'use') ok = await doUse(guild.id, interaction.user.id, itemId);
 
       const errText =

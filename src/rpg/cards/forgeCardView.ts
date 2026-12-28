@@ -298,14 +298,14 @@ export async function buildCraftCardView(
         options.push(
           new StringSelectMenuOptionBuilder()
             .setLabel(stripMarkdownAndEmoji(tRpg(locale, 'rpg.panel.upgradeOpt', { name: localName.slice(0, 48), level: nextLv })).slice(0, 100))
-            .setValue(`upgrade:${def.id}:${safePage}`)
+            .setValue(`upgrade:${def.id}:${safePage}:${entry.id}`)
             .setEmoji(itemEmoji)
             .setDescription(stripMarkdownAndEmoji(tRpg(locale, 'rpg.panel.upgradeDesc', { coins, emoji: plainCurrency, shards, rate, delta })).slice(0, 100))
         );
         options.push(
           new StringSelectMenuOptionBuilder()
             .setLabel(stripMarkdownAndEmoji(tRpg(locale, 'rpg.panel.safeUpgradeOpt', { name: localName.slice(0, 43), level: nextLv })).slice(0, 100))
-            .setValue(`safe:${def.id}:${safePage}`)
+            .setValue(`safe:${def.id}:${safePage}:${entry.id}`)
             .setEmoji('🛡️')
             .setDescription(stripMarkdownAndEmoji(tRpg(locale, 'rpg.panel.safeUpgradeDesc', { coins, emoji: plainCurrency, shards: safeShards, rate, delta })).slice(0, 100))
         );
@@ -314,7 +314,7 @@ export async function buildCraftCardView(
         options.push(
           new StringSelectMenuOptionBuilder()
             .setLabel(stripMarkdownAndEmoji(tRpg(locale, 'rpg.panel.salvageOpt', { name: localName.slice(0, 52) })).slice(0, 100))
-            .setValue(`salvage:${def.id}:${safePage}`)
+            .setValue(`salvage:${def.id}:${safePage}:${entry.id}`)
             .setEmoji('♻️')
             .setDescription(stripMarkdownAndEmoji(tRpg(locale, 'rpg.panel.salvageDesc')).slice(0, 100))
         );
